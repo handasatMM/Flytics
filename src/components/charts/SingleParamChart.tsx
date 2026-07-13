@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { EChartsOption } from 'echarts';
 import type { AircraftDataset } from '../../lib/types';
 import { TimeCursorChart, downsamplePairs } from './base';
-import { useSimStore } from '../../features/simulation/store';
+import { formatClockTime, formatSeconds, formatTimestamp, isAbsoluteEpochSeconds } from '../../lib/geo/time';
 
 type Band = { min: number; max: number; color: string };
 
@@ -29,8 +29,6 @@ type Props = {
 export function SingleParamChart({
   aircraft, field, label, color, unit, yDomain, thresholdBands, height = 120,
 }: Props) {
-  const minT = useSimStore((s) => s.minTimeSec);
-
   const series = useMemo(() => {
     const raw = aircraft.raw as unknown as Record<string, Float64Array | Float32Array | string[] | undefined>;
     const derived = aircraft.derived as unknown as Record<string, Float32Array | Float64Array | undefined>;
@@ -56,12 +54,22 @@ export function SingleParamChart({
     return false;
   }, [series]);
 
+  // ECharts' linear 'value' axis computes "nice" tick intervals from the raw magnitude of
+  // the numbers; for absolute epoch seconds (~1.8e9) with a span of only minutes, that nice-
+  // number math breaks down and produces a wildly wrong axis extent (chart renders blank).
+  // A 'time' axis handles real calendar timestamps correctly — but it expects milliseconds,
+  // so absolute data is scaled by 1000 going in and back out in the label/tooltip formatters.
+  // Bare elapsed-seconds data (no calendar date) stays on the plain 'value' axis, unscaled.
+  const isAbsolute = isAbsoluteEpochSeconds(aircraft.raw.timeSec[0]);
+  const timeScale = isAbsolute ? 1000 : 1;
+
   const opt = useMemo<EChartsOption>(() => {
     if (!series) return {};
     const r = aircraft.raw;
-    const elapsed = new Float64Array(r.timeSec.length);
-    for (let i = 0; i < elapsed.length; i++) elapsed[i] = r.timeSec[i] - minT;
-    const pairs = downsamplePairs(elapsed, series);
+    // Each flight's own absolute timestamps — not rescaled to a shared fleet window, so this
+    // chart's axis naturally spans just this aircraft's own recording.
+    const pairs = downsamplePairs(r.timeSec, series)
+      .map(([x, y]) => [x * timeScale, y] as [number, number]);
 
     const markAreaData = thresholdBands?.map((b) => [
       { yAxis: Number.isFinite(b.min) ? b.min : -10000, itemStyle: { color: b.color } },
@@ -72,8 +80,11 @@ export function SingleParamChart({
       title: undefined, // title is rendered in the DOM above for more flexible styling
       grid: { left: 44, right: 10, top: 10, bottom: 22 },
       xAxis: {
-        type: 'value',
-        axisLabel: { color: '#94a3b8', fontSize: 9, formatter: (v: number) => `${v.toFixed(0)}s` },
+        type: isAbsolute ? 'time' : 'value',
+        axisLabel: {
+          color: '#94a3b8', fontSize: 9,
+          formatter: (v: number) => isAbsolute ? formatClockTime(v / timeScale) : formatSeconds(v),
+        },
         splitLine: { lineStyle: { color: '#1f2937' } },
       },
       yAxis: {
@@ -90,7 +101,7 @@ export function SingleParamChart({
           const p = Array.isArray(params) ? params[0] : params;
           if (!p) return '';
           const [x, y] = p.value as [number, number];
-          return `${Number(x).toFixed(1)}s · ${label}: ${Number(y).toFixed(2)}${unit ? ' ' + unit : ''}`;
+          return `${formatTimestamp(Number(x) / timeScale)} · ${label}: ${Number(y).toFixed(2)}${unit ? ' ' + unit : ''}`;
         },
       },
       series: [
@@ -109,7 +120,7 @@ export function SingleParamChart({
         },
       ],
     };
-  }, [series, aircraft, minT, color, label, unit, yDomain, thresholdBands]);
+  }, [series, aircraft, color, label, unit, yDomain, thresholdBands, isAbsolute, timeScale]);
 
   return (
     <div className="single-param-chart">
@@ -118,7 +129,7 @@ export function SingleParamChart({
         {unit && <span className="spc-unit">{unit}</span>}
       </div>
       {hasData ? (
-        <TimeCursorChart option={opt} height={height} />
+        <TimeCursorChart option={opt} height={height} timeOrigin={aircraft.raw.timeSec[0]} timeScale={timeScale} />
       ) : (
         <div className="spc-empty" style={{ height }}>
           no {field} data in this file

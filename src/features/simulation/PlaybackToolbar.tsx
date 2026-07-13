@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSimStore } from './store';
-import { formatSeconds } from '../../lib/geo/time';
+import { formatTimestamp } from '../../lib/geo/time';
 
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
 
@@ -52,9 +52,9 @@ export function PlaybackToolbar() {
         <button className="icon-btn" onClick={() => step(10)} disabled={!hasWindow} title="Forward 10s">⏩</button>
 
         <div className="time-display">
-          <span className="t-current">{formatSeconds(timeSec - minTimeSec)}</span>
+          <span className="t-current">{formatTimestamp(timeSec)}</span>
           <span className="t-sep"> / </span>
-          <span className="t-total">{formatSeconds(maxTimeSec - minTimeSec)}</span>
+          <span className="t-total">{formatTimestamp(maxTimeSec)}</span>
         </div>
 
         <input
@@ -84,8 +84,8 @@ export function PlaybackToolbar() {
       </div>
 
       <div className="playback-window-row">
-        <span className="playback-window-label" title="Restrict scrubbing and playback to part of the loaded timeline (seconds measured from the earliest sample across all flights).">
-          Window (s from fleet start)
+        <span className="playback-window-label" title="Restrict scrubbing and playback to part of the loaded timeline (seconds elapsed since each flight's own start — flights recorded on different days still play back together).">
+          Window (s elapsed since each flight's start)
         </span>
         <label className="playback-window-field">
           <span className="playback-window-field-hint">start</span>
@@ -113,7 +113,7 @@ export function PlaybackToolbar() {
           className="playback-window-btn"
           disabled={!hasFleet}
           onClick={applyPlaybackWindow}
-          title="Apply start/end relative to fleet start (earliest timestamp in any loaded file)"
+          title="Apply start/end as seconds elapsed since each flight's own start"
         >
           Apply
         </button>
@@ -128,7 +128,7 @@ export function PlaybackToolbar() {
         </button>
         {hasFleet && (
           <span className="playback-window-meta">
-            fleet {formatSeconds(0)} … {formatSeconds(fleetSpan)} ({fleetSpan.toFixed(1)}s)
+            fleet {formatTimestamp(fleetMinSec)} … {formatTimestamp(fleetMaxSec)} ({fleetSpan.toFixed(1)}s)
           </span>
         )}
         <div className="bottom-credit">

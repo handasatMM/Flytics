@@ -1,6 +1,6 @@
 import type { LiveSample } from '../../features/simulation/useLiveSample';
 import { antennaElevationColor, esNoColor, rollColor, COLORS } from '../../lib/colors';
-import { formatSeconds } from '../../lib/geo/time';
+import { formatTimestamp } from '../../lib/geo/time';
 
 type Props = { sample: LiveSample | null };
 
@@ -59,7 +59,7 @@ export function TelemetryGrid({ sample }: Props) {
       )}
 
       <div className="telemetry-grid">
-        <Row label="Timestamp" value={formatSeconds(sample.t)} />
+        <Row label="Timestamp" value={formatTimestamp(sample.t)} />
         <Row label="Latitude" value={`${fmt(sample.lat, 5)}°`} />
         <Row label="Longitude" value={`${fmt(sample.lon, 5)}°`} />
         {hasGps && <Row label="GPS altitude" value={`${fmt(sample.gpsAlt, 0)} ft`} />}

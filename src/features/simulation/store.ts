@@ -4,14 +4,23 @@ import type { AircraftDataset } from '../../lib/types';
 /**
  * Shared simulation clock for all aircraft (PRD §5.4).
  *
- * `fleetMinSec` / `fleetMaxSec` span every loaded flight’s timestamps (absolute axis).
- * `minTimeSec` / `maxTimeSec` are the user’s playback window — clamped inside the fleet
- * span so you can focus on a segment before pressing Play.
+ * `timeSec` is elapsed seconds since a shared playback origin — NOT an absolute epoch
+ * instant. Each flight keeps its own absolute `raw.timeSec` (for chart axes and the
+ * telemetry readout); consumers that need "where is this aircraft right now" compute
+ * `aircraft.raw.timeSec[0] + timeSec`. That's what lets flights recorded on different
+ * days/times play back concurrently instead of only overlapping when their real
+ * calendar timestamps happen to coincide.
+ *
+ * `fleetMinSec` / `fleetMaxSec` span 0 .. the longest loaded flight's own duration.
+ * `minTimeSec` / `maxTimeSec` are the user's playback window — clamped inside the fleet
+ * span so you can focus on a segment before pressing Play. A flight shorter than the
+ * current elapsed position is simply out of range (hidden / frozen at its last sample)
+ * until scrubbed back within its own duration.
  */
 
 type State = {
   timeSec: number;
-  /** Union of all loaded aircraft sample times (absolute seconds). */
+  /** 0 .. the longest loaded flight's own duration (elapsed seconds, not absolute). */
   fleetMinSec: number;
   fleetMaxSec: number;
   /** Playback / scrub window within [fleetMinSec, fleetMaxSec]. */
@@ -133,28 +142,31 @@ export const useSimStore = create<State & Actions>((set, get) => ({
 }));
 
 /**
- * Recompute fleet union bounds from loaded aircraft and apply to the timeline.
+ * Recompute the shared elapsed-time span from loaded aircraft and apply it to the
+ * timeline. The span is 0 .. the longest flight's own duration (not an absolute-time
+ * union) so flights recorded at completely different real times still play back
+ * together, each starting from its own t=0.
  * Keeps imports one-way (aircraft store may call this without sim importing aircraft).
  */
 export function syncSimTimelineFromFleet(
   order: string[],
   aircraft: Record<string, AircraftDataset>,
 ): void {
-  let fMin = Infinity;
-  let fMax = -Infinity;
+  let maxDuration = -Infinity;
   for (const id of order) {
     const a = aircraft[id];
     if (!a) continue;
     const t0 = a.raw.timeSec[0];
     const t1 = a.raw.timeSec[a.raw.timeSec.length - 1];
-    if (Number.isFinite(t0)) fMin = Math.min(fMin, t0);
-    if (Number.isFinite(t1)) fMax = Math.max(fMax, t1);
+    if (Number.isFinite(t0) && Number.isFinite(t1)) {
+      maxDuration = Math.max(maxDuration, t1 - t0);
+    }
   }
-  if (!Number.isFinite(fMin) || !Number.isFinite(fMax) || !(fMax > fMin)) {
+  if (!Number.isFinite(maxDuration) || !(maxDuration > 0)) {
     useSimStore.getState().resetTimeline();
     return;
   }
-  useSimStore.getState().applyFleetBounds(fMin, fMax);
+  useSimStore.getState().applyFleetBounds(0, maxDuration);
 }
 
 /**

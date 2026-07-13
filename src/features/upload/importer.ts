@@ -94,7 +94,7 @@ export function startImport(
         try {
           const raw = assembleRawColumns(msg.coreColumns, msg.extras);
           if (raw.timeSec.length === 0) throw new Error('No rows parsed.');
-          normalizeEpochTimestampsToElapsed(raw.timeSec);
+          normalizeEpochTimestampUnits(raw.timeSec);
           sanitizeTimeSecForPlayback(raw.timeSec);
           if (!Number.isFinite(raw.timeSec[0])) {
             throw new Error('Invalid timestamps — check the Time column mapping and CSV number format.');
@@ -157,12 +157,13 @@ export function startImport(
 }
 
 /**
- * If timestamps look like Unix epoch (seconds or ms), subtract the first sample so playback uses
- * elapsed seconds while preserving sample deltas. Wall-clock-only values (hh:mm:ss …) stay absolute.
+ * If timestamps look like Unix epoch milliseconds, rescale to seconds. Keeps the timeline
+ * absolute (playback, charts, and the scrub bar all show the real calendar timestamp) rather
+ * than re-zeroing to elapsed-from-first-sample. Wall-clock-only values (hh:mm:ss …) are left as-is.
  *
- * Threshold uses ~year 2000 in Unix seconds so legacy logs stay untouched.
+ * Threshold uses ~year 2000 in Unix seconds so legacy logs (bare elapsed seconds) stay untouched.
  */
-function normalizeEpochTimestampsToElapsed(t: Float64Array): void {
+function normalizeEpochTimestampUnits(t: Float64Array): void {
   const UNIX_YEAR_2000_SEC = 946684800;
   if (t.length === 0) return;
   let first = NaN;
@@ -174,16 +175,13 @@ function normalizeEpochTimestampsToElapsed(t: Float64Array): void {
   }
   if (!Number.isFinite(first)) return;
 
-  let divisor = 1;
-  if (first > 1e12) divisor = 1000;
+  if (first <= 1e12) return; // already seconds (or a non-epoch elapsed/wall-clock value)
 
-  const scaledFirst = first / divisor;
-  if (scaledFirst < UNIX_YEAR_2000_SEC) return;
+  const scaledFirst = first / 1000;
+  if (scaledFirst < UNIX_YEAR_2000_SEC) return; // not epoch-like; leave units untouched
 
-  const base = scaledFirst;
   for (let i = 0; i < t.length; i++) {
-    if (!Number.isFinite(t[i])) continue;
-    t[i] = t[i] / divisor - base;
+    if (Number.isFinite(t[i])) t[i] = t[i] / 1000;
   }
 }
 

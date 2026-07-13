@@ -7,6 +7,14 @@ type Props = {
   option: EChartsOption;
   height?: number;
   showCursor?: boolean; // draws a moving vertical marker at sim time (for time-series charts)
+  // This chart's own absolute start time (aircraft.raw.timeSec[0]). The shared sim
+  // clock is elapsed-since-start, not absolute, so it's added to this to land the
+  // cursor on this flight's own absolute x-axis. Defaults to 0 for non-time axes.
+  timeOrigin?: number;
+  // Matches the x-axis's own unit scale: 1000 when the chart uses a 'time' axis
+  // (which is in milliseconds) for absolute timestamps, 1 for a plain 'value' axis
+  // (elapsed seconds, no calendar date). Defaults to 1.
+  timeScale?: number;
 };
 
 /**
@@ -14,7 +22,7 @@ type Props = {
  * React re-renders. Uses a mutable markLine updated via the instance every animation
  * frame. This keeps cursor movement at 60Hz while chart data stays memoized.
  */
-export function TimeCursorChart({ option, height = 220, showCursor = true }: Props) {
+export function TimeCursorChart({ option, height = 220, showCursor = true, timeOrigin = 0, timeScale = 1 }: Props) {
   const ref = useRef<ReactECharts>(null);
   const rafRef = useRef(0);
 
@@ -23,9 +31,7 @@ export function TimeCursorChart({ option, height = 220, showCursor = true }: Pro
     const tick = () => {
       const inst = ref.current?.getEchartsInstance();
       if (inst) {
-        const t = useSimStore.getState().timeSec;
-        const min = useSimStore.getState().minTimeSec;
-        const elapsed = t - min;
+        const t = (timeOrigin + useSimStore.getState().timeSec) * timeScale;
         inst.setOption(
           {
             series: [
@@ -34,7 +40,7 @@ export function TimeCursorChart({ option, height = 220, showCursor = true }: Pro
                   silent: true,
                   symbol: ['none', 'none'],
                   lineStyle: { color: '#ffffff', width: 1, type: 'solid', opacity: 0.75 },
-                  data: [{ xAxis: elapsed }],
+                  data: [{ xAxis: t }],
                   animation: false,
                   label: { show: false },
                 },
@@ -49,7 +55,7 @@ export function TimeCursorChart({ option, height = 220, showCursor = true }: Pro
     };
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [showCursor]);
+  }, [showCursor, timeOrigin, timeScale]);
 
   // Keep option stable across cursor updates.
   const opt = useMemo(() => mergeDefaults(option), [option]);

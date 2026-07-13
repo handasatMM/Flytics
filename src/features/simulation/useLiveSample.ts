@@ -53,7 +53,10 @@ export function useLiveSample(aircraftId: string | null, hz = 15): LiveSample | 
         const sim = useSimStore.getState();
         if (!a) { setSample(null); }
         else {
-          const t = sim.timeSec;
+          // sim.timeSec is elapsed since a shared playback origin, not this
+          // aircraft's own absolute time — anchor it to this flight's own start
+          // so flights recorded on different days still play back together.
+          const t = a.raw.timeSec[0] + sim.timeSec;
           const t0 = a.raw.timeSec[0];
           const t1 = a.raw.timeSec[a.raw.timeSec.length - 1];
           const inRange = t >= t0 && t <= t1;

@@ -124,7 +124,9 @@ export function Aircraft3DPreview({ aircraftId }: Props) {
         if (!a) {
           plane.group.visible = false;
         } else {
-          const t = useSimStore.getState().timeSec;
+          // sim.timeSec is elapsed since a shared playback origin — anchor it to this
+          // flight's own start so flights on different days still animate together.
+          const t = a.raw.timeSec[0] + useSimStore.getState().timeSec;
           const t0 = a.raw.timeSec[0];
           const t1 = a.raw.timeSec[a.raw.timeSec.length - 1];
           if (t < t0 || t > t1) {
@@ -590,7 +592,9 @@ function updateSatelliteArrow(arrow: ArrowHandles, aircraftId: string | null) {
     return;
   }
   const sim = useSimStore.getState();
-  const t = sim.timeSec;
+  // sim.timeSec is elapsed since a shared playback origin — anchor it to this
+  // flight's own start so flights on different days still animate together.
+  const t = a.raw.timeSec[0] + sim.timeSec;
   const t0 = a.raw.timeSec[0];
   const t1 = a.raw.timeSec[a.raw.timeSec.length - 1];
   if (t < t0 || t > t1) {

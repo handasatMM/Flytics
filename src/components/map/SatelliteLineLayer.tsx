@@ -32,7 +32,9 @@ export function SatelliteLineLayer({ map }: Props) {
       if (!a) {
         line.setLatLngs([]);
       } else {
-        const t = sim.timeSec;
+        // sim.timeSec is elapsed since a shared playback origin — anchor it to this
+        // flight's own start so flights on different days still animate together.
+        const t = a.raw.timeSec[0] + sim.timeSec;
         const t0 = a.raw.timeSec[0];
         const t1 = a.raw.timeSec[a.raw.timeSec.length - 1];
         if (t < t0 || t > t1) {

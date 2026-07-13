@@ -38,7 +38,9 @@ export function TrajectoryLayer({ map, aircraftId }: Props) {
       } else {
         past.setStyle({ color: a.color });
         future.setStyle({ color: a.color });
-        const cutIdx = findIndexAtOrBefore(a.raw.timeSec, sim.timeSec);
+        // sim.timeSec is elapsed since a shared playback origin — anchor it to this
+        // flight's own start so flights on different days still animate together.
+        const cutIdx = findIndexAtOrBefore(a.raw.timeSec, a.raw.timeSec[0] + sim.timeSec);
         const latLngs = decimate(a.raw.lat, a.raw.lon, cutIdx < 0 ? 0 : cutIdx);
         past.setLatLngs(latLngs);
         // Future preview: downsample more aggressively (performance; PRD §11).

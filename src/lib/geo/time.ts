@@ -39,8 +39,9 @@ function tryParseAbsoluteDateTimeUnixSeconds(s: string): number {
 /**
  * Parse hh:mm:ss (or h:mm:ss, mm:ss, seconds), numeric epoch seconds, or calendar datetime → seconds.
  *
- * Datetimes return Unix seconds in UTC/local per `Date.parse`. The importer then shifts them to
- * elapsed-from-first-sample when values look like epoch timestamps so playback stays compact.
+ * Datetimes return Unix seconds in UTC/local per `Date.parse`. These stay absolute — the importer
+ * only rescales ms→s units, it never re-zeroes to elapsed-from-first-sample, so the timeline and
+ * charts can show the real calendar timestamp from the file.
  *
  * Uses `parseNumericCell` for colon fragments so EU/IL comma decimals work (same as lat/lon).
  */
@@ -82,4 +83,36 @@ export function formatSeconds(sec: number): string {
   const s = total % 60;
   const pad = (n: number) => n.toString().padStart(2, '0');
   return `${pad(h)}:${pad(m)}:${pad(s)}`;
+}
+
+const UNIX_YEAR_2000_SEC = 946684800;
+
+/** True when `sec` looks like a real epoch timestamp rather than a bare elapsed/duration value. */
+export function isAbsoluteEpochSeconds(sec: number): boolean {
+  return Number.isFinite(sec) && sec >= UNIX_YEAR_2000_SEC;
+}
+
+/** Full calendar date-time (local) for absolute epoch seconds. */
+export function formatAbsoluteTimestamp(sec: number): string {
+  if (!Number.isFinite(sec)) return '--';
+  const d = new Date(sec * 1000);
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/** Clock-of-day only (HH:MM:SS) — compact axis ticks for absolute timestamps. */
+export function formatClockTime(sec: number): string {
+  if (!Number.isFinite(sec)) return '--:--:--';
+  const d = new Date(sec * 1000);
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/**
+ * Formats a timeline value for display: full calendar date-time when the file provided a real
+ * absolute timestamp, otherwise falls back to elapsed hh:mm:ss (bare elapsed-seconds or
+ * wall-clock-only columns with no date info).
+ */
+export function formatTimestamp(sec: number): string {
+  return isAbsoluteEpochSeconds(sec) ? formatAbsoluteTimestamp(sec) : formatSeconds(sec);
 }

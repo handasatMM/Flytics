@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { EChartsOption } from 'echarts';
 import type { AircraftDataset } from '../../lib/types';
 import { TimeCursorChart } from './base';
-import { useSimStore } from '../../features/simulation/store';
+import { formatClockTime, formatSeconds, formatTimestamp, isAbsoluteEpochSeconds } from '../../lib/geo/time';
 
 type Props = { aircraft: AircraftDataset };
 
@@ -18,7 +18,11 @@ function colorForCategory(cat: string, index: number): string {
 }
 
 export function RateRibbonChart({ aircraft }: Props) {
-  const minT = useSimStore((s) => s.minTimeSec);
+  // See SingleParamChart for why absolute epoch seconds need a 'time' axis (in ms) instead
+  // of a plain 'value' axis — the latter's nice-tick math breaks down on huge numbers with
+  // a tiny span and renders blank.
+  const isAbsolute = isAbsoluteEpochSeconds(aircraft.raw.timeSec[0]);
+  const timeScale = isAbsolute ? 1000 : 1;
 
   const opt = useMemo<EChartsOption>(() => {
     const r = aircraft.raw;
@@ -26,9 +30,10 @@ export function RateRibbonChart({ aircraft }: Props) {
     if (n === 0) return {};
 
     // Run-length encode the categorical column so we draw one bar per segment.
+    // Uses this flight's own absolute timestamps directly (not rescaled to a shared window).
     const segments: { start: number; end: number; cat: string; color: string }[] = [];
     const categories = new Map<string, number>();
-    let runStart = r.timeSec[0] - minT;
+    let runStart = r.timeSec[0];
     let runCat = r.inboundDataRate[0] ?? '';
     for (let i = 1; i < n; i++) {
       const cat = r.inboundDataRate[i] ?? '';
@@ -36,18 +41,18 @@ export function RateRibbonChart({ aircraft }: Props) {
         if (!categories.has(runCat)) categories.set(runCat, categories.size);
         segments.push({
           start: runStart,
-          end: r.timeSec[i] - minT,
+          end: r.timeSec[i],
           cat: runCat,
           color: colorForCategory(runCat, categories.get(runCat)!),
         });
-        runStart = r.timeSec[i] - minT;
+        runStart = r.timeSec[i];
         runCat = cat;
       }
     }
     if (!categories.has(runCat)) categories.set(runCat, categories.size);
     segments.push({
       start: runStart,
-      end: r.timeSec[n - 1] - minT,
+      end: r.timeSec[n - 1],
       cat: runCat,
       color: colorForCategory(runCat, categories.get(runCat)!),
     });
@@ -56,7 +61,13 @@ export function RateRibbonChart({ aircraft }: Props) {
     return {
       title: { text: 'Inbound data rate', left: 0, textStyle: { color: '#cbd5e1', fontSize: 12 } },
       grid: { left: 48, right: 16, top: 28, bottom: 48 },
-      xAxis: { type: 'value', name: 's', axisLabel: { color: '#94a3b8' } },
+      xAxis: {
+        type: isAbsolute ? 'time' : 'value',
+        axisLabel: {
+          color: '#94a3b8',
+          formatter: (v: number) => isAbsolute ? formatClockTime(v / timeScale) : formatSeconds(v),
+        },
+      },
       yAxis: {
         type: 'category',
         data: ['rate'],
@@ -66,7 +77,7 @@ export function RateRibbonChart({ aircraft }: Props) {
       },
       tooltip: {
         trigger: 'item',
-        formatter: (p: any) => `${p.data.cat || '∅'} · ${p.data.start.toFixed(0)}–${p.data.end.toFixed(0)}s`,
+        formatter: (p: any) => `${p.data.cat || '∅'} · ${formatTimestamp(p.data.start)} – ${formatTimestamp(p.data.end)}`,
       },
       series: [
         {
@@ -87,8 +98,10 @@ export function RateRibbonChart({ aircraft }: Props) {
             };
           },
           encode: { x: [0, 1], y: 2, tooltip: [0, 1, 2] },
+          // value[0]/[1] drive the rect's x position (scaled to match the axis's own
+          // unit); start/end stay in plain seconds for the tooltip formatter.
           data: segments.map((s) => ({
-            value: [s.start, s.end, 'rate', s.color],
+            value: [s.start * timeScale, s.end * timeScale, 'rate', s.color],
             cat: s.cat,
             start: s.start,
             end: s.end,
@@ -97,7 +110,7 @@ export function RateRibbonChart({ aircraft }: Props) {
         },
       ],
     };
-  }, [aircraft, minT]);
+  }, [aircraft, isAbsolute, timeScale]);
 
-  return <TimeCursorChart option={opt} height={90} />;
+  return <TimeCursorChart option={opt} height={90} timeOrigin={aircraft.raw.timeSec[0]} timeScale={timeScale} />;
 }
