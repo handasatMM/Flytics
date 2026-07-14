@@ -3,6 +3,7 @@ import { useAircraftStore } from '../aircraft/store';
 import { rollAdjustedSatAngleDeg } from '../../lib/math/satellite';
 import { shortestAngleDiffDeg } from '../../lib/math/interpolate';
 import { computeBbox } from '../../lib/geo/distance';
+import { sanitizeMonotonicTimeSec } from '../../lib/geo/time';
 import { profileDataset, proposeMapping, type ColumnProfile, type AutoMapProposal } from '../../lib/schema';
 import type { ConfirmedMapping } from '../../lib/schema';
 import type { CsvTextEncoding } from '../../lib/csv/encoding';
@@ -25,6 +26,26 @@ export type MappingResolver = (info: {
 }) => Promise<ConfirmedMapping | null>;
 
 const SAMPLE_ROWS = 500;
+
+// Storage kind per core role, passed to the (schema-agnostic) CSV worker so it knows how
+// to grow each column. 'TimeSec' parses the ts column via `parseTsToSeconds`.
+const CORE_ROLE_STORAGE: Record<string, 'Float64' | 'Float32' | 'string' | 'TimeSec'> = {
+  ts: 'TimeSec',
+  lat: 'Float64',
+  lon: 'Float64',
+  heading: 'Float32',
+  pitch: 'Float32',
+  roll: 'Float32',
+  gpsAlt: 'Float64',
+  baroAlt: 'Float64',
+  antMechAzimuth: 'Float32',
+  antRxElevation: 'Float32',
+  antTxElevation: 'Float32',
+  uavEsNo: 'Float32',
+  gdtEsNo: 'Float32',
+  gdtRssi: 'Float32',
+  inboundDataRate: 'string',
+};
 
 export function startImport(
   file: File,
@@ -80,7 +101,9 @@ export function startImport(
 
         worker.postMessage({
           type: 'parse', file, id,
-          mapping: { coreByRole, extras: confirmed.extras, timestampRoleId: 'ts' },
+          mapping: {
+            coreByRole, coreRoleStorage: CORE_ROLE_STORAGE, extras: confirmed.extras, timestampRoleId: 'ts',
+          },
           encoding,
         });
       } else if (msg.type === 'progress') {
@@ -94,7 +117,7 @@ export function startImport(
           const raw = assembleRawColumns(msg.coreColumns, msg.extras);
           if (raw.timeSec.length === 0) throw new Error('No rows parsed.');
           normalizeEpochTimestampUnits(raw.timeSec);
-          sanitizeTimeSecForPlayback(raw.timeSec);
+          sanitizeMonotonicTimeSec(raw.timeSec);
           if (!Number.isFinite(raw.timeSec[0])) {
             throw new Error('Invalid timestamps — check the Time column mapping and CSV number format.');
           }
@@ -180,22 +203,6 @@ function normalizeEpochTimestampUnits(t: Float64Array): void {
 
   for (let i = 0; i < t.length; i++) {
     if (Number.isFinite(t[i])) t[i] = t[i] / 1000;
-  }
-}
-
-/**
- * Forward-fill NaN timestamps and keep the series monotonic so simulation
- * interpolation never produces NaN alpha from bad binary search.
- */
-function sanitizeTimeSecForPlayback(t: Float64Array): void {
-  if (t.length === 0) return;
-  let last = Number.isFinite(t[0]) ? t[0] : 0;
-  for (let i = 0; i < t.length; i++) {
-    if (!Number.isFinite(t[i])) t[i] = last;
-    else last = t[i];
-  }
-  for (let i = 1; i < t.length; i++) {
-    if (t[i] < t[i - 1]) t[i] = t[i - 1];
   }
 }
 

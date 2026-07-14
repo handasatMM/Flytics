@@ -1,0 +1,132 @@
+import { useMemo } from 'react';
+import type { SupernovaDataset } from '../../lib/types';
+import { useSupernovaStore } from '../../features/aircraft/store';
+import { useSupernovaAnalysisStore, DEFAULT_CORRELATION_MATRIX_KEYS } from '../../features/analysis/store';
+import { CorrelationMatrixChart } from '../../../components/analysis/CorrelationMatrixChart';
+import { RelationshipExplorerChart } from '../../../components/analysis/RelationshipExplorerChart';
+import { FleetSummaryTable, type FleetTableColDef } from '../../../components/analysis/FleetSummaryTable';
+import { allSeriesDefs } from '../../lib/analysis/series';
+
+const FLEET_TABLE_COLS: FleetTableColDef<SupernovaDataset>[] = [
+  { key: 'downloadMbps', label: 'Download', unit: 'Mbps', ref: 'plain', get: (a) => a.raw.downloadMbps },
+  { key: 'uploadMbps', label: 'Upload', unit: 'Mbps', ref: 'plain', get: (a) => a.raw.uploadMbps },
+  { key: 'latencyMs', label: 'Latency', unit: 'ms', ref: 'plain', get: (a) => a.raw.latencyMs },
+  { key: 'pingDropRate', label: 'Ping drop', unit: '%', ref: 'plain', get: (a) => a.raw.pingDropRate },
+  { key: 'signalQuality', label: 'Signal quality', unit: '%', ref: 'plain', get: (a) => a.raw.signalQuality },
+];
+
+/**
+ * Full-screen cross-entity analysis modal for Supernova — reuses the same
+ * relationship-explorer / correlation-matrix / fleet-table machinery as the
+ * satellite-comms app's analysis dialog, wired to Supernova's own terminal
+ * telemetry field registry.
+ */
+export function AnalysisPanel() {
+  const open = useSupernovaAnalysisStore((s) => s.open);
+  const setOpen = useSupernovaAnalysisStore((s) => s.setOpen);
+  const relationshipX = useSupernovaAnalysisStore((s) => s.relationshipX);
+  const relationshipY = useSupernovaAnalysisStore((s) => s.relationshipY);
+  const setRelationshipX = useSupernovaAnalysisStore((s) => s.setRelationshipX);
+  const setRelationshipY = useSupernovaAnalysisStore((s) => s.setRelationshipY);
+  const relationshipBinCount = useSupernovaAnalysisStore((s) => s.relationshipBinCount);
+  const setRelationshipBinCount = useSupernovaAnalysisStore((s) => s.setRelationshipBinCount);
+  const correlationMatrixKeys = useSupernovaAnalysisStore((s) => s.correlationMatrixKeys);
+  const setCorrelationMatrixKeys = useSupernovaAnalysisStore((s) => s.setCorrelationMatrixKeys);
+  const toggleCorrelationMatrixKey = useSupernovaAnalysisStore((s) => s.toggleCorrelationMatrixKey);
+
+  const aircraft = useSupernovaStore((s) => s.aircraft);
+  const order = useSupernovaStore((s) => s.order);
+  const visible = useSupernovaStore((s) => s.visible);
+
+  const aircraftList = useMemo(
+    () => order.map((id) => aircraft[id]).filter((a) => !!a && visible[a.id] !== false),
+    [order, aircraft, visible],
+  );
+
+  const seriesDefs = useMemo(() => allSeriesDefs(aircraftList), [aircraftList]);
+
+  if (!open) return null;
+
+  return (
+    <div className="analysis-overlay" role="dialog" aria-modal="true" aria-label="Statistical analysis">
+      <div className="analysis-modal">
+        <div className="analysis-header">
+          <div className="analysis-title">
+            <span className="analysis-icon">📊</span>
+            Statistical Analysis
+            <span className="analysis-subtitle">
+              {aircraftList.length} of {order.length} entities · cross-file correlations & relationship explorer
+            </span>
+          </div>
+          <div className="analysis-controls">
+            <button className="sd-btn sd-btn-ghost" onClick={() => setOpen(false)} title="Close (Esc)">Close</button>
+          </div>
+        </div>
+
+        <div className="analysis-body">
+          {aircraftList.length === 0 ? (
+            <div className="analysis-empty">
+              <div style={{ fontSize: 36, marginBottom: 12 }}>📈</div>
+              <div>No entities loaded.</div>
+              <div className="analysis-empty-sub">Upload one or more terminal telemetry files to see statistical analysis.</div>
+            </div>
+          ) : (
+            <>
+              <Section title="Fleet summary">
+                <FleetSummaryTable
+                  aircraftList={aircraftList}
+                  cols={FLEET_TABLE_COLS}
+                  meta={(a) => ({ id: a.id, label: a.label, color: a.color, durationSec: a.meta.durationSec, rowCount: a.meta.rowCount })}
+                />
+              </Section>
+
+              <Section title="Correlation matrix">
+                <p className="analysis-note">
+                  Pearson r pooled across visible entities. Choose mapped telemetry columns and any
+                  numeric extras below.
+                </p>
+                <CorrelationMatrixChart
+                  aircraftList={aircraftList}
+                  seriesDefs={seriesDefs}
+                  selectedKeys={correlationMatrixKeys}
+                  onToggleKey={toggleCorrelationMatrixKey}
+                  onSetKeys={setCorrelationMatrixKeys}
+                  defaultKeys={DEFAULT_CORRELATION_MATRIX_KEYS}
+                  coreKeys={seriesDefs.filter((d) => !d.key.startsWith('extra:')).map((d) => d.key)}
+                />
+              </Section>
+
+              <Section title="Relationship explorer">
+                <p className="analysis-note">
+                  Pick any two quantitative columns. The heatmap shows point density; the yellow line is
+                  the binned median with a p10–p90 band, and the dashed green curve is a LOWESS smooth
+                  trend. Pearson r captures linear strength, Spearman ρ catches monotonic-but-nonlinear
+                  relationships, distance correlation and mutual information catch non-monotonic ones.
+                </p>
+                <RelationshipExplorerChart
+                  aircraftList={aircraftList}
+                  seriesDefs={seriesDefs}
+                  xKey={relationshipX}
+                  yKey={relationshipY}
+                  onXChange={setRelationshipX}
+                  onYChange={setRelationshipY}
+                  binCount={relationshipBinCount}
+                  onBinCountChange={setRelationshipBinCount}
+                />
+              </Section>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="analysis-section">
+      <div className="analysis-section-header">{title}</div>
+      <div className="analysis-section-body">{children}</div>
+    </div>
+  );
+}

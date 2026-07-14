@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
-import type { ColumnProfile, AutoMapProposal, ConfirmedMapping } from '../../lib/schema';
-import { ROLES, getRole, missingRequired, validateMapping } from '../../lib/schema';
+import type { ColumnProfile, AutoMapProposal, ConfirmedMapping, RoleSpec } from '../../lib/schema';
+import { ROLES, missingRequired, validateMapping } from '../../lib/schema';
 
 type Props = {
   fileName: string;
@@ -10,6 +10,9 @@ type Props = {
   sampleRows: Record<string, string>[];
   onConfirm: (mapping: ConfirmedMapping) => void;
   onCancel: () => void;
+  // Defaults to the satellite-comms role registry; pass a different one (e.g.
+  // Supernova's) to reuse this same dialog against another app's schema.
+  roles?: RoleSpec[];
 };
 
 /**
@@ -24,7 +27,7 @@ type Props = {
  * Required roles that are missing block the Confirm button.
  */
 export function SchemaMappingDialog({
-  fileName, headers, profiles, proposals, sampleRows, onConfirm, onCancel,
+  fileName, headers, profiles, proposals, sampleRows, onConfirm, onCancel, roles = ROLES,
 }: Props) {
   // State: per column, its choice — role id | 'extra' | 'ignore'
   const initial = useMemo(() => {
@@ -56,7 +59,7 @@ export function SchemaMappingDialog({
     return { roleByColumn, extras };
   }, [choices, headers, profiles]);
 
-  const validation = useMemo(() => validateMapping(mapping), [mapping]);
+  const validation = useMemo(() => validateMapping(mapping, roles), [mapping, roles]);
   const missing = useMemo(() => missingRequired(
     headers.map(col => ({
       column: col,
@@ -64,7 +67,8 @@ export function SchemaMappingDialog({
       confidence: 0,
       reason: '',
     })),
-  ), [choices, headers]);
+    roles,
+  ), [choices, headers, roles]);
 
   // Prevent the same role being assigned to multiple columns
   const roleUsage = useMemo(() => {
@@ -158,7 +162,7 @@ export function SchemaMappingDialog({
                         <option value="extra">— keep as extra —</option>
                         <option value="ignore">— ignore —</option>
                         <optgroup label="Core roles">
-                          {ROLES.map(r => {
+                          {roles.map(r => {
                             const usedBy = roleUsage.get(r.id);
                             const disabled = usedBy && usedBy !== col;
                             return (

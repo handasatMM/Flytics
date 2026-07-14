@@ -173,7 +173,8 @@ export function SingleParamChart({
           height={height}
           timeOrigin={aircraft.raw.timeSec[0]}
           timeScale={timeScale}
-          aircraftId={aircraft.id}
+          getPlaybackSec={() => useAircraftStore.getState().playbackSec[aircraft.id] ?? 0}
+          onSeek={(t) => useAircraftStore.getState().setAircraftPlayback(aircraft.id, t)}
           avgValue={avgValue}
         />
       ) : (

@@ -26,6 +26,10 @@ function typeCompatible(profileType: string, role: RoleSpec): boolean {
   // categorical often looks like text for small samples
   if (role.dataType === 'categorical' && profileType === 'text') return true;
   if (role.dataType === 'text' && profileType === 'categorical') return true;
+  // the profiler has no dedicated 'date'/'boolean' inference — these show up as
+  // text or (for booleans/low-cardinality dates) categorical
+  if (role.dataType === 'date' && (profileType === 'text' || profileType === 'categorical')) return true;
+  if (role.dataType === 'boolean' && (profileType === 'categorical' || profileType === 'text')) return true;
   return false;
 }
 
@@ -49,16 +53,18 @@ function editDistance(a: string, b: string): number {
   return dp[b.length];
 }
 
-/** Propose a role (or null) for each profiled column. */
-export function proposeMapping(profiles: ColumnProfile[]): AutoMapProposal[] {
+/** Propose a role (or null) for each profiled column. `roles` defaults to the
+ * satellite-comms registry; pass a different registry (e.g. Supernova's) to reuse
+ * this same matching logic against another app's schema. */
+export function proposeMapping(profiles: ColumnProfile[], roles: RoleSpec[] = ROLES): AutoMapProposal[] {
   const used = new Set<string>(); // one role per column, don't double-map
   const proposals: AutoMapProposal[] = [];
 
   // Pass 1: exact synonym matches (highest confidence first).
   for (const p of profiles) {
-    const hit = exactRoleMatch(p.name);
+    const hit = exactRoleMatch(p.name, roles);
     if (hit && !used.has(hit)) {
-      const role = getRole(hit);
+      const role = getRole(hit, roles);
       if (role && typeCompatible(p.inferredType, role)) {
         used.add(hit);
         proposals.push({
@@ -75,7 +81,7 @@ export function proposeMapping(profiles: ColumnProfile[]): AutoMapProposal[] {
   }
 
   // Pass 2: fuzzy name match for remaining columns.
-  const normalized = ROLES.map(r => ({
+  const normalized = roles.map(r => ({
     role: r,
     keys: [r.id, ...r.synonyms].map(normalizeName),
   }));
@@ -124,7 +130,7 @@ export function proposeMapping(profiles: ColumnProfile[]): AutoMapProposal[] {
 }
 
 /** Which required roles are still missing after applying the proposals? */
-export function missingRequired(proposals: AutoMapProposal[]): RoleSpec[] {
+export function missingRequired(proposals: AutoMapProposal[], roles: RoleSpec[] = ROLES): RoleSpec[] {
   const mapped = new Set(proposals.map(p => p.roleId).filter(Boolean));
-  return ROLES.filter(r => r.required && !mapped.has(r.id));
+  return roles.filter(r => r.required && !mapped.has(r.id));
 }

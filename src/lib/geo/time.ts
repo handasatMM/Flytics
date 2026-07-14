@@ -131,3 +131,21 @@ export function fromDatetimeLocalValue(value: string): number {
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms / 1000 : NaN;
 }
+
+/**
+ * Forward-fill NaN timestamps and keep the series monotonic so playback interpolation
+ * (binary search over timeSec) never produces NaN alpha from a bad/missing timestamp
+ * row. Shared by every importer (satellite-comms, Supernova, …) since it's pure
+ * housekeeping with no app-specific schema knowledge.
+ */
+export function sanitizeMonotonicTimeSec(t: Float64Array): void {
+  if (t.length === 0) return;
+  let last = Number.isFinite(t[0]) ? t[0] : 0;
+  for (let i = 0; i < t.length; i++) {
+    if (!Number.isFinite(t[i])) t[i] = last;
+    else last = t[i];
+  }
+  for (let i = 1; i < t.length; i++) {
+    if (t[i] < t[i - 1]) t[i] = t[i - 1];
+  }
+}

@@ -1,28 +1,23 @@
 import { useMemo } from 'react';
-import type { AircraftDataset } from '../../lib/types';
 import { summary, concatFinite } from '../../lib/analysis/stats';
 import { esNoColor } from '../../lib/colors';
 
-type Props = { aircraftList: AircraftDataset[] };
-
-type ColDef = {
+export type FleetTableColDef<T> = {
   key: string;
   label: string;
   unit: string;
   ref: 'esno' | 'rssi' | 'plain';
-  derived?: boolean;
+  get: (a: T) => Float32Array | Float64Array;
   abs?: boolean;
 };
 
-const COLS: ColDef[] = [
-  { key: 'uavEsNo',  label: 'UAV Es/No',  unit: 'dB',  ref: 'esno' },
-  { key: 'gdtEsNo',  label: 'GDT Es/No',  unit: 'dB',  ref: 'esno' },
-  { key: 'gdtRssi',  label: 'GDT RSSI',   unit: 'dBm', ref: 'rssi' },
-  { key: 'satAngleDeg',    label: 'Sat angle', unit: '°', ref: 'plain', derived: true },
-  { key: 'antRxElevation', label: 'RX elev',   unit: '°', ref: 'plain' },
-  { key: 'antTxElevation', label: 'TX elev',   unit: '°', ref: 'plain' },
-  { key: 'roll',    label: '|Roll|',  unit: '°',  ref: 'plain', abs: true },
-];
+type EntityMeta = { id: string; label: string; color: string; durationSec: number; rowCount: number };
+
+type Props<T> = {
+  aircraftList: T[];
+  cols: FleetTableColDef<T>[];
+  meta: (a: T) => EntityMeta;
+};
 
 type Row = {
   id: string;
@@ -35,15 +30,16 @@ type Row = {
 
 /**
  * Compact per-aircraft KPI table plus a "Fleet" row. Each column shows
- * `mean ± std  (p05 / p50 / p95)` for the chosen field. Signal-quality cells
+ * `mean ± std  (p10 / p50 / p90)` for the chosen field. Signal-quality cells
  * are tinted using the shared color rules so weak flights pop visually.
+ *
+ * Generic over the dataset type + column list so both the satellite-comms and
+ * Supernova analysis dialogs can reuse it with their own meaningful columns.
  */
-export function FleetSummaryTable({ aircraftList }: Props) {
+export function FleetSummaryTable<T>({ aircraftList, cols, meta }: Props<T>) {
   const rows = useMemo<Row[]>(() => {
-    const pick = (a: AircraftDataset, col: ColDef): Float32Array | Float64Array => {
-      const src = col.derived
-        ? ((a.derived as any)[col.key] as Float32Array | Float64Array)
-        : ((a.raw as any)[col.key] as Float32Array | Float64Array);
+    const pick = (a: T, col: FleetTableColDef<T>): Float32Array | Float64Array => {
+      const src = col.get(a);
       if (col.abs && src) {
         const abs = new Float32Array(src.length);
         for (let i = 0; i < src.length; i++) abs[i] = Math.abs(src[i]);
@@ -53,20 +49,14 @@ export function FleetSummaryTable({ aircraftList }: Props) {
     };
 
     const perAircraft = aircraftList.map<Row>((a) => {
+      const m = meta(a);
       const stats: Record<string, ReturnType<typeof summary>> = {};
-      for (const col of COLS) stats[col.key] = summary(pick(a, col));
-      return {
-        id: a.id,
-        label: a.label,
-        color: a.color,
-        durationSec: a.meta.durationSec,
-        rowCount: a.meta.rowCount,
-        stats,
-      };
+      for (const col of cols) stats[col.key] = summary(pick(a, col));
+      return { id: m.id, label: m.label, color: m.color, durationSec: m.durationSec, rowCount: m.rowCount, stats };
     });
 
     const fleetStats: Record<string, ReturnType<typeof summary>> = {};
-    for (const col of COLS) {
+    for (const col of cols) {
       const parts = aircraftList.map((a) => pick(a, col));
       fleetStats[col.key] = summary(concatFinite(parts));
     }
@@ -74,12 +64,12 @@ export function FleetSummaryTable({ aircraftList }: Props) {
       id: '__fleet__',
       label: 'FLEET',
       color: '#f1c40f',
-      durationSec: aircraftList.reduce((a, b) => a + b.meta.durationSec, 0),
-      rowCount: aircraftList.reduce((a, b) => a + b.meta.rowCount, 0),
+      durationSec: aircraftList.reduce((acc, a) => acc + meta(a).durationSec, 0),
+      rowCount: aircraftList.reduce((acc, a) => acc + meta(a).rowCount, 0),
       stats: fleetStats,
     });
     return perAircraft;
-  }, [aircraftList]);
+  }, [aircraftList, cols, meta]);
 
   const fmt = (v: number) => (Number.isFinite(v) ? v.toFixed(2) : '—');
 
@@ -91,7 +81,7 @@ export function FleetSummaryTable({ aircraftList }: Props) {
             <th>Aircraft</th>
             <th>Rows</th>
             <th>Duration</th>
-            {COLS.map((c) => (
+            {cols.map((c) => (
               <th key={c.key}>{c.label}<div className="fleet-sub">mean ± std</div></th>
             ))}
           </tr>
@@ -105,7 +95,7 @@ export function FleetSummaryTable({ aircraftList }: Props) {
               </td>
               <td className="fleet-num">{r.rowCount.toLocaleString()}</td>
               <td className="fleet-num">{formatDuration(r.durationSec)}</td>
-              {COLS.map((c) => {
+              {cols.map((c) => {
                 const s = r.stats[c.key];
                 const cellStyle: React.CSSProperties = {};
                 if (c.ref === 'esno' && Number.isFinite(s.mean)) {

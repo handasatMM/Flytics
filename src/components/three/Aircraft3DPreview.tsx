@@ -192,7 +192,9 @@ export function Aircraft3DPreview({ aircraftId }: Props) {
 
 /* ---------- Ground stage with compass needle ---------- */
 
-function buildStage(): THREE.Group {
+/** Exported so other apps' 3D previews (e.g. Supernova, which has no satellite arrow)
+ * can reuse the plane model and ground stage without duplicating this geometry. */
+export function buildStage(): THREE.Group {
   const group = new THREE.Group();
   group.position.set(0, -1, 0);
 
@@ -233,7 +235,7 @@ function buildStage(): THREE.Group {
 
 /* ---------- Aircraft model ---------- */
 
-type PlaneHandles = {
+export type PlaneHandles = {
   group: THREE.Group;
   bodyMaterials: THREE.MeshStandardMaterial[];
   beaconMaterial: THREE.MeshStandardMaterial;
@@ -243,7 +245,7 @@ type PlaneHandles = {
   dispose: () => void;
 };
 
-function buildPlane(): PlaneHandles {
+export function buildPlane(): PlaneHandles {
   const group = new THREE.Group();
   const bodyColor = new THREE.Color(DEFAULT_COLOR);
   const bodyMaterials: THREE.MeshStandardMaterial[] = [];
@@ -649,7 +651,7 @@ function updateSatelliteArrow(arrow: ArrowHandles, aircraftId: string | null) {
 
 /* ---------- Disposal ---------- */
 
-function disposeObject(root: THREE.Object3D) {
+export function disposeObject(root: THREE.Object3D) {
   root.traverse((obj) => {
     const anyObj = obj as THREE.Object3D & {
       geometry?: THREE.BufferGeometry;

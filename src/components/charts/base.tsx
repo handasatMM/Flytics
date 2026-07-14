@@ -2,7 +2,6 @@ import ReactECharts from 'echarts-for-react';
 import type { EChartsOption } from 'echarts';
 import type { ECharts } from 'echarts/types/dist/echarts';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { useAircraftStore } from '../../features/aircraft/store';
 
 const ZOOM_IN_FACTOR = 0.6;
 const ZOOM_OUT_FACTOR = 1 / 0.6;
@@ -61,10 +60,13 @@ type Props = {
   // (which is in milliseconds) for absolute timestamps, 1 for a plain 'value' axis
   // (elapsed seconds, no calendar date). Defaults to 1.
   timeScale?: number;
-  // When set, the cursor tracks THIS aircraft's own independent playback position, and
-  // clicking anywhere on the chart seeks just this flight there — every other loaded
-  // flight has its own separate playback and is untouched.
-  aircraftId?: string;
+  // Cursor tracking + click-to-seek, decoupled from any specific store so this
+  // component works for any app's own entity/playback store. When both are provided,
+  // the cursor tracks `getPlaybackSec()`'s value every frame, and clicking the chart
+  // calls `onSeek(elapsedSec)` — every other loaded entity is untouched, since each
+  // chart is wired to just its own entity's callbacks.
+  getPlaybackSec?: () => number;
+  onSeek?: (elapsedSec: number) => void;
   // Optional horizontal reference line (e.g. the mean of the plotted series). Drawn as
   // a dashed line with a small "avg" label; omitted entirely when not finite.
   avgValue?: number;
@@ -76,19 +78,18 @@ type Props = {
  * React re-renders. Uses a mutable markLine updated via the instance every animation
  * frame. This keeps cursor movement at 60Hz while chart data stays memoized.
  *
- * Also wires click-to-seek: clicking a point on the chart jumps `aircraftId`'s own
- * playback position there (via `setAircraftPlayback`), without touching any other
- * loaded flight's independent playback.
+ * Also wires click-to-seek: clicking a point on the chart calls `onSeek` with the
+ * clicked instant, without touching any other loaded entity's independent playback.
  */
 export function TimeCursorChart({
-  option, height = 220, showCursor = true, timeOrigin = 0, timeScale = 1, aircraftId, avgValue, avgLabel,
+  option, height = 220, showCursor = true, timeOrigin = 0, timeScale = 1, getPlaybackSec, onSeek, avgValue, avgLabel,
 }: Props) {
   const ref = useRef<ReactECharts>(null);
   const rafRef = useRef(0);
   const clickBindingRef = useRef<{ zr: ReturnType<ECharts['getZr']>; handler: (e: { offsetX: number; offsetY: number }) => void } | null>(null);
 
   useEffect(() => {
-    if (!showCursor || !aircraftId) return;
+    if (!showCursor || !getPlaybackSec) return;
     // Both lines live in the SAME markLine.data array: setOption's merge replaces the
     // whole array wholesale (not element-by-element), so the avg entry has to be
     // rebuilt alongside the cursor every frame or it'd get wiped by the next tick.
@@ -106,7 +107,7 @@ export function TimeCursorChart({
     const tick = () => {
       const inst = ref.current?.getEchartsInstance();
       if (inst) {
-        const elapsed = useAircraftStore.getState().playbackSec[aircraftId] ?? 0;
+        const elapsed = getPlaybackSec();
         const t = (timeOrigin + elapsed) * timeScale;
         inst.setOption(
           {
@@ -136,7 +137,7 @@ export function TimeCursorChart({
     };
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [showCursor, timeOrigin, timeScale, aircraftId, avgValue, avgLabel]);
+  }, [showCursor, timeOrigin, timeScale, getPlaybackSec, avgValue, avgLabel]);
 
   // echarts-for-react draws a throwaway instance on first mount purely to
   // measure final size, then disposes it and creates the real one — binding
@@ -149,10 +150,10 @@ export function TimeCursorChart({
       clickBindingRef.current.zr.off('click', clickBindingRef.current.handler);
       clickBindingRef.current = null;
     }
-    if (!aircraftId) return;
+    if (!onSeek) return;
     const zr = inst.getZr();
     // Clicking anywhere on the plot (a data point / "dot", or blank space along the
-    // timeline) seeks just this flight to that instant — other loaded flights are
+    // timeline) seeks just this entity to that instant — other loaded entities are
     // untouched, so each can be scrubbed independently via its own chart.
     const handleClick = (e: { offsetX: number; offsetY: number }) => {
       const pixel: [number, number] = [e.offsetX, e.offsetY];
@@ -165,11 +166,11 @@ export function TimeCursorChart({
       const x = dataPoint[0];
       if (!Number.isFinite(x)) return;
       const elapsedClicked = x / timeScale - timeOrigin;
-      useAircraftStore.getState().setAircraftPlayback(aircraftId, elapsedClicked);
+      onSeek(elapsedClicked);
     };
     zr.on('click', handleClick);
     clickBindingRef.current = { zr, handler: handleClick };
-  }, [aircraftId, timeOrigin, timeScale]);
+  }, [onSeek, timeOrigin, timeScale]);
 
   // Keep option stable across cursor updates.
   const opt = useMemo(() => mergeDefaults(option), [option]);

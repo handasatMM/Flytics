@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Landing, { type LandingChoice } from './Landing';
 import SatelliteCommsApp from './apps/SatelliteCommsApp';
+import SupernovaApp from './supernova/SupernovaApp';
 import ComingSoon from './apps/ComingSoon';
 
 // Hash-based routing (no router dependency needed for 4 screens) — keeps the choice
@@ -39,7 +40,7 @@ export default function App() {
   };
 
   if (choice === 'satcom') return <SatelliteCommsApp />;
-  if (choice === 'supernova') return <ComingSoon title="סופרנובה" onBack={backToLanding} />;
+  if (choice === 'supernova') return <SupernovaApp />;
   if (choice === 'groundcom') return <ComingSoon title="תקשורת קרקעית" onBack={backToLanding} />;
   return <Landing onChoose={choose} />;
 }

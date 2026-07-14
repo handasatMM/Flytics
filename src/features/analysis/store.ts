@@ -11,16 +11,15 @@ import { DEFAULT_CORRELATION_MATRIX_KEYS } from '../../lib/analysis/fields';
 
 type State = {
   open: boolean;
-  // Active metric for the optimal-roll / binning visual. Lets users switch
-  // between UAV Es/No (link up) and GDT Es/No (link down) without rebuilding
-  // the entire panel.
+  // Active metric for the insight cards. Lets users switch between UAV Es/No
+  // (link up) and GDT Es/No (link down) without rebuilding the whole panel.
   signal: 'uavEsNo' | 'gdtEsNo' | 'gdtRssi';
-  // Whether to treat all loaded aircraft as one dataset or compare per-aircraft.
-  mode: 'fleet' | 'per-aircraft';
-  // User-selected X/Y keys for the configurable regression chart. Keys match
+  // User-selected X/Y keys for the relationship explorer. Keys match
   // `AnalysisSeriesDef.key` (core field keys or `extra:<column>`).
-  regressionX: string;
-  regressionY: string;
+  relationshipX: string;
+  relationshipY: string;
+  /** Bin count for the relationship explorer's binned stats / density grid. */
+  relationshipBinCount: number;
   /** Keys included in the Pearson correlation matrix (core + extra:*). */
   correlationMatrixKeys: string[];
 };
@@ -28,9 +27,9 @@ type State = {
 type Actions = {
   setOpen: (v: boolean) => void;
   setSignal: (s: State['signal']) => void;
-  setMode: (m: State['mode']) => void;
-  setRegressionX: (k: string) => void;
-  setRegressionY: (k: string) => void;
+  setRelationshipX: (k: string) => void;
+  setRelationshipY: (k: string) => void;
+  setRelationshipBinCount: (n: number) => void;
   setCorrelationMatrixKeys: (keys: string[]) => void;
   toggleCorrelationMatrixKey: (key: string, enabled: boolean) => void;
 };
@@ -38,17 +37,17 @@ type Actions = {
 export const useAnalysisStore = create<State & Actions>((set) => ({
   open: false,
   signal: 'uavEsNo',
-  mode: 'fleet',
   // Sensible defaults for an RF-aware audience: antenna RX elevation is one
-  // of the strongest drivers of UAV Es/No, so it's a good first regression.
-  regressionX: 'antRxElev',
-  regressionY: 'uavEsNo',
+  // of the strongest drivers of UAV Es/No, so it's a good first relationship.
+  relationshipX: 'antRxElev',
+  relationshipY: 'uavEsNo',
+  relationshipBinCount: 30,
   correlationMatrixKeys: [...DEFAULT_CORRELATION_MATRIX_KEYS],
   setOpen: (v) => set({ open: v }),
   setSignal: (signal) => set({ signal }),
-  setMode: (mode) => set({ mode }),
-  setRegressionX: (regressionX) => set({ regressionX }),
-  setRegressionY: (regressionY) => set({ regressionY }),
+  setRelationshipX: (relationshipX) => set({ relationshipX }),
+  setRelationshipY: (relationshipY) => set({ relationshipY }),
+  setRelationshipBinCount: (relationshipBinCount) => set({ relationshipBinCount }),
   setCorrelationMatrixKeys: (keys) => set({ correlationMatrixKeys: [...keys] }),
   toggleCorrelationMatrixKey: (key, enabled) =>
     set((s) => {

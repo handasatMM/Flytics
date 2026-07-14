@@ -1,21 +1,33 @@
 import { useMemo } from 'react';
+import type { AircraftDataset } from '../../lib/types';
 import { useAircraftStore } from '../../features/aircraft/store';
 import { useAnalysisStore } from '../../features/analysis/store';
-import { OptimalRollChart } from './OptimalRollChart';
 import { CorrelationMatrixChart } from './CorrelationMatrixChart';
-import { RegressionChart } from './RegressionChart';
-import { FleetSummaryTable } from './FleetSummaryTable';
+import { RelationshipExplorerChart } from './RelationshipExplorerChart';
+import { FleetSummaryTable, type FleetTableColDef } from './FleetSummaryTable';
 import { InsightsCards } from './InsightsCards';
+import { allSeriesDefs } from '../../lib/analysis/series';
+import { DEFAULT_CORRELATION_MATRIX_KEYS } from '../../lib/analysis/fields';
+
+const FLEET_TABLE_COLS: FleetTableColDef<AircraftDataset>[] = [
+  { key: 'uavEsNo', label: 'UAV Es/No', unit: 'dB', ref: 'esno', get: (a) => a.raw.uavEsNo },
+  { key: 'gdtEsNo', label: 'GDT Es/No', unit: 'dB', ref: 'esno', get: (a) => a.raw.gdtEsNo },
+  { key: 'gdtRssi', label: 'GDT RSSI', unit: 'dBm', ref: 'rssi', get: (a) => a.raw.gdtRssi },
+  { key: 'satAngleDeg', label: 'Sat angle', unit: '°', ref: 'plain', get: (a) => a.derived.satAngleDeg },
+  { key: 'antRxElevation', label: 'RX elev', unit: '°', ref: 'plain', get: (a) => a.raw.antRxElevation },
+  { key: 'antTxElevation', label: 'TX elev', unit: '°', ref: 'plain', get: (a) => a.raw.antTxElevation },
+  { key: 'roll', label: '|Roll|', unit: '°', ref: 'plain', get: (a) => a.raw.roll, abs: true },
+];
 
 /**
  * Full-screen cross-file analysis modal.
  *
- * Focused on the views that give the most actionable answers:
  *   • High-level insight cards (optimal roll, bank-angle penalty, etc.)
  *   • Fleet KPI table with per-flight and combined summary stats
- *   • Optimal-roll binned curve with 3 dB band highlight
  *   • Multi-variable correlation matrix (Pearson r)
- *   • Configurable OLS regression with user-selected X / Y
+ *   • Relationship explorer: binned mean/median/p10-p90 band + LOWESS trend +
+ *     density heatmap + Pearson/Spearman/distance-correlation/mutual-information
+ *     readout for any user-chosen X/Y pair
  *
  * The panel is a sibling of the map/3D workspace, gated by the analysis store.
  */
@@ -24,8 +36,15 @@ export function AnalysisPanel() {
   const setOpen = useAnalysisStore((s) => s.setOpen);
   const signal = useAnalysisStore((s) => s.signal);
   const setSignal = useAnalysisStore((s) => s.setSignal);
-  const mode = useAnalysisStore((s) => s.mode);
-  const setMode = useAnalysisStore((s) => s.setMode);
+  const relationshipX = useAnalysisStore((s) => s.relationshipX);
+  const relationshipY = useAnalysisStore((s) => s.relationshipY);
+  const setRelationshipX = useAnalysisStore((s) => s.setRelationshipX);
+  const setRelationshipY = useAnalysisStore((s) => s.setRelationshipY);
+  const relationshipBinCount = useAnalysisStore((s) => s.relationshipBinCount);
+  const setRelationshipBinCount = useAnalysisStore((s) => s.setRelationshipBinCount);
+  const correlationMatrixKeys = useAnalysisStore((s) => s.correlationMatrixKeys);
+  const setCorrelationMatrixKeys = useAnalysisStore((s) => s.setCorrelationMatrixKeys);
+  const toggleCorrelationMatrixKey = useAnalysisStore((s) => s.toggleCorrelationMatrixKey);
 
   const aircraft = useAircraftStore((s) => s.aircraft);
   const order = useAircraftStore((s) => s.order);
@@ -38,6 +57,8 @@ export function AnalysisPanel() {
     [order, aircraft, visible],
   );
 
+  const seriesDefs = useMemo(() => allSeriesDefs(aircraftList), [aircraftList]);
+
   if (!open) return null;
 
   return (
@@ -48,7 +69,7 @@ export function AnalysisPanel() {
             <span className="analysis-icon">📊</span>
             Statistical Analysis
             <span className="analysis-subtitle">
-              {aircraftList.length} of {order.length} aircraft · cross-file correlations, optimal-roll, link-budget regression
+              {aircraftList.length} of {order.length} aircraft · cross-file correlations & relationship explorer
             </span>
           </div>
           <div className="analysis-controls">
@@ -58,13 +79,6 @@ export function AnalysisPanel() {
                 <option value="uavEsNo">UAV Es/No</option>
                 <option value="gdtEsNo">GDT Es/No</option>
                 <option value="gdtRssi">GDT RSSI</option>
-              </select>
-            </label>
-            <label className="analysis-control">
-              <span>View</span>
-              <select value={mode} onChange={(e) => setMode(e.target.value as any)}>
-                <option value="fleet">Fleet combined</option>
-                <option value="per-aircraft">Per aircraft</option>
               </select>
             </label>
             <button className="sd-btn sd-btn-ghost" onClick={() => setOpen(false)} title="Close (Esc)">Close</button>
@@ -83,19 +97,10 @@ export function AnalysisPanel() {
               <InsightsCards aircraftList={aircraftList} />
 
               <Section title="Fleet summary">
-                <FleetSummaryTable aircraftList={aircraftList} />
-              </Section>
-
-              <Section title="Optimal roll angle">
-                <p className="analysis-note">
-                  Mean {labelFor(signal)} per 2° roll bin. The highlighted band is the
-                  span where the mean stays within 3 dB of the peak — the recommended
-                  operating envelope. Gray bars show sample count per bin; narrow peaks
-                  with few samples should be interpreted cautiously.
-                </p>
-                <OptimalRollChart
+                <FleetSummaryTable
                   aircraftList={aircraftList}
-                  perAircraft={mode === 'per-aircraft'}
+                  cols={FLEET_TABLE_COLS}
+                  meta={(a) => ({ id: a.id, label: a.label, color: a.color, durationSec: a.meta.durationSec, rowCount: a.meta.rowCount })}
                 />
               </Section>
 
@@ -106,16 +111,35 @@ export function AnalysisPanel() {
                   Strong negative correlations with a signal column (e.g. Ant RX elev ↔
                   UAV Es/No) often indicate the dominant geometric driver.
                 </p>
-                <CorrelationMatrixChart aircraftList={aircraftList} />
+                <CorrelationMatrixChart
+                  aircraftList={aircraftList}
+                  seriesDefs={seriesDefs}
+                  selectedKeys={correlationMatrixKeys}
+                  onToggleKey={toggleCorrelationMatrixKey}
+                  onSetKeys={setCorrelationMatrixKeys}
+                  defaultKeys={DEFAULT_CORRELATION_MATRIX_KEYS}
+                  coreKeys={seriesDefs.filter((d) => !d.key.startsWith('extra:')).map((d) => d.key)}
+                />
               </Section>
 
-              <Section title="Custom regression">
+              <Section title="Relationship explorer">
                 <p className="analysis-note">
-                  Pick any two quantitative columns (mapped roles or numeric extras) for
-                  <code> Y = slope · X + intercept</code>. The r² value summarizes how much of Y&apos;s
-                  variance is explained by X alone. Points are per-aircraft; the dashed yellow line is the fleet-combined fit.
+                  Pick any two quantitative columns. The heatmap shows point density (a raw scatter
+                  turns to ink past a few thousand points); the yellow line is the binned median with a
+                  p10–p90 band, and the dashed green curve is a LOWESS smooth trend. Pearson r captures
+                  linear strength, Spearman ρ catches monotonic-but-nonlinear relationships, distance
+                  correlation and mutual information catch non-monotonic ones (e.g. azimuth lobes).
                 </p>
-                <RegressionChart aircraftList={aircraftList} />
+                <RelationshipExplorerChart
+                  aircraftList={aircraftList}
+                  seriesDefs={seriesDefs}
+                  xKey={relationshipX}
+                  yKey={relationshipY}
+                  onXChange={setRelationshipX}
+                  onYChange={setRelationshipY}
+                  binCount={relationshipBinCount}
+                  onBinCountChange={setRelationshipBinCount}
+                />
               </Section>
             </>
           )}
@@ -132,11 +156,4 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <div className="analysis-section-body">{children}</div>
     </div>
   );
-}
-
-function labelFor(signal: string): string {
-  if (signal === 'uavEsNo') return 'UAV Es/No';
-  if (signal === 'gdtEsNo') return 'GDT Es/No';
-  if (signal === 'gdtRssi') return 'GDT RSSI';
-  return signal;
 }

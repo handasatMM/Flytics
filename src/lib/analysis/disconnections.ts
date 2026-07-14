@@ -1,6 +1,3 @@
-import type { AircraftDataset } from '../types';
-import { fieldByKey } from './fields';
-
 export type DisconnectComparison = 'below' | 'above';
 
 export type DisconnectionEvent = {
@@ -15,21 +12,23 @@ export type DisconnectionEvent = {
 };
 
 /**
- * Run-length-encodes a flight's chosen parameter against a threshold: one event per
- * contiguous "bad" segment (at its first sample), not one per raw row — a sustained
- * dropout is a single disconnection, not hundreds of overlapping dots.
+ * Run-length-encodes a chosen parameter against a threshold: one event per contiguous
+ * "bad" segment (at its first sample), not one per raw row — a sustained dropout is a
+ * single disconnection, not hundreds of overlapping dots.
+ *
+ * Takes plain arrays (not an app-specific dataset type) so it's reusable across schemas
+ * (satellite-comms, Supernova, …) — the caller resolves `values` via its own field
+ * registry before calling.
  */
 export function computeDisconnectionEvents(
-  aircraft: AircraftDataset,
-  fieldKey: string,
+  values: Float32Array | Float64Array,
+  lat: Float64Array,
+  lon: Float64Array,
+  timeSec: Float64Array,
   comparison: DisconnectComparison,
   threshold: number,
 ): DisconnectionEvent[] {
-  const field = fieldByKey(fieldKey);
-  if (!field || !Number.isFinite(threshold)) return [];
-
-  const values = field.get(aircraft);
-  const { lat, lon, timeSec } = aircraft.raw;
+  if (!Number.isFinite(threshold)) return [];
   const n = values.length;
   const events: DisconnectionEvent[] = [];
   let inRun = false;

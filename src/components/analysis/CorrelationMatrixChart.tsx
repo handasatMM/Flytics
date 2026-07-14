@@ -1,30 +1,35 @@
 import { useMemo } from 'react';
 import type { EChartsOption } from 'echarts';
-import type { AircraftDataset } from '../../lib/types';
 import { StaticChart } from '../charts/base';
 import { pearson, concatFinite } from '../../lib/analysis/stats';
-import { DEFAULT_CORRELATION_MATRIX_KEYS } from '../../lib/analysis/fields';
-import { allSeriesDefs } from '../../lib/analysis/series';
-import { useAnalysisStore } from '../../features/analysis/store';
+import type { GenericSeriesDef } from './RelationshipExplorerChart';
 
-type Props = { aircraftList: AircraftDataset[] };
+type Props<T> = {
+  aircraftList: T[];
+  seriesDefs: GenericSeriesDef<T>[];
+  /** Which `seriesDefs` keys are checked/shown in the matrix. */
+  selectedKeys: string[];
+  onToggleKey: (key: string, enabled: boolean) => void;
+  onSetKeys: (keys: string[]) => void;
+  defaultKeys: readonly string[];
+  /** Keys considered "core" (rendered in their own group above numeric extras). */
+  coreKeys: readonly string[];
+};
 
 /**
  * Pairwise Pearson correlation heatmap over selected quantitative features.
+ * Generic over the dataset type so both the satellite-comms and Supernova
+ * analysis dialogs can reuse it with their own field registries.
  */
-export function CorrelationMatrixChart({ aircraftList }: Props) {
-  const correlationKeys = useAnalysisStore((s) => s.correlationMatrixKeys);
-  const toggleKey = useAnalysisStore((s) => s.toggleCorrelationMatrixKey);
-  const setCorrelationKeys = useAnalysisStore((s) => s.setCorrelationMatrixKeys);
+export function CorrelationMatrixChart<T>({
+  aircraftList, seriesDefs, selectedKeys, onToggleKey, onSetKeys, defaultKeys, coreKeys,
+}: Props<T>) {
+  const defsByKey = useMemo(() => new Map(seriesDefs.map((d) => [d.key, d])), [seriesDefs]);
 
-  const defsByKey = useMemo(() => {
-    const defs = allSeriesDefs(aircraftList);
-    return new Map(defs.map((d) => [d.key, d]));
-  }, [aircraftList]);
-
-  const FEATURES = useMemo(() => {
-    return correlationKeys.filter((k) => defsByKey.has(k)).map((k) => defsByKey.get(k)!);
-  }, [correlationKeys, defsByKey]);
+  const FEATURES = useMemo(
+    () => selectedKeys.filter((k) => defsByKey.has(k)).map((k) => defsByKey.get(k)!),
+    [selectedKeys, defsByKey],
+  );
 
   const opt = useMemo<EChartsOption>(() => {
     if (FEATURES.length < 2) return {};
@@ -94,9 +99,9 @@ export function CorrelationMatrixChart({ aircraftList }: Props) {
     };
   }, [aircraftList, FEATURES]);
 
-  const defs = useMemo(() => allSeriesDefs(aircraftList), [aircraftList]);
-  const coreDefs = defs.filter((d) => !d.key.startsWith('extra:'));
-  const extraDefs = defs.filter((d) => d.key.startsWith('extra:'));
+  const coreKeySet = useMemo(() => new Set(coreKeys), [coreKeys]);
+  const coreDefs = seriesDefs.filter((d) => coreKeySet.has(d.key));
+  const extraDefs = seriesDefs.filter((d) => !coreKeySet.has(d.key));
 
   return (
     <div className="correlation-matrix-wrap">
@@ -105,7 +110,7 @@ export function CorrelationMatrixChart({ aircraftList }: Props) {
         <button
           type="button"
           className="sd-btn sd-btn-ghost correlation-matrix-reset"
-          onClick={() => setCorrelationKeys([...DEFAULT_CORRELATION_MATRIX_KEYS])}
+          onClick={() => onSetKeys([...defaultKeys])}
           title="Restore default matrix columns"
         >
           Reset defaults
@@ -118,8 +123,8 @@ export function CorrelationMatrixChart({ aircraftList }: Props) {
                 <label key={d.key} className="correlation-matrix-check">
                   <input
                     type="checkbox"
-                    checked={correlationKeys.includes(d.key)}
-                    onChange={(e) => toggleKey(d.key, e.target.checked)}
+                    checked={selectedKeys.includes(d.key)}
+                    onChange={(e) => onToggleKey(d.key, e.target.checked)}
                   />
                   <span>{d.label}{d.unit ? ` (${d.unit})` : ''}</span>
                 </label>
@@ -134,8 +139,8 @@ export function CorrelationMatrixChart({ aircraftList }: Props) {
                   <label key={d.key} className="correlation-matrix-check">
                     <input
                       type="checkbox"
-                      checked={correlationKeys.includes(d.key)}
-                      onChange={(e) => toggleKey(d.key, e.target.checked)}
+                      checked={selectedKeys.includes(d.key)}
+                      onChange={(e) => onToggleKey(d.key, e.target.checked)}
                     />
                     <span>{d.label}{d.unit ? ` (${d.unit})` : ''}</span>
                   </label>

@@ -61,7 +61,7 @@ export function summary(values: NumericSeries): {
   };
 }
 
-function percentile(sorted: number[], q: number): number {
+export function percentile(sorted: number[], q: number): number {
   if (sorted.length === 0) return NaN;
   if (sorted.length === 1) return sorted[0];
   const idx = q * (sorted.length - 1);

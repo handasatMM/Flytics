@@ -20,12 +20,12 @@ export type MappingValidation =
   | { ok: true }
   | { ok: false; errors: string[] };
 
-export function validateMapping(mapping: ConfirmedMapping): MappingValidation {
+export function validateMapping(mapping: ConfirmedMapping, roles: RoleSpec[] = ROLES): MappingValidation {
   const errors: string[] = [];
 
   // 1. Required roles must be present.
   const mapped = new Set(Object.values(mapping.roleByColumn));
-  for (const role of ROLES) {
+  for (const role of roles) {
     if (role.required && !mapped.has(role.id)) {
       errors.push(`Required role "${role.label}" (${role.id}) is not mapped.`);
     }
@@ -38,7 +38,7 @@ export function validateMapping(mapping: ConfirmedMapping): MappingValidation {
   }
   for (const [rid, n] of counts) {
     if (n > 1) {
-      const r = getRole(rid);
+      const r = getRole(rid, roles);
       errors.push(`Role "${r?.label ?? rid}" is mapped to ${n} columns.`);
     }
   }

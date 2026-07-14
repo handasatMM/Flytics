@@ -187,6 +187,10 @@ export const ROLES: RoleSpec[] = [
 
 /**
  * Lookup helpers. Normalized for robust fuzzy matching.
+ *
+ * All take an optional `roles` list (defaulting to the satellite-comms `ROLES` above) so
+ * other apps (e.g. Supernova) can reuse the same matching logic against their own role
+ * registry instead of duplicating it.
  */
 export function normalizeName(name: string): string {
   return name
@@ -195,22 +199,25 @@ export function normalizeName(name: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
-const NORMALIZED_SYNONYMS = new Map<string, string>();
-for (const role of ROLES) {
-  for (const syn of [role.id, ...role.synonyms]) {
-    NORMALIZED_SYNONYMS.set(normalizeName(syn), role.id);
+function buildSynonymIndex(roles: RoleSpec[]): Map<string, string> {
+  const idx = new Map<string, string>();
+  for (const role of roles) {
+    for (const syn of [role.id, ...role.synonyms]) {
+      idx.set(normalizeName(syn), role.id);
+    }
   }
+  return idx;
 }
 
 /** Return the role id whose synonyms exactly match a normalized column name. */
-export function exactRoleMatch(columnName: string): string | null {
-  return NORMALIZED_SYNONYMS.get(normalizeName(columnName)) ?? null;
+export function exactRoleMatch(columnName: string, roles: RoleSpec[] = ROLES): string | null {
+  return buildSynonymIndex(roles).get(normalizeName(columnName)) ?? null;
 }
 
-export function getRole(id: string): RoleSpec | undefined {
-  return ROLES.find(r => r.id === id);
+export function getRole(id: string, roles: RoleSpec[] = ROLES): RoleSpec | undefined {
+  return roles.find(r => r.id === id);
 }
 
-export function requiredRoles(): RoleSpec[] {
-  return ROLES.filter(r => r.required);
+export function requiredRoles(roles: RoleSpec[] = ROLES): RoleSpec[] {
+  return roles.filter(r => r.required);
 }

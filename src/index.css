@@ -789,6 +789,17 @@ select {
   letter-spacing: .3px
 }
 
+.brand-mode {
+  font-size: 11px;
+  font-weight: 500;
+  color: #94a3b8;
+  background: #1b2533;
+  border: 1px solid #2c3a4d;
+  border-radius: 4px;
+  padding: 2px 8px;
+  margin-left: 4px
+}
+
 .top-right-logo {
   height: 36px;
   width: auto;
@@ -2061,6 +2072,133 @@ select {
   font-size: 11px;
   color: #fbbf24;
   margin-left: 8px
+}
+
+.relationship-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px
+}
+
+.relationship-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: #141c28;
+  border: 1px solid #1f2937;
+  border-radius: 4px
+}
+
+.relationship-controls .analysis-control select {
+  min-width: 200px;
+  max-width: min(320px, 100%)
+}
+
+.relationship-controls .analysis-control input[type="range"] {
+  width: 120px
+}
+
+.relationship-bin-count {
+  font-size: 11px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+  min-width: 20px
+}
+
+.relationship-computing {
+  font-size: 11px;
+  color: #f1c40f;
+  font-style: italic
+}
+
+.relationship-stats {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap
+}
+
+.relationship-stat-card {
+  background: #141c28;
+  border: 1px solid #1f2937;
+  border-radius: 6px;
+  padding: 6px 12px;
+  min-width: 96px
+}
+
+.relationship-stat-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  color: #64748b
+}
+
+.relationship-stat-value {
+  font-size: 16px;
+  font-weight: 600;
+  color: #f1f5f9;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px
+}
+
+.relationship-stat-sub {
+  font-size: 10px;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: .4px;
+  margin-top: 1px
+}
+
+.relationship-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #10161f;
+  border: 1px solid #1f2937;
+  border-radius: 6px;
+  padding: 12px
+}
+
+.relationship-panel-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1
+}
+
+.relationship-panel-caption {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.5;
+  max-width: 900px
+}
+
+.relationship-verdict {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #e2e8f0;
+  background: #141c28;
+  border-left: 3px solid #475569;
+  border-radius: 4px;
+  padding: 8px 12px
+}
+
+.relationship-verdict.tone-good {
+  border-left-color: #27ae60
+}
+
+.relationship-verdict.tone-warn {
+  border-left-color: #f1c40f
+}
+
+.relationship-verdict.tone-bad {
+  border-left-color: #c0392b
+}
+
+.relationship-verdict.tone-neutral {
+  border-left-color: #3498db
 }
 
 .insights-grid {

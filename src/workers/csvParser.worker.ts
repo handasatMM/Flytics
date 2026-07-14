@@ -23,6 +23,11 @@ import { parseNumericCell } from '../lib/csv/parseNumber';
 
 export type ParserMapping = {
   coreByRole: Record<string, string | null>;
+  // Storage kind per core role — driven by the caller's own role registry (satellite-comms
+  // or Supernova) rather than hardcoded here, so this worker serves any app's schema.
+  // 'TimeSec' parses hh:mm:ss/ISO/epoch text via `parseTsToSeconds`; everything else is a
+  // plain numeric or string column.
+  coreRoleStorage: Record<string, 'Float64' | 'Float32' | 'string' | 'TimeSec'>;
   extras: Array<{ column: string; storage: 'Float64' | 'string'; label?: string }>;
   timestampRoleId: string;
 };
@@ -88,24 +93,6 @@ class Growable {
   toFloat32() { return Float32Array.from(this.arr); }
 }
 
-const CORE_ROLE_STORAGE: Record<string, 'Float64' | 'Float32' | 'string' | 'TimeSec'> = {
-  ts: 'TimeSec',
-  lat: 'Float64',
-  lon: 'Float64',
-  heading: 'Float32',
-  pitch: 'Float32',
-  roll: 'Float32',
-  gpsAlt: 'Float64',
-  baroAlt: 'Float64',
-  antMechAzimuth: 'Float32',
-  antRxElevation: 'Float32',
-  antTxElevation: 'Float32',
-  uavEsNo: 'Float32',
-  gdtEsNo: 'Float32',
-  gdtRssi: 'Float32',
-  inboundDataRate: 'string',
-};
-
 function processDataRows(
   rows: Row[],
   mapping: ParserMapping,
@@ -122,7 +109,7 @@ function processDataRows(
     const end = Math.min(o + BATCH, rows.length);
     for (let i = o; i < end; i++) {
       const row = rows[i];
-      for (const [roleId, storage] of Object.entries(CORE_ROLE_STORAGE)) {
+      for (const [roleId, storage] of Object.entries(mapping.coreRoleStorage)) {
         const col = mapping.coreByRole[roleId];
         if (storage === 'TimeSec') {
           const tsStr = col ? (row[col] ?? '') : '';
@@ -189,7 +176,7 @@ async function handleParse(msg: ParseMsg) {
   const totalBytes = file.size;
 
   const coreGrow: Record<string, Growable | string[]> = {};
-  for (const [roleId, storage] of Object.entries(CORE_ROLE_STORAGE)) {
+  for (const [roleId, storage] of Object.entries(mapping.coreRoleStorage)) {
     coreGrow[roleId] = storage === 'string' ? [] : new Growable();
   }
   const extraGrow: Record<string, Growable | string[]> = {};
@@ -239,7 +226,7 @@ async function handleParse(msg: ParseMsg) {
     );
 
     const coreColumns: Record<string, Float64Array | Float32Array | string[]> = {};
-    for (const [roleId, storage] of Object.entries(CORE_ROLE_STORAGE)) {
+    for (const [roleId, storage] of Object.entries(mapping.coreRoleStorage)) {
       const g = coreGrow[roleId];
       if (storage === 'string') coreColumns[roleId] = g as string[];
       else if (storage === 'Float32') coreColumns[roleId] = (g as Growable).toFloat32();

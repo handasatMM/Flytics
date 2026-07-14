@@ -36,7 +36,12 @@ export function DisconnectionLayer({ map, aircraftId }: Props) {
 
   const events = useMemo(() => {
     if (!aircraft) return [];
-    return computeDisconnectionEvents(aircraft, fieldKey, comparison, threshold);
+    const field = fieldByKey(fieldKey);
+    if (!field) return [];
+    const values = field.get(aircraft);
+    return computeDisconnectionEvents(
+      values, aircraft.raw.lat, aircraft.raw.lon, aircraft.raw.timeSec, comparison, threshold,
+    );
   }, [aircraft, fieldKey, comparison, threshold]);
 
   useEffect(() => {
