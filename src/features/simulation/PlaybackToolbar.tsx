@@ -48,10 +48,10 @@ export function PlaybackToolbar() {
             <option key={s} value={s}>{s}×</option>
           ))}
         </select>
-      </div>
 
-      <div className="bottom-credit">
-        <span className="bottom-credit-text">פותח ע"י מדור הנדסת מ"מ</span>
+        <div className="bottom-credit">
+          <span className="bottom-credit-text">פותח ע"י מדור הנדסת מ"מ</span>
+        </div>
       </div>
     </div>
   );

@@ -16,6 +16,7 @@ import { useAircraftStore } from '../../features/aircraft/store';
 import { AircraftLayer } from './AircraftLayer';
 import { TrajectoryLayer } from './TrajectoryLayer';
 import { SatelliteLineLayer } from './SatelliteLineLayer';
+import { DisconnectionLayer } from './DisconnectionLayer';
 
 /**
  * Full-screen 2D map (PRD §5.2, §8.1).
@@ -125,6 +126,9 @@ export function MapCanvas() {
           ))}
           {order.map((id) => (
             <AircraftLayer key={`ac-${id}`} map={mapRef.current!} aircraftId={id} />
+          ))}
+          {order.map((id) => (
+            <DisconnectionLayer key={`disc-${id}`} map={mapRef.current!} aircraftId={id} />
           ))}
           <SatelliteLineLayer map={mapRef.current!} />
         </>

@@ -1,16 +1,22 @@
 import { useAircraftStore } from '../aircraft/store';
 import { useAnalysisStore } from '../analysis/store';
-import { recomputeAllDerived } from './importer';
 import { UploadPanel } from './UploadPanel';
 import { AircraftLegend } from '../aircraft/AircraftLegend';
+import { ANALYSIS_FIELDS } from '../../lib/analysis/fields';
+import type { DisconnectComparison } from '../../lib/analysis/disconnections';
 
 export function TopStrip() {
-  const sat = useAircraftStore((s) => s.satellite);
-  const setSat = useAircraftStore((s) => s.setSatellite);
-  const altSrc = useAircraftStore((s) => s.altitudeSource);
-  const setAltSrc = useAircraftStore((s) => s.setAltitudeSource);
   const aircraftCount = useAircraftStore((s) => s.order.length);
   const openAnalysis = useAnalysisStore((s) => s.setOpen);
+
+  const disconnectFieldKey = useAircraftStore((s) => s.disconnectFieldKey);
+  const setDisconnectFieldKey = useAircraftStore((s) => s.setDisconnectFieldKey);
+  const disconnectComparison = useAircraftStore((s) => s.disconnectComparison);
+  const setDisconnectComparison = useAircraftStore((s) => s.setDisconnectComparison);
+  const disconnectThreshold = useAircraftStore((s) => s.disconnectThreshold);
+  const setDisconnectThreshold = useAircraftStore((s) => s.setDisconnectThreshold);
+  const showDisconnections = useAircraftStore((s) => s.showDisconnections);
+  const setShowDisconnections = useAircraftStore((s) => s.setShowDisconnections);
 
   return (
     <div className="top-strip">
@@ -21,107 +27,45 @@ export function TopStrip() {
 
       <UploadPanel />
 
-      <div className="config-group" title="Communication link geometry for map line and 3D preview">
-        <label>Link</label>
+      <div
+        className="config-group"
+        title="Define a sat-com disconnection: the parameter and threshold apply to every loaded flight at once."
+      >
+        <label>Disconnect if</label>
         <select
-          value={sat.linkTarget}
-          onChange={(e) => {
-            const linkTarget = e.target.value as 'orbit' | 'ground';
-            if (linkTarget === 'ground') {
-              setSat({ linkTarget: 'ground', altitudeKm: 0 });
-            } else {
-              setSat({ linkTarget: 'orbit', altitudeKm: 35786 });
-            }
-            recomputeAllDerived();
-          }}
+          className="disconnect-field-select"
+          value={disconnectFieldKey}
+          onChange={(e) => setDisconnectFieldKey(e.target.value)}
         >
-          <option value="orbit">Satellite (GEO)</option>
-          <option value="ground">Ground site</option>
+          {ANALYSIS_FIELDS.map((f) => (
+            <option key={f.key} value={f.key}>{f.label}</option>
+          ))}
         </select>
+        <select
+          className="disconnect-comparison-select"
+          value={disconnectComparison}
+          onChange={(e) => setDisconnectComparison(e.target.value as DisconnectComparison)}
+        >
+          <option value="below">below</option>
+          <option value="above">above</option>
+        </select>
+        <input
+          type="number"
+          step="any"
+          className="disconnect-threshold"
+          value={disconnectThreshold}
+          onChange={(e) => setDisconnectThreshold(Number(e.target.value))}
+        />
       </div>
 
-      {sat.linkTarget === 'orbit' ? (
-        <>
-          <div className="config-group" title="Geostationary slot longitude °E">
-            <label>Sat lon°</label>
-            <input
-              type="number"
-              step="0.1"
-              value={sat.longitudeDeg}
-              onChange={(e) => {
-                setSat({ longitudeDeg: Number(e.target.value) });
-                recomputeAllDerived();
-              }}
-            />
-          </div>
-          <div className="config-group" title="Altitude above Earth radius (~35786 km for GEO)">
-            <label>Orbit km</label>
-            <input
-              type="number"
-              step="100"
-              value={sat.altitudeKm}
-              onChange={(e) => {
-                setSat({ altitudeKm: Number(e.target.value) });
-                recomputeAllDerived();
-              }}
-            />
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="config-group" title="Ground station latitude °N">
-            <label>Site lat°</label>
-            <input
-              type="number"
-              step="0.01"
-              value={sat.latitudeDeg}
-              onChange={(e) => {
-                setSat({ latitudeDeg: Number(e.target.value) });
-                recomputeAllDerived();
-              }}
-            />
-          </div>
-          <div className="config-group" title="Ground station longitude °E">
-            <label>Site lon°</label>
-            <input
-              type="number"
-              step="0.01"
-              value={sat.longitudeDeg}
-              onChange={(e) => {
-                setSat({ longitudeDeg: Number(e.target.value) });
-                recomputeAllDerived();
-              }}
-            />
-          </div>
-          <div className="config-group" title="Ground station altitude AMSL (km)">
-            <label>Site alt km</label>
-            <input
-              type="number"
-              step="0.001"
-              value={sat.altitudeKm}
-              onChange={(e) => {
-                setSat({ altitudeKm: Number(e.target.value) });
-                recomputeAllDerived();
-              }}
-            />
-          </div>
-        </>
-      )}
-
-      <div className="config-group" title="Altitude source for 3D pose and geometry">
-        <label>Alt src</label>
-        <select
-          value={altSrc}
-          onChange={(e) => {
-            setAltSrc(e.target.value as any);
-            recomputeAllDerived();
-          }}
-        >
-          <option value="auto">auto</option>
-          <option value="gps">GPS</option>
-          <option value="baro">Baro</option>
-        </select>
-      </div>
+      <label className="config-group disconnect-toggle" title="Show or hide the red disconnection dots on the map">
+        <input
+          type="checkbox"
+          checked={showDisconnections}
+          onChange={(e) => setShowDisconnections(e.target.checked)}
+        />
+        <span>Show disconnections</span>
+      </label>
 
       <button
         className="analysis-btn"

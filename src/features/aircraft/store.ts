@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { AircraftDataset, SatelliteConfig, AltitudeSource } from '../../lib/types';
+import type { DisconnectComparison } from '../../lib/analysis/disconnections';
 
 // Distinct, map-readable palette (PRD §5.4 — each aircraft gets a distinct color).
 const PALETTE = [
@@ -37,6 +38,16 @@ type State = {
   playbackSec: Record<string, number>;
   playingMap: Record<string, boolean>;
   speedMap: Record<string, number>;
+  /**
+   * Sat-com disconnection rule — shared across every loaded flight (PRD ask: "the same
+   * for all flights at the same time"). A flight is "disconnected" wherever its own
+   * `disconnectFieldKey` value goes below/above `disconnectThreshold` (per
+   * `disconnectComparison`). `showDisconnections` toggles the red map markers on/off.
+   */
+  disconnectFieldKey: string;
+  disconnectComparison: DisconnectComparison;
+  disconnectThreshold: number;
+  showDisconnections: boolean;
 };
 
 type Actions = {
@@ -63,6 +74,10 @@ type Actions = {
   pauseAll: () => void;
   setAllSpeed: (speed: number) => void;
   stepAll: (deltaSec: number) => void;
+  setDisconnectFieldKey: (key: string) => void;
+  setDisconnectComparison: (c: DisconnectComparison) => void;
+  setDisconnectThreshold: (v: number) => void;
+  setShowDisconnections: (v: boolean) => void;
 };
 
 export const useAircraftStore = create<State & Actions>((set, get) => ({
@@ -86,6 +101,10 @@ export const useAircraftStore = create<State & Actions>((set, get) => ({
   playbackSec: {},
   playingMap: {},
   speedMap: {},
+  disconnectFieldKey: 'uavEsNo',
+  disconnectComparison: 'below',
+  disconnectThreshold: 5,
+  showDisconnections: true,
 
   addAircraft: (d) => set((s) => ({
     aircraft: { ...s.aircraft, [d.id]: d },
@@ -143,6 +162,11 @@ export const useAircraftStore = create<State & Actions>((set, get) => ({
   setSatellite: (s) => set((st) => ({ satellite: { ...st.satellite, ...s } })),
   setAltitudeSource: (a) => set({ altitudeSource: a }),
   nextColor: () => PALETTE[get().order.length % PALETTE.length],
+
+  setDisconnectFieldKey: (key) => set({ disconnectFieldKey: key }),
+  setDisconnectComparison: (c) => set({ disconnectComparison: c }),
+  setDisconnectThreshold: (v) => set({ disconnectThreshold: v }),
+  setShowDisconnections: (v) => set({ showDisconnections: v }),
 
   setAircraftWindow: (id, startSec, endSec) => set((s) => {
     const a = s.aircraft[id];

@@ -8,6 +8,17 @@ import { findIndexAtOrBefore } from '../../lib/math/interpolate';
 
 type Band = { min: number; max: number; color: string };
 
+/** Row range covering [t0+windowStartSec, t0+windowEndSec] within a flight's own raw.timeSec. */
+function windowedIndexRange(
+  timeSec: Float64Array, t0: number, windowStartSec: number, windowEndSec: number,
+): [number, number] {
+  let startIdx = findIndexAtOrBefore(timeSec, t0 + windowStartSec);
+  if (startIdx < 0) startIdx = 0;
+  let endIdx = findIndexAtOrBefore(timeSec, t0 + windowEndSec);
+  if (endIdx < startIdx) endIdx = startIdx;
+  return [startIdx, endIdx];
+}
+
 type Props = {
   aircraft: AircraftDataset;
   // Either a raw-column key from AircraftDataset.raw, a derived-column key,
@@ -71,14 +82,27 @@ export function SingleParamChart({
   const windowStartSec = useAircraftStore((s) => s.windowStartSec[aircraft.id] ?? 0);
   const windowEndSec = useAircraftStore((s) => s.windowEndSec[aircraft.id] ?? aircraft.meta.durationSec);
 
+  // Mean of the currently windowed/plotted slice (not the whole file) — kept in sync
+  // with the time filter so the reference line matches what's actually on screen.
+  const avgValue = useMemo(() => {
+    if (!series) return NaN;
+    const r = aircraft.raw;
+    const t0 = r.timeSec[0];
+    const [startIdx, endIdx] = windowedIndexRange(r.timeSec, t0, windowStartSec, windowEndSec);
+    let sum = 0;
+    let count = 0;
+    for (let i = startIdx; i <= endIdx; i++) {
+      const v = series[i];
+      if (Number.isFinite(v)) { sum += v; count++; }
+    }
+    return count > 0 ? sum / count : NaN;
+  }, [series, aircraft, windowStartSec, windowEndSec]);
+
   const opt = useMemo<EChartsOption>(() => {
     if (!series) return {};
     const r = aircraft.raw;
     const t0 = r.timeSec[0];
-    let startIdx = findIndexAtOrBefore(r.timeSec, t0 + windowStartSec);
-    if (startIdx < 0) startIdx = 0;
-    let endIdx = findIndexAtOrBefore(r.timeSec, t0 + windowEndSec);
-    if (endIdx < startIdx) endIdx = startIdx;
+    const [startIdx, endIdx] = windowedIndexRange(r.timeSec, t0, windowStartSec, windowEndSec);
     const timeWindow = r.timeSec.subarray(startIdx, endIdx + 1);
     const seriesWindow = series.subarray(startIdx, endIdx + 1);
     // Each flight's own absolute timestamps — not rescaled to a shared fleet window, so this
@@ -150,6 +174,7 @@ export function SingleParamChart({
           timeOrigin={aircraft.raw.timeSec[0]}
           timeScale={timeScale}
           aircraftId={aircraft.id}
+          avgValue={avgValue}
         />
       ) : (
         <div className="spc-empty" style={{ height }}>

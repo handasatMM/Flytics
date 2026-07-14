@@ -65,6 +65,10 @@ type Props = {
   // clicking anywhere on the chart seeks just this flight there — every other loaded
   // flight has its own separate playback and is untouched.
   aircraftId?: string;
+  // Optional horizontal reference line (e.g. the mean of the plotted series). Drawn as
+  // a dashed line with a small "avg" label; omitted entirely when not finite.
+  avgValue?: number;
+  avgLabel?: string;
 };
 
 /**
@@ -76,13 +80,29 @@ type Props = {
  * playback position there (via `setAircraftPlayback`), without touching any other
  * loaded flight's independent playback.
  */
-export function TimeCursorChart({ option, height = 220, showCursor = true, timeOrigin = 0, timeScale = 1, aircraftId }: Props) {
+export function TimeCursorChart({
+  option, height = 220, showCursor = true, timeOrigin = 0, timeScale = 1, aircraftId, avgValue, avgLabel,
+}: Props) {
   const ref = useRef<ReactECharts>(null);
   const rafRef = useRef(0);
   const clickBindingRef = useRef<{ zr: ReturnType<ECharts['getZr']>; handler: (e: { offsetX: number; offsetY: number }) => void } | null>(null);
 
   useEffect(() => {
     if (!showCursor || !aircraftId) return;
+    // Both lines live in the SAME markLine.data array: setOption's merge replaces the
+    // whole array wholesale (not element-by-element), so the avg entry has to be
+    // rebuilt alongside the cursor every frame or it'd get wiped by the next tick.
+    const avgEntry = Number.isFinite(avgValue) ? [{
+      yAxis: avgValue,
+      lineStyle: { color: '#f1c40f', width: 1, type: 'dashed' as const, opacity: 0.65 },
+      label: {
+        show: true,
+        formatter: `${avgLabel ?? 'avg'} ${avgValue!.toFixed(2)}`,
+        color: '#f1c40f',
+        fontSize: 9,
+        position: 'insideEndTop' as const,
+      },
+    }] : [];
     const tick = () => {
       const inst = ref.current?.getEchartsInstance();
       if (inst) {
@@ -95,10 +115,15 @@ export function TimeCursorChart({ option, height = 220, showCursor = true, timeO
                 markLine: {
                   silent: true,
                   symbol: ['none', 'none'],
-                  lineStyle: { color: '#ffffff', width: 1, type: 'solid', opacity: 0.75 },
-                  data: [{ xAxis: t }],
                   animation: false,
-                  label: { show: false },
+                  data: [
+                    {
+                      xAxis: t,
+                      lineStyle: { color: '#ffffff', width: 1, type: 'solid', opacity: 0.75 },
+                      label: { show: false },
+                    },
+                    ...avgEntry,
+                  ],
                 },
               },
             ],
@@ -111,7 +136,7 @@ export function TimeCursorChart({ option, height = 220, showCursor = true, timeO
     };
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [showCursor, timeOrigin, timeScale, aircraftId]);
+  }, [showCursor, timeOrigin, timeScale, aircraftId, avgValue, avgLabel]);
 
   // echarts-for-react draws a throwaway instance on first mount purely to
   // measure final size, then disposes it and creates the real one — binding
