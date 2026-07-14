@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAircraftStore } from '../aircraft/store';
-import { useSimStore } from './store';
+import { useAircraftStore, getAircraftWindowBounds } from '../aircraft/store';
 import { lerpPosition, sampleAngle, sampleScalar } from '../../lib/math/interpolate';
 
 export type LiveExtraValue =
@@ -33,10 +32,11 @@ export type LiveSample = {
 };
 
 /**
- * Returns the interpolated telemetry snapshot for `aircraftId` at the current sim time.
- * Updates at ~15 Hz to keep React reconciliation cost bounded for panels showing many
- * fields. For smooth visual animation (map icons, 3D), subscribe to the sim clock
- * imperatively via getState() inside requestAnimationFrame instead.
+ * Returns the interpolated telemetry snapshot for `aircraftId` at its own current
+ * (independent) playback position. Updates at ~15 Hz to keep React reconciliation cost
+ * bounded for panels showing many fields. For smooth visual animation (map icons, 3D),
+ * subscribe to the aircraft store imperatively via getState() inside
+ * requestAnimationFrame instead.
  */
 export function useLiveSample(aircraftId: string | null, hz = 15): LiveSample | null {
   const [sample, setSample] = useState<LiveSample | null>(null);
@@ -49,17 +49,19 @@ export function useLiveSample(aircraftId: string | null, hz = 15): LiveSample | 
     const tick = (now: number) => {
       if (now - last >= interval) {
         last = now;
-        const a = useAircraftStore.getState().aircraft[aircraftId];
-        const sim = useSimStore.getState();
+        const acStore = useAircraftStore.getState();
+        const a = acStore.aircraft[aircraftId];
         if (!a) { setSample(null); }
         else {
-          // sim.timeSec is elapsed since a shared playback origin, not this
-          // aircraft's own absolute time — anchor it to this flight's own start
-          // so flights recorded on different days still play back together.
-          const t = a.raw.timeSec[0] + sim.timeSec;
+          // This flight's own independent playback position — decoupled from every
+          // other loaded flight. Anchored to this flight's own absolute start.
           const t0 = a.raw.timeSec[0];
           const t1 = a.raw.timeSec[a.raw.timeSec.length - 1];
-          const inRange = t >= t0 && t <= t1;
+          const elapsed = acStore.playbackSec[aircraftId] ?? 0;
+          const t = t0 + elapsed;
+          // "In range" reflects this flight's own time filter, not just its full duration.
+          const [wStart, wEnd] = getAircraftWindowBounds(aircraftId, t1 - t0);
+          const inRange = elapsed >= wStart && elapsed <= wEnd;
           const { i, alpha } = lerpPosition(a.raw.timeSec, t);
 
           // Sample extras at the same interpolation index

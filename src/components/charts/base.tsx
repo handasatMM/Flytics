@@ -1,37 +1,93 @@
 import ReactECharts from 'echarts-for-react';
 import type { EChartsOption } from 'echarts';
-import { useEffect, useMemo, useRef } from 'react';
-import { useSimStore } from '../../features/simulation/store';
+import type { ECharts } from 'echarts/types/dist/echarts';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useAircraftStore } from '../../features/aircraft/store';
+
+const ZOOM_IN_FACTOR = 0.6;
+const ZOOM_OUT_FACTOR = 1 / 0.6;
+const MIN_SPAN_PCT = 2;
+
+function zoomChart(inst: ECharts, factor: number) {
+  const dz = (inst.getOption().dataZoom as { start?: number; end?: number }[]) || [];
+  if (!dz.length) return;
+  const batch = dz.map((d, i) => {
+    const start = d.start ?? 0;
+    const end = d.end ?? 100;
+    const center = (start + end) / 2;
+    const half = Math.max(MIN_SPAN_PCT / 2, ((end - start) / 2) * factor);
+    let newStart = center - half;
+    let newEnd = center + half;
+    if (newStart < 0) { newEnd -= newStart; newStart = 0; }
+    if (newEnd > 100) { newStart -= newEnd - 100; newEnd = 100; }
+    return { dataZoomIndex: i, start: Math.max(0, newStart), end: Math.min(100, newEnd) };
+  });
+  inst.dispatchAction({ type: 'dataZoom', batch });
+}
+
+function resetZoom(inst: ECharts) {
+  const dz = (inst.getOption().dataZoom as unknown[]) || [];
+  if (!dz.length) return;
+  inst.dispatchAction({
+    type: 'dataZoom',
+    batch: dz.map((_, i) => ({ dataZoomIndex: i, start: 0, end: 100 })),
+  });
+}
+
+/** Small +/-/reset overlay, wired straight to the chart's dataZoom window. */
+function ZoomControls({ chartRef }: { chartRef: React.RefObject<ReactECharts> }) {
+  const withInstance = (fn: (inst: ECharts) => void) => () => {
+    const inst = chartRef.current?.getEchartsInstance();
+    if (inst) fn(inst);
+  };
+  return (
+    <div className="chart-zoom-controls">
+      <button type="button" className="chart-zoom-btn" title="Zoom in" onClick={withInstance((i) => zoomChart(i, ZOOM_IN_FACTOR))}>+</button>
+      <button type="button" className="chart-zoom-btn" title="Zoom out" onClick={withInstance((i) => zoomChart(i, ZOOM_OUT_FACTOR))}>−</button>
+      <button type="button" className="chart-zoom-btn" title="Reset zoom" onClick={withInstance(resetZoom)}>⤢</button>
+    </div>
+  );
+}
 
 type Props = {
   option: EChartsOption;
   height?: number;
   showCursor?: boolean; // draws a moving vertical marker at sim time (for time-series charts)
-  // This chart's own absolute start time (aircraft.raw.timeSec[0]). The shared sim
-  // clock is elapsed-since-start, not absolute, so it's added to this to land the
+  // This chart's own absolute start time (aircraft.raw.timeSec[0]). The playback
+  // position is elapsed-since-start, not absolute, so it's added to this to land the
   // cursor on this flight's own absolute x-axis. Defaults to 0 for non-time axes.
   timeOrigin?: number;
   // Matches the x-axis's own unit scale: 1000 when the chart uses a 'time' axis
   // (which is in milliseconds) for absolute timestamps, 1 for a plain 'value' axis
   // (elapsed seconds, no calendar date). Defaults to 1.
   timeScale?: number;
+  // When set, the cursor tracks THIS aircraft's own independent playback position, and
+  // clicking anywhere on the chart seeks just this flight there — every other loaded
+  // flight has its own separate playback and is untouched.
+  aircraftId?: string;
 };
 
 /**
  * Thin wrapper that installs a moving "current time" vertical line without triggering
  * React re-renders. Uses a mutable markLine updated via the instance every animation
  * frame. This keeps cursor movement at 60Hz while chart data stays memoized.
+ *
+ * Also wires click-to-seek: clicking a point on the chart jumps `aircraftId`'s own
+ * playback position there (via `setAircraftPlayback`), without touching any other
+ * loaded flight's independent playback.
  */
-export function TimeCursorChart({ option, height = 220, showCursor = true, timeOrigin = 0, timeScale = 1 }: Props) {
+export function TimeCursorChart({ option, height = 220, showCursor = true, timeOrigin = 0, timeScale = 1, aircraftId }: Props) {
   const ref = useRef<ReactECharts>(null);
   const rafRef = useRef(0);
+  const clickBindingRef = useRef<{ zr: ReturnType<ECharts['getZr']>; handler: (e: { offsetX: number; offsetY: number }) => void } | null>(null);
 
   useEffect(() => {
-    if (!showCursor) return;
+    if (!showCursor || !aircraftId) return;
     const tick = () => {
       const inst = ref.current?.getEchartsInstance();
       if (inst) {
-        const t = (timeOrigin + useSimStore.getState().timeSec) * timeScale;
+        const elapsed = useAircraftStore.getState().playbackSec[aircraftId] ?? 0;
+        const t = (timeOrigin + elapsed) * timeScale;
         inst.setOption(
           {
             series: [
@@ -55,33 +111,75 @@ export function TimeCursorChart({ option, height = 220, showCursor = true, timeO
     };
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [showCursor, timeOrigin, timeScale]);
+  }, [showCursor, timeOrigin, timeScale, aircraftId]);
+
+  // echarts-for-react draws a throwaway instance on first mount purely to
+  // measure final size, then disposes it and creates the real one — binding
+  // the click listener at mount time (via a ref effect) attaches it to that
+  // throwaway instance's zrender canvas, which is gone a tick later. Binding
+  // through onChartReady guarantees we always get the instance that's
+  // actually on screen, and rebinds if echarts-for-react ever swaps it again.
+  const handleChartReady = useCallback((inst: ECharts) => {
+    if (clickBindingRef.current) {
+      clickBindingRef.current.zr.off('click', clickBindingRef.current.handler);
+      clickBindingRef.current = null;
+    }
+    if (!aircraftId) return;
+    const zr = inst.getZr();
+    // Clicking anywhere on the plot (a data point / "dot", or blank space along the
+    // timeline) seeks just this flight to that instant — other loaded flights are
+    // untouched, so each can be scrubbed independently via its own chart.
+    const handleClick = (e: { offsetX: number; offsetY: number }) => {
+      const pixel: [number, number] = [e.offsetX, e.offsetY];
+      if (!inst.containPixel({ gridIndex: 0 }, pixel)) return;
+      // `{ gridIndex: 0 }` (not `{ xAxisIndex: 0 }`) is what makes convertFromPixel accept
+      // a [x, y] pixel pair and return a [x, y] data pair — a single-axis finder expects/
+      // returns a bare scalar instead, which silently produced NaN here.
+      const dataPoint = inst.convertFromPixel({ gridIndex: 0 }, pixel) as number[] | null;
+      if (!dataPoint) return;
+      const x = dataPoint[0];
+      if (!Number.isFinite(x)) return;
+      const elapsedClicked = x / timeScale - timeOrigin;
+      useAircraftStore.getState().setAircraftPlayback(aircraftId, elapsedClicked);
+    };
+    zr.on('click', handleClick);
+    clickBindingRef.current = { zr, handler: handleClick };
+  }, [aircraftId, timeOrigin, timeScale]);
 
   // Keep option stable across cursor updates.
   const opt = useMemo(() => mergeDefaults(option), [option]);
 
   return (
-    <ReactECharts
-      ref={ref}
-      option={opt}
-      style={{ height, width: '100%' }}
-      notMerge={false}
-      lazyUpdate
-      opts={{ renderer: 'canvas' }}
-    />
+    <div className="chart-zoomable">
+      <ReactECharts
+        ref={ref}
+        option={opt}
+        style={{ height, width: '100%' }}
+        notMerge={false}
+        lazyUpdate
+        opts={{ renderer: 'canvas' }}
+        onChartReady={handleChartReady}
+      />
+      <ZoomControls chartRef={ref} />
+    </div>
   );
 }
 
 export function StaticChart({ option, height = 220 }: { option: EChartsOption; height?: number }) {
+  const ref = useRef<ReactECharts>(null);
   const opt = useMemo(() => mergeDefaults(option), [option]);
   return (
-    <ReactECharts
-      option={opt}
-      style={{ height, width: '100%' }}
-      notMerge={false}
-      lazyUpdate
-      opts={{ renderer: 'canvas' }}
-    />
+    <div className="chart-zoomable">
+      <ReactECharts
+        ref={ref}
+        option={opt}
+        style={{ height, width: '100%' }}
+        notMerge={false}
+        lazyUpdate
+        opts={{ renderer: 'canvas' }}
+      />
+      <ZoomControls chartRef={ref} />
+    </div>
   );
 }
 
@@ -92,6 +190,13 @@ function mergeDefaults(opt: EChartsOption): EChartsOption {
     animation: false,
     grid: { left: 48, right: 16, top: 28, bottom: 32, ...((opt.grid as object) ?? {}) },
     tooltip: { trigger: 'axis', confine: true, ...((opt.tooltip as object) ?? {}) },
+    // Scroll/pinch to zoom, drag to pan once zoomed; the +/-/reset buttons drive the
+    // same dataZoom windows. "inside" keeps the chart compact (no slider chrome), which
+    // matters for the short telemetry strips.
+    dataZoom: opt.dataZoom ?? [
+      { type: 'inside' as const, xAxisIndex: 0, filterMode: 'none' as const },
+      { type: 'inside' as const, yAxisIndex: 0, filterMode: 'none' as const },
+    ],
     ...opt,
   };
 }

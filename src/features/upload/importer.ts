@@ -1,6 +1,5 @@
 import type { AircraftDataset, RawColumns, SatelliteConfig, AltitudeSource, ImportProgress, ExtraColumn } from '../../lib/types';
 import { useAircraftStore } from '../aircraft/store';
-import { syncSimTimelineFromFleet } from '../simulation/store';
 import { rollAdjustedSatAngleDeg } from '../../lib/math/satellite';
 import { shortestAngleDiffDeg } from '../../lib/math/interpolate';
 import { computeBbox } from '../../lib/geo/distance';
@@ -148,7 +147,6 @@ export function startImport(
       };
 
       store.addAircraft(dataset);
-      syncSimTimelineFromFleet(useAircraftStore.getState().order, useAircraftStore.getState().aircraft);
       onProgress({ kind: 'done', fileName: file.name, aircraftId: id });
       stopWorker();
       resolve(id);

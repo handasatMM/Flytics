@@ -116,3 +116,18 @@ export function formatClockTime(sec: number): string {
 export function formatTimestamp(sec: number): string {
   return isAbsoluteEpochSeconds(sec) ? formatAbsoluteTimestamp(sec) : formatSeconds(sec);
 }
+
+/** Local wall-clock string for an `<input type="datetime-local">` from absolute epoch seconds. */
+export function toDatetimeLocalValue(sec: number): string {
+  if (!Number.isFinite(sec)) return '';
+  const d = new Date(sec * 1000);
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/** Inverse of `toDatetimeLocalValue` — parses its value (local wall-clock, no timezone) back to epoch seconds. */
+export function fromDatetimeLocalValue(value: string): number {
+  if (!value) return NaN;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms / 1000 : NaN;
+}

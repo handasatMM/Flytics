@@ -1,7 +1,6 @@
 import L from 'leaflet';
 import { useEffect, useRef } from 'react';
-import { useAircraftStore } from '../../features/aircraft/store';
-import { useSimStore } from '../../features/simulation/store';
+import { useAircraftStore, getAircraftWindowBounds } from '../../features/aircraft/store';
 import { lerpPosition, sampleAngle, sampleScalar } from '../../lib/math/interpolate';
 
 type Props = {
@@ -47,7 +46,6 @@ export function AircraftLayer({ map, aircraftId }: Props) {
 
     const tick = () => {
       const acStore = useAircraftStore.getState();
-      const sim = useSimStore.getState();
       const a = acStore.aircraft[aircraftId];
       const visible = acStore.visible[aircraftId] !== false;
       if (!a || !visible) {
@@ -55,13 +53,15 @@ export function AircraftLayer({ map, aircraftId }: Props) {
       } else {
         const el = marker.getElement();
         if (el) el.style.display = '';
-        // sim.timeSec is elapsed since a shared playback origin — anchor it to this
-        // flight's own start so flights on different days still animate together.
-        const t = a.raw.timeSec[0] + sim.timeSec;
-        // If cursor outside this aircraft's own time range, hide it.
         const t0 = a.raw.timeSec[0];
         const t1 = a.raw.timeSec[a.raw.timeSec.length - 1];
-        if (t < t0 || t > t1) {
+        // This flight's own independent playback position — decoupled from every other
+        // loaded flight (its own play/pause/speed/scrub, or a chart click).
+        const elapsed = acStore.playbackSec[aircraftId] ?? 0;
+        const t = t0 + elapsed;
+        // Hide outside this flight's own time filter (defaults to its full duration).
+        const [wStart, wEnd] = getAircraftWindowBounds(aircraftId, t1 - t0);
+        if (elapsed < wStart || elapsed > wEnd) {
           if (el) el.style.display = 'none';
         } else {
           const { i, alpha } = lerpPosition(a.raw.timeSec, t);

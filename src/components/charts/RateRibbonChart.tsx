@@ -3,6 +3,8 @@ import type { EChartsOption } from 'echarts';
 import type { AircraftDataset } from '../../lib/types';
 import { TimeCursorChart } from './base';
 import { formatClockTime, formatSeconds, formatTimestamp, isAbsoluteEpochSeconds } from '../../lib/geo/time';
+import { useAircraftStore } from '../../features/aircraft/store';
+import { findIndexAtOrBefore } from '../../lib/math/interpolate';
 
 type Props = { aircraft: AircraftDataset };
 
@@ -24,18 +26,28 @@ export function RateRibbonChart({ aircraft }: Props) {
   const isAbsolute = isAbsoluteEpochSeconds(aircraft.raw.timeSec[0]);
   const timeScale = isAbsolute ? 1000 : 1;
 
+  // This flight's own time filter (elapsed seconds since its own start) — the ribbon shows
+  // only the windowed sub-range, matching what's visible on the map/3D preview.
+  const windowStartSec = useAircraftStore((s) => s.windowStartSec[aircraft.id] ?? 0);
+  const windowEndSec = useAircraftStore((s) => s.windowEndSec[aircraft.id] ?? aircraft.meta.durationSec);
+
   const opt = useMemo<EChartsOption>(() => {
     const r = aircraft.raw;
+    const t0 = r.timeSec[0];
+    let startIdx = findIndexAtOrBefore(r.timeSec, t0 + windowStartSec);
+    if (startIdx < 0) startIdx = 0;
+    let endIdx = findIndexAtOrBefore(r.timeSec, t0 + windowEndSec);
+    if (endIdx < startIdx) endIdx = startIdx;
     const n = r.timeSec.length;
     if (n === 0) return {};
 
-    // Run-length encode the categorical column so we draw one bar per segment.
-    // Uses this flight's own absolute timestamps directly (not rescaled to a shared window).
+    // Run-length encode the categorical column so we draw one bar per segment, restricted
+    // to this flight's own (windowed) time range.
     const segments: { start: number; end: number; cat: string; color: string }[] = [];
     const categories = new Map<string, number>();
-    let runStart = r.timeSec[0];
-    let runCat = r.inboundDataRate[0] ?? '';
-    for (let i = 1; i < n; i++) {
+    let runStart = r.timeSec[startIdx];
+    let runCat = r.inboundDataRate[startIdx] ?? '';
+    for (let i = startIdx + 1; i <= endIdx; i++) {
       const cat = r.inboundDataRate[i] ?? '';
       if (cat !== runCat) {
         if (!categories.has(runCat)) categories.set(runCat, categories.size);
@@ -52,7 +64,7 @@ export function RateRibbonChart({ aircraft }: Props) {
     if (!categories.has(runCat)) categories.set(runCat, categories.size);
     segments.push({
       start: runStart,
-      end: r.timeSec[n - 1],
+      end: r.timeSec[endIdx],
       cat: runCat,
       color: colorForCategory(runCat, categories.get(runCat)!),
     });
@@ -110,7 +122,15 @@ export function RateRibbonChart({ aircraft }: Props) {
         },
       ],
     };
-  }, [aircraft, isAbsolute, timeScale]);
+  }, [aircraft, isAbsolute, timeScale, windowStartSec, windowEndSec]);
 
-  return <TimeCursorChart option={opt} height={90} timeOrigin={aircraft.raw.timeSec[0]} timeScale={timeScale} />;
+  return (
+    <TimeCursorChart
+      option={opt}
+      height={90}
+      timeOrigin={aircraft.raw.timeSec[0]}
+      timeScale={timeScale}
+      aircraftId={aircraft.id}
+    />
+  );
 }

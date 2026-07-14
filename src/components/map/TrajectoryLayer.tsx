@@ -1,7 +1,6 @@
 import L from 'leaflet';
 import { useEffect, useRef } from 'react';
-import { useAircraftStore } from '../../features/aircraft/store';
-import { useSimStore } from '../../features/simulation/store';
+import { useAircraftStore, getAircraftWindowBounds } from '../../features/aircraft/store';
 import { findIndexAtOrBefore } from '../../lib/math/interpolate';
 
 type Props = { map: L.Map; aircraftId: string };
@@ -29,18 +28,21 @@ export function TrajectoryLayer({ map, aircraftId }: Props) {
 
     const tick = () => {
       const acStore = useAircraftStore.getState();
-      const sim = useSimStore.getState();
       const a = acStore.aircraft[aircraftId];
       const visible = acStore.visible[aircraftId] !== false;
-      if (!a || !visible) {
+      const t0 = a?.raw.timeSec[0] ?? 0;
+      const t1 = a?.raw.timeSec[a.raw.timeSec.length - 1] ?? 0;
+      const [wStart, wEnd] = a ? getAircraftWindowBounds(aircraftId, t1 - t0) : [0, 0];
+      // This flight's own independent playback position — decoupled from every other
+      // loaded flight (its own play/pause/speed/scrub, or a chart click).
+      const elapsed = acStore.playbackSec[aircraftId] ?? 0;
+      if (!a || !visible || elapsed < wStart || elapsed > wEnd) {
         past.setLatLngs([]);
         future.setLatLngs([]);
       } else {
         past.setStyle({ color: a.color });
         future.setStyle({ color: a.color });
-        // sim.timeSec is elapsed since a shared playback origin — anchor it to this
-        // flight's own start so flights on different days still animate together.
-        const cutIdx = findIndexAtOrBefore(a.raw.timeSec, a.raw.timeSec[0] + sim.timeSec);
+        const cutIdx = findIndexAtOrBefore(a.raw.timeSec, t0 + elapsed);
         const latLngs = decimate(a.raw.lat, a.raw.lon, cutIdx < 0 ? 0 : cutIdx);
         past.setLatLngs(latLngs);
         // Future preview: downsample more aggressively (performance; PRD §11).

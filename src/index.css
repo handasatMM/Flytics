@@ -1007,99 +1007,6 @@ select {
   gap: 8px
 }
 
-.playback-window-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  padding-top: 2px;
-  border-top: 1px solid #1a2433
-}
-
-.playback-window-label {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: .45px;
-  color: #64748b;
-  margin-right: 4px
-}
-
-.playback-window-field {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: #94a3b8
-}
-
-.playback-window-field input {
-  width: 96px;
-  background: #1b2533;
-  color: #e2e8f0;
-  border: 1px solid #2c3a4d;
-  border-radius: 4px;
-  padding: 4px 6px;
-  font-size: 12px
-}
-
-.playback-window-field input:disabled {
-  opacity: .45
-}
-
-.playback-window-field-hint {
-  min-width: 28px
-}
-
-.playback-window-sep {
-  color: #475569;
-  font-size: 12px
-}
-
-.playback-window-btn {
-  background: #1e88e5;
-  border: 1px solid #1976d2;
-  color: #fff;
-  padding: 4px 12px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer
-}
-
-.playback-window-btn:hover:not(:disabled) {
-  background: #2196f3
-}
-
-.playback-window-btn:disabled {
-  opacity: .35;
-  cursor: not-allowed
-}
-
-.playback-window-btn-ghost {
-  background: transparent;
-  border-color: #2c3a4d;
-  color: #cbd5e1;
-  font-weight: 500
-}
-
-.playback-window-btn-ghost:hover:not(:disabled) {
-  background: #1b2533
-}
-
-.playback-window-meta {
-  font-size: 11px;
-  color: #64748b;
-  font-variant-numeric: tabular-nums
-}
-
-.scrub {
-  flex: 1;
-  accent-color: #3498db;
-  height: 4px;
-  min-width: 80px
-}
-
 .icon-btn {
   background: #1b2533;
   border: 1px solid #2c3a4d;
@@ -1123,16 +1030,11 @@ select {
   border-color: #1e88e5
 }
 
-.time-display {
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  color: #e2e8f0;
-  min-width: 170px;
-  text-align: center
-}
-
-.t-sep,
-.t-total {
+.playback-toolbar-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .45px;
   color: #64748b
 }
 
@@ -1214,6 +1116,118 @@ select {
 
 .dialog-header .pin.on {
   opacity: 1
+}
+
+.aircraft-playback-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: #10182266;
+  border-bottom: 1px solid #1f2937
+}
+
+.aircraft-playback-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: #e2e8f0;
+  min-width: 90px;
+  text-align: center;
+  white-space: nowrap
+}
+
+.aircraft-playback-scrub {
+  flex: 1;
+  accent-color: #3498db;
+  height: 4px;
+  min-width: 60px
+}
+
+.aircraft-window-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 12px;
+  background: #10182266;
+  border-bottom: 1px solid #1f2937
+}
+
+.aircraft-window-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .4px;
+  color: #64748b
+}
+
+.aircraft-window-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #94a3b8
+}
+
+.aircraft-window-field input {
+  width: 76px;
+  background: #1b2533;
+  color: #e2e8f0;
+  border: 1px solid #2c3a4d;
+  border-radius: 4px;
+  padding: 3px 5px;
+  font-size: 11px;
+  color-scheme: dark
+}
+
+.aircraft-window-field input[type="datetime-local"] {
+  width: 172px
+}
+
+.aircraft-window-field-hint {
+  min-width: 24px
+}
+
+.aircraft-window-sep {
+  color: #475569;
+  font-size: 11px
+}
+
+.aircraft-window-btn {
+  background: #1e88e5;
+  border: 1px solid #1976d2;
+  color: #fff;
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer
+}
+
+.aircraft-window-btn:hover:not(:disabled) {
+  background: #2196f3
+}
+
+.aircraft-window-btn:disabled {
+  opacity: .35;
+  cursor: not-allowed
+}
+
+.aircraft-window-btn-ghost {
+  background: transparent;
+  border-color: #2c3a4d;
+  color: #cbd5e1;
+  font-weight: 500
+}
+
+.aircraft-window-btn-ghost:hover:not(:disabled) {
+  background: #1b2533
+}
+
+.aircraft-window-meta {
+  font-size: 10px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums
 }
 
 .dialog-tabs {
@@ -1710,6 +1724,45 @@ select {
   background: #0f162066;
   border: 1px solid #1f2937;
   border-radius: 4px
+}
+
+.chart-zoomable {
+  position: relative
+}
+
+.chart-zoom-controls {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity .15s;
+  z-index: 2
+}
+
+.chart-zoomable:hover .chart-zoom-controls {
+  opacity: 1
+}
+
+.chart-zoom-btn {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  color: #cbd5e1;
+  background: #0f172acc;
+  border: 1px solid #334155;
+  border-radius: 3px;
+  cursor: pointer
+}
+
+.chart-zoom-btn:hover {
+  background: #1e293b;
+  border-color: #475569
 }
 
 .extras-string-list {
@@ -2224,11 +2277,6 @@ select {
     gap: 16px
   }
 
-  .time-display {
-    min-width: 130px;
-    font-size: 12px
-  }
-
   .insights-grid {
     grid-template-columns: repeat(auto-fit, minmax(160px, 1fr))
   }
@@ -2269,19 +2317,6 @@ select {
   .playback-toolbar-controls {
     flex-wrap: wrap;
     gap: 6px
-  }
-
-  .scrub {
-    order: 10;
-    width: 100%;
-    flex-basis: 100%
-  }
-
-  .time-display {
-    min-width: unset;
-    flex: 1;
-    text-align: left;
-    font-size: 11px
   }
 
   .telemetry-grid {

@@ -1,7 +1,6 @@
 import L from 'leaflet';
 import { useEffect, useRef } from 'react';
-import { useAircraftStore } from '../../features/aircraft/store';
-import { useSimStore } from '../../features/simulation/store';
+import { useAircraftStore, getAircraftWindowBounds } from '../../features/aircraft/store';
 import { lerpPosition, sampleAngle, sampleScalar } from '../../lib/math/interpolate';
 import { geoLinkUnitEnu } from '../../lib/math/satellite';
 import { vec3 } from 'gl-matrix';
@@ -26,18 +25,20 @@ export function SatelliteLineLayer({ map }: Props) {
 
     const tick = () => {
       const acStore = useAircraftStore.getState();
-      const sim = useSimStore.getState();
       const id = acStore.selectedId;
       const a = id ? acStore.aircraft[id] : null;
       if (!a) {
         line.setLatLngs([]);
       } else {
-        // sim.timeSec is elapsed since a shared playback origin — anchor it to this
-        // flight's own start so flights on different days still animate together.
-        const t = a.raw.timeSec[0] + sim.timeSec;
         const t0 = a.raw.timeSec[0];
         const t1 = a.raw.timeSec[a.raw.timeSec.length - 1];
-        if (t < t0 || t > t1) {
+        // This flight's own independent playback position — decoupled from every other
+        // loaded flight (its own play/pause/speed/scrub, or a chart click).
+        const elapsed = acStore.playbackSec[id!] ?? 0;
+        const t = t0 + elapsed;
+        // Hide outside this flight's own time filter (defaults to its full duration).
+        const [wStart, wEnd] = getAircraftWindowBounds(id!, t1 - t0);
+        if (elapsed < wStart || elapsed > wEnd) {
           line.setLatLngs([]);
         } else {
           const { i, alpha } = lerpPosition(a.raw.timeSec, t);

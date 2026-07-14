@@ -3,6 +3,8 @@ import type { EChartsOption } from 'echarts';
 import type { AircraftDataset } from '../../lib/types';
 import { TimeCursorChart, downsamplePairs } from './base';
 import { formatClockTime, formatSeconds, formatTimestamp, isAbsoluteEpochSeconds } from '../../lib/geo/time';
+import { useAircraftStore } from '../../features/aircraft/store';
+import { findIndexAtOrBefore } from '../../lib/math/interpolate';
 
 type Band = { min: number; max: number; color: string };
 
@@ -20,7 +22,8 @@ type Props = {
 };
 
 /**
- * Renders a single-parameter time series with the global playback cursor.
+ * Renders a single-parameter time series with this flight's own playback cursor.
+ * Clicking a point on the chart seeks just this flight there (see `TimeCursorChart`).
  * Looks up `field` in raw, then derived, then extras.
  *
  * Returns a small "no data" state if the field is all-NaN — common when a
@@ -63,12 +66,24 @@ export function SingleParamChart({
   const isAbsolute = isAbsoluteEpochSeconds(aircraft.raw.timeSec[0]);
   const timeScale = isAbsolute ? 1000 : 1;
 
+  // This flight's own time filter (elapsed seconds since its own start) — the chart shows
+  // only the windowed sub-range, matching what's visible on the map/3D preview.
+  const windowStartSec = useAircraftStore((s) => s.windowStartSec[aircraft.id] ?? 0);
+  const windowEndSec = useAircraftStore((s) => s.windowEndSec[aircraft.id] ?? aircraft.meta.durationSec);
+
   const opt = useMemo<EChartsOption>(() => {
     if (!series) return {};
     const r = aircraft.raw;
+    const t0 = r.timeSec[0];
+    let startIdx = findIndexAtOrBefore(r.timeSec, t0 + windowStartSec);
+    if (startIdx < 0) startIdx = 0;
+    let endIdx = findIndexAtOrBefore(r.timeSec, t0 + windowEndSec);
+    if (endIdx < startIdx) endIdx = startIdx;
+    const timeWindow = r.timeSec.subarray(startIdx, endIdx + 1);
+    const seriesWindow = series.subarray(startIdx, endIdx + 1);
     // Each flight's own absolute timestamps — not rescaled to a shared fleet window, so this
-    // chart's axis naturally spans just this aircraft's own recording.
-    const pairs = downsamplePairs(r.timeSec, series)
+    // chart's axis naturally spans just this aircraft's own (windowed) recording.
+    const pairs = downsamplePairs(timeWindow, seriesWindow)
       .map(([x, y]) => [x * timeScale, y] as [number, number]);
 
     const markAreaData = thresholdBands?.map((b) => [
@@ -120,7 +135,7 @@ export function SingleParamChart({
         },
       ],
     };
-  }, [series, aircraft, color, label, unit, yDomain, thresholdBands, isAbsolute, timeScale]);
+  }, [series, aircraft, color, label, unit, yDomain, thresholdBands, isAbsolute, timeScale, windowStartSec, windowEndSec]);
 
   return (
     <div className="single-param-chart">
@@ -129,7 +144,13 @@ export function SingleParamChart({
         {unit && <span className="spc-unit">{unit}</span>}
       </div>
       {hasData ? (
-        <TimeCursorChart option={opt} height={height} timeOrigin={aircraft.raw.timeSec[0]} timeScale={timeScale} />
+        <TimeCursorChart
+          option={opt}
+          height={height}
+          timeOrigin={aircraft.raw.timeSec[0]}
+          timeScale={timeScale}
+          aircraftId={aircraft.id}
+        />
       ) : (
         <div className="spc-empty" style={{ height }}>
           no {field} data in this file

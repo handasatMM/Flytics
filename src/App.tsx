@@ -3,14 +3,15 @@ import { MapCanvas } from './components/map/MapCanvas';
 import { AircraftHoverDialog } from './components/dialog/AircraftHoverDialog';
 import { PlaybackToolbar } from './features/simulation/PlaybackToolbar';
 import { TopStrip } from './features/upload/TopStrip';
-import { startSimulationLoop } from './features/simulation/store';
+import { startAircraftPlaybackLoop } from './features/aircraft/store';
 import { AnalysisPanel } from './components/analysis/AnalysisPanel';
 import { useAnalysisStore } from './features/analysis/store';
 
 export default function App() {
   useEffect(() => {
-    // Install a single requestAnimationFrame driver that advances the sim clock.
-    const stop = startSimulationLoop();
+    // Install a single requestAnimationFrame driver that advances every flight's
+    // own independent playback clock.
+    const stop = startAircraftPlaybackLoop();
     return stop;
   }, []);
 

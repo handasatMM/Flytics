@@ -4,8 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { useAircraftStore } from '../../features/aircraft/store';
-import { useSimStore } from '../../features/simulation/store';
+import { useAircraftStore, getAircraftWindowBounds } from '../../features/aircraft/store';
 import { lerpPosition, sampleAngle, sampleScalar } from '../../lib/math/interpolate';
 import { geoLinkUnitEnu } from '../../lib/math/satellite';
 import { vec3 } from 'gl-matrix';
@@ -124,12 +123,15 @@ export function Aircraft3DPreview({ aircraftId }: Props) {
         if (!a) {
           plane.group.visible = false;
         } else {
-          // sim.timeSec is elapsed since a shared playback origin — anchor it to this
-          // flight's own start so flights on different days still animate together.
-          const t = a.raw.timeSec[0] + useSimStore.getState().timeSec;
+          // This flight's own independent playback position — decoupled from every
+          // other loaded flight (its own play/pause/speed/scrub, or a chart click).
           const t0 = a.raw.timeSec[0];
           const t1 = a.raw.timeSec[a.raw.timeSec.length - 1];
-          if (t < t0 || t > t1) {
+          const elapsed = useAircraftStore.getState().playbackSec[id] ?? 0;
+          const t = t0 + elapsed;
+          // Hide outside this flight's own time filter (defaults to its full duration).
+          const [wStart, wEnd] = getAircraftWindowBounds(id, t1 - t0);
+          if (elapsed < wStart || elapsed > wEnd) {
             plane.group.visible = false;
           } else {
             plane.group.visible = true;
@@ -591,13 +593,15 @@ function updateSatelliteArrow(arrow: ArrowHandles, aircraftId: string | null) {
     hideSatelliteArrow(arrow);
     return;
   }
-  const sim = useSimStore.getState();
-  // sim.timeSec is elapsed since a shared playback origin — anchor it to this
-  // flight's own start so flights on different days still animate together.
-  const t = a.raw.timeSec[0] + sim.timeSec;
+  // This flight's own independent playback position — decoupled from every other
+  // loaded flight (its own play/pause/speed/scrub, or a chart click).
   const t0 = a.raw.timeSec[0];
   const t1 = a.raw.timeSec[a.raw.timeSec.length - 1];
-  if (t < t0 || t > t1) {
+  const elapsed = store.playbackSec[aircraftId] ?? 0;
+  const t = t0 + elapsed;
+  // Hide outside this flight's own time filter (defaults to its full duration).
+  const [wStart, wEnd] = getAircraftWindowBounds(aircraftId, t1 - t0);
+  if (elapsed < wStart || elapsed > wEnd) {
     hideSatelliteArrow(arrow);
     return;
   }
