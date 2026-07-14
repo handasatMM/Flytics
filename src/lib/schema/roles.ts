@@ -10,11 +10,13 @@
  *   - 'numeric'   — continuous Float64/Float32
  *   - 'angle_deg' — numeric with angular wrap semantics (heading, azimuth)
  *   - 'timestamp' — hh:mm:ss elapsed text OR ISO OR elapsed seconds
+ *   - 'date'      — calendar date only, no time-of-day (e.g. dd/mm/yyyy)
  *   - 'categorical' — low-cardinality string enum
  *   - 'text'      — arbitrary string
+ *   - 'boolean'   — true/false-ish string (yes/no, 1/0, true/false)
  */
 
-export type RoleDataType = 'numeric' | 'angle_deg' | 'timestamp' | 'categorical' | 'text';
+export type RoleDataType = 'numeric' | 'angle_deg' | 'timestamp' | 'date' | 'categorical' | 'text' | 'boolean';
 
 export type RoleSpec = {
   id: string;                // canonical id used throughout the code

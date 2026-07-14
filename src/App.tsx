@@ -1,41 +1,45 @@
-import { useEffect } from 'react';
-import { MapCanvas } from './components/map/MapCanvas';
-import { AircraftHoverDialog } from './components/dialog/AircraftHoverDialog';
-import { PlaybackToolbar } from './features/simulation/PlaybackToolbar';
-import { TopStrip } from './features/upload/TopStrip';
-import { startAircraftPlaybackLoop } from './features/aircraft/store';
-import { AnalysisPanel } from './components/analysis/AnalysisPanel';
-import { useAnalysisStore } from './features/analysis/store';
+import { useEffect, useState } from 'react';
+import Landing, { type LandingChoice } from './Landing';
+import SatelliteCommsApp from './apps/SatelliteCommsApp';
+import ComingSoon from './apps/ComingSoon';
+
+// Hash-based routing (no router dependency needed for 4 screens) — keeps the choice
+// refresh-safe and back/forward-button friendly without adding react-router.
+const HASH_TO_CHOICE: Record<string, LandingChoice> = {
+  '#supernova': 'supernova',
+  '#satcom': 'satcom',
+  '#groundcom': 'groundcom',
+};
+const CHOICE_TO_HASH: Record<LandingChoice, string> = {
+  supernova: '#supernova',
+  satcom: '#satcom',
+  groundcom: '#groundcom',
+};
+
+function readChoiceFromHash(): LandingChoice | null {
+  return HASH_TO_CHOICE[window.location.hash] ?? null;
+}
 
 export default function App() {
-  useEffect(() => {
-    // Install a single requestAnimationFrame driver that advances every flight's
-    // own independent playback clock.
-    const stop = startAircraftPlaybackLoop();
-    return stop;
-  }, []);
+  const [choice, setChoice] = useState<LandingChoice | null>(() => readChoiceFromHash());
 
   useEffect(() => {
-    // Global Esc handler to close the analysis modal. Kept here (not inside the
-    // panel) so the listener is installed exactly once regardless of remounts.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && useAnalysisStore.getState().open) {
-        useAnalysisStore.getState().setOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const onHashChange = () => setChoice(readChoiceFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  return (
-    <div className="app-root">
-      <TopStrip />
-      <div className="workspace">
-        <MapCanvas />
-        <AircraftHoverDialog />
-      </div>
-      <PlaybackToolbar />
-      <AnalysisPanel />
-    </div>
-  );
+  const choose = (next: LandingChoice) => {
+    window.location.hash = CHOICE_TO_HASH[next];
+    setChoice(next);
+  };
+  const backToLanding = () => {
+    window.location.hash = '';
+    setChoice(null);
+  };
+
+  if (choice === 'satcom') return <SatelliteCommsApp />;
+  if (choice === 'supernova') return <ComingSoon title="סופרנובה" onBack={backToLanding} />;
+  if (choice === 'groundcom') return <ComingSoon title="תקשורת קרקעית" onBack={backToLanding} />;
+  return <Landing onChoose={choose} />;
 }

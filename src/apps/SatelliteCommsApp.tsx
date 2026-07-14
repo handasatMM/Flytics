@@ -1,0 +1,41 @@
+import { useEffect } from 'react';
+import { MapCanvas } from '../components/map/MapCanvas';
+import { AircraftHoverDialog } from '../components/dialog/AircraftHoverDialog';
+import { PlaybackToolbar } from '../features/simulation/PlaybackToolbar';
+import { TopStrip } from '../features/upload/TopStrip';
+import { startAircraftPlaybackLoop } from '../features/aircraft/store';
+import { AnalysisPanel } from '../components/analysis/AnalysisPanel';
+import { useAnalysisStore } from '../features/analysis/store';
+
+export default function SatelliteCommsApp() {
+  useEffect(() => {
+    // Install a single requestAnimationFrame driver that advances every flight's
+    // own independent playback clock.
+    const stop = startAircraftPlaybackLoop();
+    return stop;
+  }, []);
+
+  useEffect(() => {
+    // Global Esc handler to close the analysis modal. Kept here (not inside the
+    // panel) so the listener is installed exactly once regardless of remounts.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && useAnalysisStore.getState().open) {
+        useAnalysisStore.getState().setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  return (
+    <div className="app-root">
+      <TopStrip />
+      <div className="workspace">
+        <MapCanvas />
+        <AircraftHoverDialog />
+      </div>
+      <PlaybackToolbar />
+      <AnalysisPanel />
+    </div>
+  );
+}
