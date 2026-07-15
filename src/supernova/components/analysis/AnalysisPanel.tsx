@@ -1,11 +1,13 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { SupernovaDataset } from '../../lib/types';
 import { useSupernovaStore } from '../../features/aircraft/store';
 import { useSupernovaAnalysisStore, DEFAULT_CORRELATION_MATRIX_KEYS } from '../../features/analysis/store';
 import { CorrelationMatrixChart } from '../../../components/analysis/CorrelationMatrixChart';
 import { RelationshipExplorerChart } from '../../../components/analysis/RelationshipExplorerChart';
 import { FleetSummaryTable, type FleetTableColDef } from '../../../components/analysis/FleetSummaryTable';
+import { DisconnectionsDashboard } from '../../../components/analysis/DisconnectionsDashboard';
 import { allSeriesDefs } from '../../lib/analysis/series';
+import { supernovaFieldByKey } from '../../lib/analysis/fields';
 
 const FLEET_TABLE_COLS: FleetTableColDef<SupernovaDataset>[] = [
   { key: 'downloadMbps', label: 'Download', unit: 'Mbps', ref: 'plain', get: (a) => a.raw.downloadMbps },
@@ -37,6 +39,9 @@ export function AnalysisPanel() {
   const aircraft = useSupernovaStore((s) => s.aircraft);
   const order = useSupernovaStore((s) => s.order);
   const visible = useSupernovaStore((s) => s.visible);
+  const disconnectFieldKey = useSupernovaStore((s) => s.disconnectFieldKey);
+  const disconnectComparison = useSupernovaStore((s) => s.disconnectComparison);
+  const disconnectThreshold = useSupernovaStore((s) => s.disconnectThreshold);
 
   const aircraftList = useMemo(
     () => order.map((id) => aircraft[id]).filter((a) => !!a && visible[a.id] !== false),
@@ -44,6 +49,10 @@ export function AnalysisPanel() {
   );
 
   const seriesDefs = useMemo(() => allSeriesDefs(aircraftList), [aircraftList]);
+  const disconnectField = supernovaFieldByKey(disconnectFieldKey);
+  const altitudeField = supernovaFieldByKey('altitude')!;
+
+  const [tab, setTab] = useState<'overview' | 'disconnections'>('overview');
 
   if (!open) return null;
 
@@ -63,6 +72,11 @@ export function AnalysisPanel() {
           </div>
         </div>
 
+        <div className="dialog-tabs">
+          <button className={`tab-btn ${tab === 'overview' ? 'active' : ''}`} onClick={() => setTab('overview')}>Overview</button>
+          <button className={`tab-btn ${tab === 'disconnections' ? 'active' : ''}`} onClick={() => setTab('disconnections')}>Disconnections</button>
+        </div>
+
         <div className="analysis-body">
           {aircraftList.length === 0 ? (
             <div className="analysis-empty">
@@ -70,6 +84,16 @@ export function AnalysisPanel() {
               <div>No entities loaded.</div>
               <div className="analysis-empty-sub">Upload one or more terminal telemetry files to see statistical analysis.</div>
             </div>
+          ) : tab === 'disconnections' ? (
+            <DisconnectionsDashboard
+              aircraftList={aircraftList}
+              valueGetter={disconnectField?.get ?? (() => new Float64Array(0))}
+              altitudeGetter={altitudeField.get}
+              comparison={disconnectComparison}
+              threshold={disconnectThreshold}
+              fieldLabel={disconnectField?.label ?? disconnectFieldKey}
+              fieldUnit={disconnectField?.unit ?? ''}
+            />
           ) : (
             <>
               <Section title="Fleet summary">
@@ -98,10 +122,11 @@ export function AnalysisPanel() {
 
               <Section title="Relationship explorer">
                 <p className="analysis-note">
-                  Pick any two quantitative columns. The heatmap shows point density; the yellow line is
-                  the binned median with a p10–p90 band, and the dashed green curve is a LOWESS smooth
-                  trend. Pearson r captures linear strength, Spearman ρ catches monotonic-but-nonlinear
-                  relationships, distance correlation and mutual information catch non-monotonic ones.
+                  Pick any two quantitative columns. The scatter panel shows per-entity raw points; the
+                  yellow line is the binned median with a p10–p90 band, and the dashed green curve is a
+                  LOWESS smooth trend. Pearson r captures linear strength, Spearman ρ catches
+                  monotonic-but-nonlinear relationships, distance correlation and mutual information
+                  catch non-monotonic ones.
                 </p>
                 <RelationshipExplorerChart
                   aircraftList={aircraftList}

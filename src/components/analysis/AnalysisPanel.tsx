@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { AircraftDataset } from '../../lib/types';
 import { useAircraftStore } from '../../features/aircraft/store';
 import { useAnalysisStore } from '../../features/analysis/store';
@@ -6,8 +6,9 @@ import { CorrelationMatrixChart } from './CorrelationMatrixChart';
 import { RelationshipExplorerChart } from './RelationshipExplorerChart';
 import { FleetSummaryTable, type FleetTableColDef } from './FleetSummaryTable';
 import { InsightsCards } from './InsightsCards';
+import { DisconnectionsDashboard } from './DisconnectionsDashboard';
 import { allSeriesDefs } from '../../lib/analysis/series';
-import { DEFAULT_CORRELATION_MATRIX_KEYS } from '../../lib/analysis/fields';
+import { DEFAULT_CORRELATION_MATRIX_KEYS, fieldByKey } from '../../lib/analysis/fields';
 
 const FLEET_TABLE_COLS: FleetTableColDef<AircraftDataset>[] = [
   { key: 'uavEsNo', label: 'UAV Es/No', unit: 'dB', ref: 'esno', get: (a) => a.raw.uavEsNo },
@@ -49,6 +50,9 @@ export function AnalysisPanel() {
   const aircraft = useAircraftStore((s) => s.aircraft);
   const order = useAircraftStore((s) => s.order);
   const visible = useAircraftStore((s) => s.visible);
+  const disconnectFieldKey = useAircraftStore((s) => s.disconnectFieldKey);
+  const disconnectComparison = useAircraftStore((s) => s.disconnectComparison);
+  const disconnectThreshold = useAircraftStore((s) => s.disconnectThreshold);
 
   // Only include visible aircraft — lets the user scope the analysis by
   // toggling legend chips without leaving the panel.
@@ -58,6 +62,10 @@ export function AnalysisPanel() {
   );
 
   const seriesDefs = useMemo(() => allSeriesDefs(aircraftList), [aircraftList]);
+  const disconnectField = fieldByKey(disconnectFieldKey);
+  const altitudeField = fieldByKey('altitude')!;
+
+  const [tab, setTab] = useState<'overview' | 'disconnections'>('overview');
 
   if (!open) return null;
 
@@ -85,6 +93,11 @@ export function AnalysisPanel() {
           </div>
         </div>
 
+        <div className="dialog-tabs">
+          <button className={`tab-btn ${tab === 'overview' ? 'active' : ''}`} onClick={() => setTab('overview')}>Overview</button>
+          <button className={`tab-btn ${tab === 'disconnections' ? 'active' : ''}`} onClick={() => setTab('disconnections')}>Disconnections</button>
+        </div>
+
         <div className="analysis-body">
           {aircraftList.length === 0 ? (
             <div className="analysis-empty">
@@ -92,6 +105,16 @@ export function AnalysisPanel() {
               <div>No aircraft loaded.</div>
               <div className="analysis-empty-sub">Upload one or more flight files to see statistical analysis.</div>
             </div>
+          ) : tab === 'disconnections' ? (
+            <DisconnectionsDashboard
+              aircraftList={aircraftList}
+              valueGetter={disconnectField?.get ?? (() => new Float64Array(0))}
+              altitudeGetter={altitudeField.get}
+              comparison={disconnectComparison}
+              threshold={disconnectThreshold}
+              fieldLabel={disconnectField?.label ?? disconnectFieldKey}
+              fieldUnit={disconnectField?.unit ?? ''}
+            />
           ) : (
             <>
               <InsightsCards aircraftList={aircraftList} />
@@ -124,11 +147,11 @@ export function AnalysisPanel() {
 
               <Section title="Relationship explorer">
                 <p className="analysis-note">
-                  Pick any two quantitative columns. The heatmap shows point density (a raw scatter
-                  turns to ink past a few thousand points); the yellow line is the binned median with a
-                  p10–p90 band, and the dashed green curve is a LOWESS smooth trend. Pearson r captures
-                  linear strength, Spearman ρ catches monotonic-but-nonlinear relationships, distance
-                  correlation and mutual information catch non-monotonic ones (e.g. azimuth lobes).
+                  Pick any two quantitative columns. The scatter panel shows per-aircraft raw points; the
+                  yellow line is the binned median with a p10–p90 band, and the dashed green curve is a
+                  LOWESS smooth trend. Pearson r captures linear strength, Spearman ρ catches
+                  monotonic-but-nonlinear relationships, distance correlation and mutual information
+                  catch non-monotonic ones (e.g. azimuth lobes).
                 </p>
                 <RelationshipExplorerChart
                   aircraftList={aircraftList}
