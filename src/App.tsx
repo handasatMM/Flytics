@@ -42,8 +42,8 @@ export default function App() {
     setChoice(null);
   };
 
-  if (choice === 'satcom') return <SatelliteCommsApp />;
-  if (choice === 'supernova') return <SupernovaApp />;
+  if (choice === 'satcom') return <SatelliteCommsApp onBack={backToLanding} />;
+  if (choice === 'supernova') return <SupernovaApp onBack={backToLanding} />;
   if (choice === 'groundcom') return <ComingSoon title="תקשורת קרקעית" onBack={backToLanding} />;
   if (choice === 'flightdebrief') return <FlightDebriefApp onBack={backToLanding} />;
   return <Landing onChoose={choose} />;

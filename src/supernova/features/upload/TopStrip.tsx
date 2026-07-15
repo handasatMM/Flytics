@@ -5,7 +5,11 @@ import { SUPERNOVA_ANALYSIS_FIELDS } from '../../lib/analysis/fields';
 import type { DisconnectComparison } from '../../../lib/analysis/disconnections';
 import { useSupernovaAnalysisStore } from '../analysis/store';
 
-export function TopStrip() {
+type Props = {
+  onBack?: () => void;
+};
+
+export function TopStrip({ onBack }: Props) {
   const disconnectFieldKey = useSupernovaStore((s) => s.disconnectFieldKey);
   const setDisconnectFieldKey = useSupernovaStore((s) => s.setDisconnectFieldKey);
   const disconnectComparison = useSupernovaStore((s) => s.disconnectComparison);
@@ -19,6 +23,12 @@ export function TopStrip() {
 
   return (
     <div className="top-strip">
+      {onBack && (
+        <button type="button" className="back-btn" onClick={onBack} title="Return to the app selection screen">
+          ← Back
+        </button>
+      )}
+
       <div className="brand">
         <img src="/top-logo.jpg" alt="" className="brand-logo-img" width={60} height={60} />
         <span className="brand-name">Flytics</span>

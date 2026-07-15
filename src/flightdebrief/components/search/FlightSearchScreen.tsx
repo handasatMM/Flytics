@@ -55,7 +55,7 @@ export function FlightSearchScreen({ onSelectFlight, onBack }: Props) {
   return (
     <div className="debrief-root" dir="rtl">
       <div className="debrief-topbar">
-        <button type="button" className="debrief-back-btn" onClick={onBack}>חזרה למסך הבחירה</button>
+        <button type="button" className="back-btn" onClick={onBack}>חזרה למסך הבחירה</button>
         <div className="debrief-topbar-icon" aria-hidden="true">◐</div>
         <div className="spacer" />
         <div className="brand">

@@ -6,7 +6,11 @@ import { TopStrip } from './features/upload/TopStrip';
 import { AnalysisPanel } from './components/analysis/AnalysisPanel';
 import { startSupernovaPlaybackLoop } from './features/aircraft/store';
 
-export default function SupernovaApp() {
+type Props = {
+  onBack?: () => void;
+};
+
+export default function SupernovaApp({ onBack }: Props) {
   useEffect(() => {
     const stop = startSupernovaPlaybackLoop();
     return stop;
@@ -14,7 +18,7 @@ export default function SupernovaApp() {
 
   return (
     <div className="app-root">
-      <TopStrip />
+      <TopStrip onBack={onBack} />
       <div className="workspace">
         <MapCanvas />
         <EntityHoverDialog />

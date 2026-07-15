@@ -5,7 +5,11 @@ import { AircraftLegend } from '../aircraft/AircraftLegend';
 import { ANALYSIS_FIELDS } from '../../lib/analysis/fields';
 import type { DisconnectComparison } from '../../lib/analysis/disconnections';
 
-export function TopStrip() {
+type Props = {
+  onBack?: () => void;
+};
+
+export function TopStrip({ onBack }: Props) {
   const aircraftCount = useAircraftStore((s) => s.order.length);
   const openAnalysis = useAnalysisStore((s) => s.setOpen);
 
@@ -20,6 +24,12 @@ export function TopStrip() {
 
   return (
     <div className="top-strip">
+      {onBack && (
+        <button type="button" className="back-btn" onClick={onBack} title="Return to the app selection screen">
+          ← Back
+        </button>
+      )}
+
       <div className="brand">
         <img src="/top-logo.jpg" alt="" className="brand-logo-img" width={60} height={60} />
         <span className="brand-name">Flytics</span>

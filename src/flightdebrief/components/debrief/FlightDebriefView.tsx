@@ -54,7 +54,7 @@ export function FlightDebriefView({ flight, onBack }: Props) {
   return (
     <div className="debrief-root" dir="rtl">
       <div className="debrief-view-header">
-        <button type="button" className="debrief-back-btn" onClick={onBack}>חזרה לחיפוש</button>
+        <button type="button" className="back-btn" onClick={onBack}>חזרה לחיפוש</button>
         <span className="debrief-view-title">נתוני טיסה</span>
         <div className="spacer" />
         <div className="debrief-view-meta">

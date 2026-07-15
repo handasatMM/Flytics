@@ -7,7 +7,11 @@ import { startAircraftPlaybackLoop } from '../features/aircraft/store';
 import { AnalysisPanel } from '../components/analysis/AnalysisPanel';
 import { useAnalysisStore } from '../features/analysis/store';
 
-export default function SatelliteCommsApp() {
+type Props = {
+  onBack?: () => void;
+};
+
+export default function SatelliteCommsApp({ onBack }: Props) {
   useEffect(() => {
     // Install a single requestAnimationFrame driver that advances every flight's
     // own independent playback clock.
@@ -29,7 +33,7 @@ export default function SatelliteCommsApp() {
 
   return (
     <div className="app-root">
-      <TopStrip />
+      <TopStrip onBack={onBack} />
       <div className="workspace">
         <MapCanvas />
         <AircraftHoverDialog />

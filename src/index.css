@@ -724,6 +724,13 @@ svg.leaflet-image-layer.leaflet-interactive path {
   box-sizing: border-box
 }
 
+html {
+  /* Fluid root font-size: every `rem` in this file scales from this instead of
+     assuming a fixed screen size. Clamped so text never goes unreadably small
+     on narrow phones or absurdly large on ultra-wide monitors. */
+  font-size: clamp(14px, 0.2vw + 13px, 18px)
+}
+
 html,
 body,
 #root {
@@ -748,7 +755,7 @@ select {
 
 .app-root {
   display: grid;
-  grid-template-rows: minmax(48px, auto) 1fr auto;
+  grid-template-rows: minmax(3rem, auto) 1fr auto;
   height: 100vh
 }
 
@@ -760,8 +767,8 @@ select {
 .top-strip {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 0 16px;
+  gap: 1rem;
+  padding: 0 1rem;
   background: #0f1620;
   border-bottom: 1px solid #1f2937;
   overflow-x: auto;
@@ -771,37 +778,37 @@ select {
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   font-weight: 600;
   color: #f1f5f9
 }
 
 .brand-logo-img {
   display: block;
-  width: 60px;
-  height: 60px;
+  width: 3.75rem;
+  height: 3.75rem;
   flex-shrink: 0;
   object-fit: contain
 }
 
 .brand-name {
-  font-size: 15px;
-  letter-spacing: .3px
+  font-size: 0.9375rem;
+  letter-spacing: 0.0188rem
 }
 
 .brand-mode {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 500;
   color: #94a3b8;
   background: #1b2533;
   border: 1px solid #2c3a4d;
-  border-radius: 4px;
-  padding: 2px 8px;
-  margin-left: 4px
+  border-radius: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  margin-left: 0.25rem
 }
 
 .top-right-logo {
-  height: 36px;
+  height: 2.25rem;
   width: auto;
   display: block;
   flex-shrink: 0;
@@ -811,8 +818,8 @@ select {
 .config-group {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 0.375rem;
+  font-size: 0.75rem;
   color: #94a3b8
 }
 
@@ -821,18 +828,18 @@ select {
   background: #1b2533;
   color: #e2e8f0;
   border: 1px solid #2c3a4d;
-  border-radius: 4px;
-  padding: 3px 6px;
-  font-size: 12px;
-  width: 80px
+  border-radius: 0.25rem;
+  padding: 0.1875rem 0.375rem;
+  font-size: 0.75rem;
+  width: 5rem
 }
 
 .config-group input {
-  width: 70px
+  width: 4.375rem
 }
 
 .disconnect-threshold {
-  width: 56px !important
+  width: 3.5rem !important
 }
 
 .disconnect-toggle {
@@ -852,23 +859,23 @@ select {
 .upload-panel {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.625rem;
   flex-wrap: wrap
 }
 
 .upload-panel.drag-over .upload-btn {
-  outline: 2px dashed #3498db;
-  outline-offset: 2px
+  outline: 0.125rem dashed #3498db;
+  outline-offset: 0.125rem
 }
 
 .upload-btn {
   display: inline-flex;
   align-items: center;
-  padding: 6px 12px;
+  padding: 0.375rem 0.75rem;
   background: #1e88e5;
   color: #fff;
-  border-radius: 4px;
-  font-size: 12px;
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
   font-weight: 500
 }
 
@@ -877,11 +884,11 @@ select {
 }
 
 .progress {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #94a3b8;
-  padding: 4px 8px;
+  padding: 0.25rem 0.5rem;
   background: #1b2533;
-  border-radius: 4px
+  border-radius: 0.25rem
 }
 
 .progress.ok {
@@ -895,13 +902,13 @@ select {
 .legend {
   display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: 600px;
+  gap: 0.375rem;
+  max-width: 37.5rem;
   overflow-x: auto
 }
 
 .legend-empty {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #64748b;
   font-style: italic
 }
@@ -909,12 +916,12 @@ select {
 .legend-row {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border-radius: 4px;
+  gap: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
   background: #1b2533;
   border: 1px solid transparent;
-  font-size: 12px;
+  font-size: 0.75rem;
   cursor: pointer
 }
 
@@ -932,28 +939,28 @@ select {
 }
 
 .legend-row .swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 0.125rem
 }
 
 .legend-row .label {
-  max-width: 120px;
+  max-width: 7.5rem;
   overflow: hidden;
   text-overflow: ellipsis
 }
 
 .legend-row .meta {
   color: #64748b;
-  font-size: 11px
+  font-size: 0.6875rem
 }
 
 .legend-row .remove {
   background: transparent;
   border: none;
   color: #64748b;
-  font-size: 14px;
-  padding: 0 4px
+  font-size: 0.875rem;
+  padding: 0 0.25rem
 }
 
 .legend-row .remove:hover {
@@ -968,20 +975,20 @@ select {
 .bottom-credit {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   margin-left: auto;
   direction: rtl
 }
 
 .bottom-credit-logo {
-  height: 28px;
+  height: 1.75rem;
   width: auto;
   display: block;
   flex-shrink: 0
 }
 
 .bottom-credit-text {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #94a3b8;
   white-space: nowrap;
   font-weight: 500
@@ -1002,8 +1009,8 @@ select {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
-  padding: 8px 16px;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
   background: #0f1620;
   border-top: 1px solid #1f2937
 }
@@ -1011,16 +1018,16 @@ select {
 .playback-toolbar-controls {
   display: flex;
   align-items: center;
-  gap: 8px
+  gap: 0.5rem
 }
 
 .icon-btn {
   background: #1b2533;
   border: 1px solid #2c3a4d;
   color: #e2e8f0;
-  padding: 4px 10px;
-  border-radius: 4px;
-  font-size: 13px
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.25rem;
+  font-size: 0.8125rem
 }
 
 .icon-btn:disabled {
@@ -1038,10 +1045,10 @@ select {
 }
 
 .playback-toolbar-label {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: .45px;
+  letter-spacing: 0.0281rem;
   color: #64748b
 }
 
@@ -1049,31 +1056,31 @@ select {
   background: #1b2533;
   color: #e2e8f0;
   border: 1px solid #2c3a4d;
-  border-radius: 4px;
-  padding: 3px 6px;
-  font-size: 12px
+  border-radius: 0.25rem;
+  padding: 0.1875rem 0.375rem;
+  font-size: 0.75rem
 }
 
 .dialog {
   position: absolute;
-  top: 16px;
-  right: 16px;
-  width: 620px;
-  max-width: calc(100% - 32px);
-  max-height: calc(100% - 32px);
+  top: 1rem;
+  right: 1rem;
+  width: 38.75rem;
+  max-width: calc(100% - 2rem);
+  max-height: calc(100% - 2rem);
   background: #0f1620f5;
   border: 1px solid #243243;
-  border-radius: 8px;
+  border-radius: 0.5rem;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 10px 40px #00000080;
-  backdrop-filter: blur(8px);
+  box-shadow: 0 0.625rem 2.5rem #00000080;
+  backdrop-filter: blur(0.5rem);
   overflow: hidden;
   z-index: 500
 }
 
 .dialog.pinned {
-  box-shadow: 0 10px 40px #3498db4d
+  box-shadow: 0 0.625rem 2.5rem #3498db4d
 }
 
 .dialog.collapsed {
@@ -1087,26 +1094,26 @@ select {
 .dialog-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 2px solid transparent;
+  gap: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  border-bottom: 0.125rem solid transparent;
   background: #141c28
 }
 
 .dialog-header .dot {
-  width: 10px;
-  height: 10px;
+  width: 0.625rem;
+  height: 0.625rem;
   border-radius: 50%
 }
 
 .dialog-header .title {
   font-weight: 600;
   color: #f1f5f9;
-  font-size: 13px
+  font-size: 0.8125rem
 }
 
 .dialog-header .meta {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #64748b
 }
 
@@ -1117,7 +1124,7 @@ select {
 .dialog-header .pin {
   background: transparent;
   border: none;
-  font-size: 14px;
+  font-size: 0.875rem;
   opacity: .6
 }
 
@@ -1128,17 +1135,17 @@ select {
 .aircraft-playback-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
+  gap: 0.375rem;
+  padding: 0.5rem 0.75rem;
   background: #10182266;
   border-bottom: 1px solid #1f2937
 }
 
 .aircraft-playback-time {
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #e2e8f0;
-  min-width: 90px;
+  min-width: 5.625rem;
   text-align: center;
   white-space: nowrap
 }
@@ -1146,67 +1153,67 @@ select {
 .aircraft-playback-scrub {
   flex: 1;
   accent-color: #3498db;
-  height: 4px;
-  min-width: 60px
+  height: 0.25rem;
+  min-width: 3.75rem
 }
 
 .aircraft-window-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 6px 12px;
+  gap: 0.375rem 0.625rem;
+  padding: 0.375rem 0.75rem;
   background: #10182266;
   border-bottom: 1px solid #1f2937
 }
 
 .aircraft-window-label {
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: .4px;
+  letter-spacing: 0.025rem;
   color: #64748b
 }
 
 .aircraft-window-field {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11px;
+  gap: 0.25rem;
+  font-size: 0.6875rem;
   color: #94a3b8
 }
 
 .aircraft-window-field input {
-  width: 76px;
+  width: 4.75rem;
   background: #1b2533;
   color: #e2e8f0;
   border: 1px solid #2c3a4d;
-  border-radius: 4px;
-  padding: 3px 5px;
-  font-size: 11px;
+  border-radius: 0.25rem;
+  padding: 0.1875rem 0.3125rem;
+  font-size: 0.6875rem;
   color-scheme: dark
 }
 
 .aircraft-window-field input[type="datetime-local"] {
-  width: 172px
+  width: 10.75rem
 }
 
 .aircraft-window-field-hint {
-  min-width: 24px
+  min-width: 1.5rem
 }
 
 .aircraft-window-sep {
   color: #475569;
-  font-size: 11px
+  font-size: 0.6875rem
 }
 
 .aircraft-window-btn {
   background: #1e88e5;
   border: 1px solid #1976d2;
   color: #fff;
-  padding: 3px 10px;
-  border-radius: 4px;
-  font-size: 10px;
+  padding: 0.1875rem 0.625rem;
+  border-radius: 0.25rem;
+  font-size: 0.625rem;
   font-weight: 600;
   cursor: pointer
 }
@@ -1232,7 +1239,7 @@ select {
 }
 
 .aircraft-window-meta {
-  font-size: 10px;
+  font-size: 0.625rem;
   color: #64748b;
   font-variant-numeric: tabular-nums
 }
@@ -1247,12 +1254,12 @@ select {
   background: transparent;
   color: #94a3b8;
   border: none;
-  border-bottom: 2px solid transparent;
-  padding: 8px 4px;
-  font-size: 11px;
+  border-bottom: 0.125rem solid transparent;
+  padding: 0.5rem 0.25rem;
+  font-size: 0.6875rem;
   font-weight: 500;
   text-transform: uppercase;
-  letter-spacing: .5px
+  letter-spacing: 0.0313rem
 }
 
 .tab-btn:hover {
@@ -1267,29 +1274,29 @@ select {
 .dialog-body {
   flex: 1;
   overflow-y: auto;
-  padding: 16px
+  padding: 1rem
 }
 
 .telemetry-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px 12px;
-  font-size: 12px
+  gap: 0.25rem 0.75rem;
+  font-size: 0.75rem
 }
 
 .telemetry-empty {
-  padding: 16px;
+  padding: 1rem;
   text-align: center;
   color: #64748b;
   font-style: italic;
-  font-size: 12px
+  font-size: 0.75rem
 }
 
 .tg-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 3px 0;
+  padding: 0.1875rem 0;
   border-bottom: 1px dashed #1f2937
 }
 
@@ -1304,9 +1311,9 @@ select {
 
 .badge {
   display: inline-block;
-  padding: 1px 6px;
-  border-radius: 3px;
-  font-size: 11px;
+  padding: 1px 0.375rem;
+  border-radius: 0.1875rem;
+  font-size: 0.6875rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums
 }
@@ -1314,21 +1321,21 @@ select {
 .tab-stack {
   display: flex;
   flex-direction: column;
-  gap: 16px
+  gap: 1rem
 }
 
 .tab-pose {
   display: flex;
   flex-direction: column;
-  gap: 12px
+  gap: 0.75rem
 }
 
 .three-preview {
   width: 100%;
-  height: 240px;
+  height: 15rem;
   background: #070b10;
   border: 1px solid #1f2937;
-  border-radius: 6px;
+  border-radius: 0.375rem;
   overflow: hidden
 }
 
@@ -1348,8 +1355,8 @@ select {
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px
+  width: 0.625rem;
+  height: 0.625rem
 }
 
 ::-webkit-scrollbar-track {
@@ -1358,8 +1365,8 @@ select {
 
 ::-webkit-scrollbar-thumb {
   background: #2c3a4d;
-  border-radius: 5px;
-  border: 2px solid #0f1620
+  border-radius: 0.3125rem;
+  border: 0.125rem solid #0f1620
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -1370,7 +1377,7 @@ select {
   position: fixed;
   inset: 0;
   background: #000000b8;
-  backdrop-filter: blur(3px);
+  backdrop-filter: blur(0.1875rem);
   z-index: 1000;
   display: flex;
   align-items: center;
@@ -1378,14 +1385,14 @@ select {
 }
 
 .schema-dialog {
-  width: min(880px, 92vw);
+  width: min(55rem, 92vw);
   max-height: 86vh;
   background: #0f1620;
   border: 1px solid #243243;
-  border-radius: 10px;
+  border-radius: 0.625rem;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 20px 60px #0009;
+  box-shadow: 0 1.25rem 3.75rem #0009;
   overflow: hidden
 }
 
@@ -1393,30 +1400,30 @@ select {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 16px 20px;
+  padding: 1rem 1.25rem;
   background: #141c28;
   border-bottom: 1px solid #1f2937
 }
 
 .sd-title {
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   color: #f1f5f9
 }
 
 .sd-subtitle {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #64748b;
-  margin-top: 2px
+  margin-top: 0.125rem
 }
 
 .sd-close {
   background: transparent;
   border: none;
-  font-size: 22px;
+  font-size: 1.375rem;
   line-height: 1;
   color: #64748b;
-  padding: 0 4px;
+  padding: 0 0.25rem;
   cursor: pointer
 }
 
@@ -1427,18 +1434,18 @@ select {
 .sd-body {
   flex: 1;
   overflow-y: auto;
-  padding: 16px 20px
+  padding: 1rem 1.25rem
 }
 
 .sd-intro {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #94a3b8;
   line-height: 1.55;
   background: #141c28;
-  border-left: 3px solid #3498db;
-  padding: 10px 12px;
-  border-radius: 4px;
-  margin-bottom: 14px
+  border-left: 0.1875rem solid #3498db;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.25rem;
+  margin-bottom: 0.875rem
 }
 
 .sd-intro em {
@@ -1448,29 +1455,29 @@ select {
 }
 
 .sd-warning {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #fbbf24;
   background: #fbbf2414;
   border: 1px solid rgba(251, 191, 36, .3);
-  padding: 8px 12px;
-  border-radius: 4px;
-  margin-bottom: 14px
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.25rem;
+  margin-bottom: 0.875rem
 }
 
 .sd-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px
+  font-size: 0.75rem
 }
 
 .sd-table thead th {
   text-align: left;
-  padding: 8px 10px;
+  padding: 0.5rem 0.625rem;
   font-weight: 500;
   color: #64748b;
-  font-size: 11px;
+  font-size: 0.6875rem;
   text-transform: uppercase;
-  letter-spacing: .5px;
+  letter-spacing: 0.0313rem;
   border-bottom: 1px solid #1f2937;
   background: #141c28;
   position: sticky;
@@ -1490,7 +1497,7 @@ select {
 }
 
 .sd-table td {
-  padding: 6px 10px;
+  padding: 0.375rem 0.625rem;
   vertical-align: middle
 }
 
@@ -1502,14 +1509,14 @@ select {
 
 .sd-col-type {
   color: #94a3b8;
-  font-size: 11px
+  font-size: 0.6875rem
 }
 
 .sd-col-example {
   color: #64748b;
   font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 11px;
-  max-width: 180px;
+  font-size: 0.6875rem;
+  max-width: 11.25rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap
@@ -1519,17 +1526,17 @@ select {
   background: #1b2533;
   color: #e2e8f0;
   border: 1px solid #2c3a4d;
-  border-radius: 4px;
-  padding: 4px 6px;
-  font-size: 12px;
-  min-width: 200px
+  border-radius: 0.25rem;
+  padding: 0.25rem 0.375rem;
+  font-size: 0.75rem;
+  min-width: 12.5rem
 }
 
 .sd-confidence {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
   text-align: right;
-  padding-right: 4px
+  padding-right: 0.25rem
 }
 
 .sd-confidence .conf-high {
@@ -1548,25 +1555,25 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 20px;
+  padding: 0.75rem 1.25rem;
   background: #141c28;
   border-top: 1px solid #1f2937
 }
 
 .sd-summary {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #64748b
 }
 
 .sd-actions {
   display: flex;
-  gap: 8px
+  gap: 0.5rem
 }
 
 .sd-btn {
-  padding: 6px 14px;
-  border-radius: 4px;
-  font-size: 12px;
+  padding: 0.375rem 0.875rem;
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
   font-weight: 500;
   border: 1px solid transparent;
   cursor: pointer
@@ -1599,23 +1606,23 @@ select {
 }
 
 .telemetry-oor {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #fbbf24;
   background: #fbbf2414;
   border: 1px solid rgba(251, 191, 36, .25);
-  padding: 6px 10px;
-  border-radius: 4px;
-  margin-bottom: 10px;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.25rem;
+  margin-bottom: 0.625rem;
   text-align: center
 }
 
 .telemetry-section {
-  margin-top: 14px;
-  margin-bottom: 6px;
-  padding-bottom: 4px;
-  font-size: 10px;
+  margin-top: 0.875rem;
+  margin-bottom: 0.375rem;
+  padding-bottom: 0.25rem;
+  font-size: 0.625rem;
   text-transform: uppercase;
-  letter-spacing: .8px;
+  letter-spacing: 0.05rem;
   color: #64748b;
   border-bottom: 1px solid #1f2937
 }
@@ -1623,14 +1630,14 @@ select {
 .extras-chart {
   display: flex;
   flex-direction: column;
-  gap: 10px
+  gap: 0.625rem
 }
 
 .extras-picker {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding-bottom: 4px;
+  gap: 0.375rem;
+  padding-bottom: 0.25rem;
   border-bottom: 1px solid #1f2937
 }
 
@@ -1638,9 +1645,9 @@ select {
   background: #1b2533;
   color: #94a3b8;
   border: 1px solid #2c3a4d;
-  border-radius: 12px;
-  padding: 3px 10px;
-  font-size: 11px;
+  border-radius: 0.75rem;
+  padding: 0.1875rem 0.625rem;
+  font-size: 0.6875rem;
   cursor: pointer;
   font-family: inherit;
   transition: all .1s
@@ -1658,44 +1665,44 @@ select {
 }
 
 .extras-empty {
-  padding: 24px 16px;
+  padding: 1.5rem 1rem;
   text-align: center;
   color: #64748b;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-style: italic
 }
 
 .extras-empty-sub {
   color: #475569;
-  font-size: 11px
+  font-size: 0.6875rem
 }
 
 .charts-panel {
   display: flex;
   flex-direction: column;
-  gap: 18px
+  gap: 1.125rem
 }
 
 .chart-section {
   display: flex;
   flex-direction: column;
-  gap: 10px
+  gap: 0.625rem
 }
 
 .chart-section-header {
-  font-size: 10px;
+  font-size: 0.625rem;
   text-transform: uppercase;
-  letter-spacing: .8px;
+  letter-spacing: 0.05rem;
   font-weight: 600;
   color: #64748b;
-  padding-bottom: 4px;
+  padding-bottom: 0.25rem;
   border-bottom: 1px solid #1f2937
 }
 
 .chart-section-body {
   display: flex;
   flex-direction: column;
-  gap: 10px
+  gap: 0.625rem
 }
 
 .single-param-chart {
@@ -1707,17 +1714,17 @@ select {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 4px
+  margin-bottom: 0.25rem
 }
 
 .spc-label {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #cbd5e1;
   font-weight: 500
 }
 
 .spc-unit {
-  font-size: 10px;
+  font-size: 0.625rem;
   color: #64748b
 }
 
@@ -1725,12 +1732,12 @@ select {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #475569;
   font-style: italic;
   background: #0f162066;
   border: 1px solid #1f2937;
-  border-radius: 4px
+  border-radius: 0.25rem
 }
 
 .chart-zoomable {
@@ -1739,10 +1746,10 @@ select {
 
 .chart-zoom-controls {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: 0.125rem;
+  right: 0.125rem;
   display: flex;
-  gap: 2px;
+  gap: 0.125rem;
   opacity: 0;
   transition: opacity .15s;
   z-index: 2
@@ -1753,17 +1760,17 @@ select {
 }
 
 .chart-zoom-btn {
-  width: 18px;
-  height: 18px;
+  width: 1.125rem;
+  height: 1.125rem;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 0.6875rem;
   line-height: 1;
   color: #cbd5e1;
   background: #0f172acc;
   border: 1px solid #334155;
-  border-radius: 3px;
+  border-radius: 0.1875rem;
   cursor: pointer
 }
 
@@ -1780,9 +1787,9 @@ select {
 .extras-string-row {
   display: flex;
   justify-content: space-between;
-  padding: 4px 0;
+  padding: 0.25rem 0;
   border-bottom: 1px dashed #1f2937;
-  font-size: 11px
+  font-size: 0.6875rem
 }
 
 .extras-string-col {
@@ -1798,13 +1805,13 @@ select {
 .analysis-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 0.375rem;
   background: #1b2533;
   color: #e2e8f0;
   border: 1px solid #2c3a4d;
-  border-radius: 4px;
-  padding: 5px 12px;
-  font-size: 12px;
+  border-radius: 0.25rem;
+  padding: 0.3125rem 0.75rem;
+  font-size: 0.75rem;
   font-weight: 500;
   transition: background .15s, border-color .15s
 }
@@ -1820,28 +1827,28 @@ select {
 }
 
 .analysis-btn-icon {
-  font-size: 13px
+  font-size: 0.8125rem
 }
 
 .analysis-overlay {
   position: fixed;
   inset: 0;
   background: #000000c7;
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(0.25rem);
   z-index: 900;
   display: flex;
   align-items: stretch;
   justify-content: center;
-  padding: 24px
+  padding: 1.5rem
 }
 
 .analysis-modal {
   width: 100%;
-  max-width: 1480px;
+  max-width: 92.5rem;
   background: #0f1620;
   border: 1px solid #243243;
-  border-radius: 10px;
-  box-shadow: 0 20px 60px #0009;
+  border-radius: 0.625rem;
+  box-shadow: 0 1.25rem 3.75rem #0009;
   display: flex;
   flex-direction: column;
   overflow: hidden
@@ -1851,43 +1858,43 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 20px;
+  padding: 0.875rem 1.25rem;
   background: #141c28;
   border-bottom: 1px solid #1f2937;
-  gap: 16px
+  gap: 1rem
 }
 
 .analysis-title {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.625rem;
   color: #f1f5f9;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600
 }
 
 .analysis-icon {
-  font-size: 18px
+  font-size: 1.125rem
 }
 
 .analysis-subtitle {
   font-weight: 400;
   color: #64748b;
-  font-size: 12px;
-  margin-left: 4px
+  font-size: 0.75rem;
+  margin-left: 0.25rem
 }
 
 .analysis-controls {
   display: flex;
   align-items: center;
-  gap: 12px
+  gap: 0.75rem
 }
 
 .analysis-control {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 0.375rem;
+  font-size: 0.75rem;
   color: #94a3b8
 }
 
@@ -1895,144 +1902,144 @@ select {
   background: #1b2533;
   color: #e2e8f0;
   border: 1px solid #2c3a4d;
-  border-radius: 4px;
-  padding: 4px 8px;
-  font-size: 12px
+  border-radius: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem
 }
 
 .analysis-body {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 24px;
+  padding: 1.25rem 1.5rem;
   display: flex;
   flex-direction: column;
-  gap: 22px
+  gap: 1.375rem
 }
 
 .analysis-empty {
   text-align: center;
   color: #64748b;
-  padding: 80px 16px
+  padding: 5rem 1rem
 }
 
 .analysis-empty-sub {
   color: #475569;
-  font-size: 12px;
-  margin-top: 4px
+  font-size: 0.75rem;
+  margin-top: 0.25rem
 }
 
 .analysis-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0.625rem;
   background: #0b1016;
   border: 1px solid #1f2937;
-  border-radius: 8px;
-  padding: 14px 16px
+  border-radius: 0.5rem;
+  padding: 0.875rem 1rem
 }
 
 .analysis-section-header {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: .8px;
+  letter-spacing: 0.05rem;
   color: #3498db;
-  padding-bottom: 6px;
+  padding-bottom: 0.375rem;
   border-bottom: 1px solid #1f2937
 }
 
 .analysis-section-body {
   display: flex;
   flex-direction: column;
-  gap: 10px
+  gap: 0.625rem
 }
 
 .analysis-note {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #94a3b8;
   line-height: 1.55;
-  margin: 0 0 4px;
-  padding: 8px 10px;
+  margin: 0 0 0.25rem;
+  padding: 0.5rem 0.625rem;
   background: #3498db0f;
-  border-left: 2px solid #3498db;
-  border-radius: 3px
+  border-left: 0.125rem solid #3498db;
+  border-radius: 0.1875rem
 }
 
 .analysis-note code {
   font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #e2e8f0;
   background: #0b1016;
   border: 1px solid #243243;
-  border-radius: 3px;
-  padding: 1px 5px;
-  margin: 0 2px
+  border-radius: 0.1875rem;
+  padding: 1px 0.3125rem;
+  margin: 0 0.125rem
 }
 
 .correlation-matrix-wrap {
   display: flex;
   flex-direction: column;
-  gap: 12px
+  gap: 0.75rem
 }
 
 .correlation-matrix-controls {
-  padding: 10px 12px;
+  padding: 0.625rem 0.75rem;
   background: #141c28;
   border: 1px solid #1f2937;
-  border-radius: 4px
+  border-radius: 0.25rem
 }
 
 .correlation-matrix-controls-label {
   display: inline-block;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: .5px;
+  letter-spacing: 0.0313rem;
   color: #64748b;
-  margin-right: 12px
+  margin-right: 0.75rem
 }
 
 .correlation-matrix-reset {
   vertical-align: middle;
-  padding: 4px 10px !important;
-  font-size: 11px !important
+  padding: 0.25rem 0.625rem !important;
+  font-size: 0.6875rem !important
 }
 
 .correlation-matrix-checkboxes {
-  margin-top: 10px;
-  max-height: 200px;
+  margin-top: 0.625rem;
+  max-height: 12.5rem;
   overflow-y: auto;
-  padding-right: 6px
+  padding-right: 0.375rem
 }
 
 .correlation-matrix-group+.correlation-matrix-group {
-  margin-top: 12px
+  margin-top: 0.75rem
 }
 
 .correlation-matrix-group-title {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   color: #94a3b8;
-  margin-bottom: 6px
+  margin-bottom: 0.375rem
 }
 
 .correlation-matrix-group-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 6px 14px
+  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+  gap: 0.375rem 0.875rem
 }
 
 .correlation-matrix-check {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  font-size: 11px;
+  gap: 0.375rem;
+  font-size: 0.6875rem;
   color: #cbd5e1;
   cursor: pointer
 }
 
 .correlation-matrix-check input {
-  margin-top: 2px;
+  margin-top: 0.125rem;
   flex-shrink: 0
 }
 
@@ -2043,72 +2050,72 @@ select {
 .regression-wrap {
   display: flex;
   flex-direction: column;
-  gap: 10px
+  gap: 0.625rem
 }
 
 .regression-controls {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 0.75rem;
   flex-wrap: wrap;
-  padding: 8px 10px;
+  padding: 0.5rem 0.625rem;
   background: #141c28;
   border: 1px solid #1f2937;
-  border-radius: 4px
+  border-radius: 0.25rem
 }
 
 .regression-controls .analysis-control select {
-  min-width: 220px;
-  max-width: min(340px, 100%)
+  min-width: 13.75rem;
+  max-width: min(21.25rem, 100%)
 }
 
 .regression-arrow {
   color: #64748b;
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600
 }
 
 .regression-warn {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #fbbf24;
-  margin-left: 8px
+  margin-left: 0.5rem
 }
 
 .relationship-wrap {
   display: flex;
   flex-direction: column;
-  gap: 10px
+  gap: 0.625rem
 }
 
 .relationship-controls {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 0.75rem;
   flex-wrap: wrap;
-  padding: 8px 10px;
+  padding: 0.5rem 0.625rem;
   background: #141c28;
   border: 1px solid #1f2937;
-  border-radius: 4px
+  border-radius: 0.25rem
 }
 
 .relationship-controls .analysis-control select {
-  min-width: 200px;
-  max-width: min(320px, 100%)
+  min-width: 12.5rem;
+  max-width: min(20rem, 100%)
 }
 
 .relationship-controls .analysis-control input[type="range"] {
-  width: 120px
+  width: 7.5rem
 }
 
 .relationship-bin-count {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #94a3b8;
   font-variant-numeric: tabular-nums;
-  min-width: 20px
+  min-width: 1.25rem
 }
 
 .relationship-computing {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #f1c40f;
   font-style: italic
 }
@@ -2116,73 +2123,73 @@ select {
 .relationship-stats {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.625rem;
   flex-wrap: wrap
 }
 
 .relationship-stat-card {
   background: #141c28;
   border: 1px solid #1f2937;
-  border-radius: 6px;
-  padding: 6px 12px;
-  min-width: 96px
+  border-radius: 0.375rem;
+  padding: 0.375rem 0.75rem;
+  min-width: 6rem
 }
 
 .relationship-stat-label {
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: .5px;
+  letter-spacing: 0.0313rem;
   color: #64748b
 }
 
 .relationship-stat-value {
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600;
   color: #f1f5f9;
   font-variant-numeric: tabular-nums;
-  margin-top: 2px
+  margin-top: 0.125rem
 }
 
 .relationship-stat-sub {
-  font-size: 10px;
+  font-size: 0.625rem;
   color: #64748b;
   text-transform: uppercase;
-  letter-spacing: .4px;
+  letter-spacing: 0.025rem;
   margin-top: 1px
 }
 
 .relationship-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0.5rem;
   background: #10161f;
   border: 1px solid #1f2937;
-  border-radius: 6px;
-  padding: 12px
+  border-radius: 0.375rem;
+  padding: 0.75rem
 }
 
 .relationship-panel-title {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: #cbd5e1
 }
 
 .relationship-panel-caption {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #94a3b8;
   line-height: 1.5;
-  max-width: 900px
+  max-width: 56.25rem
 }
 
 .relationship-verdict {
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.5;
   color: #e2e8f0;
   background: #141c28;
-  border-left: 3px solid #475569;
-  border-radius: 4px;
-  padding: 8px 12px
+  border-left: 0.1875rem solid #475569;
+  border-radius: 0.25rem;
+  padding: 0.5rem 0.75rem
 }
 
 .relationship-verdict.tone-good {
@@ -2204,51 +2211,51 @@ select {
 .disconnect-dashboard {
   display: flex;
   flex-direction: column;
-  gap: 12px
+  gap: 0.75rem
 }
 
 .disconnect-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px
+  grid-template-columns: repeat(auto-fit, minmax(13.75rem, 1fr));
+  gap: 0.625rem
 }
 
 .disconnect-tile {
   background: #141c28;
   border: 1px solid #1f2937;
-  border-top: 3px solid #3498db;
-  border-radius: 6px;
-  padding: 14px 16px
+  border-top: 0.1875rem solid #3498db;
+  border-radius: 0.375rem;
+  padding: 0.875rem 1rem
 }
 
 .disconnect-tile-label {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: .6px;
+  letter-spacing: 0.0375rem;
   color: #64748b
 }
 
 .disconnect-tile-value {
-  font-size: 26px;
+  font-size: 1.625rem;
   font-weight: 700;
   color: #f1f5f9;
-  margin-top: 6px;
+  margin-top: 0.375rem;
   font-variant-numeric: tabular-nums
 }
 
 .insights-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px
+  grid-template-columns: repeat(auto-fit, minmax(13.75rem, 1fr));
+  gap: 0.625rem
 }
 
 .insight-card {
   background: #141c28;
   border: 1px solid #1f2937;
-  border-left: 3px solid #475569;
-  border-radius: 6px;
-  padding: 10px 14px
+  border-left: 0.1875rem solid #475569;
+  border-radius: 0.375rem;
+  padding: 0.625rem 0.875rem
 }
 
 .insight-card.tone-good {
@@ -2268,23 +2275,23 @@ select {
 }
 
 .insight-title {
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: .6px;
+  letter-spacing: 0.0375rem;
   color: #64748b
 }
 
 .insight-value {
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 600;
   color: #f1f5f9;
   font-variant-numeric: tabular-nums;
-  margin: 4px 0 2px
+  margin: 0.25rem 0 0.125rem
 }
 
 .insight-detail {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #94a3b8;
   line-height: 1.4
 }
@@ -2292,14 +2299,14 @@ select {
 .fleet-table-wrap {
   overflow-x: auto;
   border: 1px solid #1f2937;
-  border-radius: 4px
+  border-radius: 0.25rem
 }
 
 .fleet-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11px;
-  min-width: 900px
+  font-size: 0.6875rem;
+  min-width: 56.25rem
 }
 
 .fleet-table thead th {
@@ -2307,19 +2314,19 @@ select {
   top: 0;
   background: #141c28;
   text-align: left;
-  padding: 8px 10px;
+  padding: 0.5rem 0.625rem;
   font-weight: 600;
   color: #cbd5e1;
-  font-size: 11px;
+  font-size: 0.6875rem;
   border-bottom: 1px solid #1f2937;
   z-index: 1
 }
 
 .fleet-table thead th .fleet-sub {
-  font-size: 9px;
+  font-size: 0.5625rem;
   color: #64748b;
   font-weight: 400;
-  margin-top: 2px
+  margin-top: 0.125rem
 }
 
 .fleet-table tbody tr {
@@ -2340,7 +2347,7 @@ select {
 }
 
 .fleet-table td {
-  padding: 8px 10px;
+  padding: 0.5rem 0.625rem;
   vertical-align: top;
   color: #e2e8f0
 }
@@ -2348,16 +2355,16 @@ select {
 .fleet-id {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 0.375rem;
   font-weight: 500;
   white-space: nowrap
 }
 
 .fleet-swatch {
   display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 0.125rem;
   flex-shrink: 0
 }
 
@@ -2371,32 +2378,32 @@ select {
 }
 
 .fleet-sub {
-  font-size: 10px;
-  margin-top: 2px
+  font-size: 0.625rem;
+  margin-top: 0.125rem
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 64em) {
   .dialog {
-    width: min(520px, calc(100% - 32px))
+    width: min(32.5rem, calc(100% - 2rem))
   }
 
   .analysis-body {
-    padding: 16px 18px
+    padding: 1rem 1.125rem
   }
 
   .analysis-overlay {
-    padding: 16px
+    padding: 1rem
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 48em) {
   .top-strip {
     flex-wrap: wrap;
     white-space: normal;
     overflow-x: hidden;
-    padding: 6px 12px;
-    gap: 8px;
-    row-gap: 6px;
+    padding: 0.375rem 0.75rem;
+    gap: 0.5rem;
+    row-gap: 0.375rem;
     align-items: flex-start
   }
 
@@ -2411,52 +2418,52 @@ select {
   }
 
   .config-group input {
-    width: 58px
+    width: 3.625rem
   }
 
   .config-group select {
-    width: 70px
+    width: 4.375rem
   }
 
   .dialog {
-    width: calc(100vw - 32px);
+    width: calc(100vw - 2rem);
     max-width: none
   }
 
   .analysis-overlay {
-    padding: 10px
+    padding: 0.625rem
   }
 
   .analysis-header {
     flex-wrap: wrap;
-    padding: 10px 14px;
-    gap: 8px
+    padding: 0.625rem 0.875rem;
+    gap: 0.5rem
   }
 
   .analysis-controls {
     flex-wrap: wrap;
-    gap: 8px
+    gap: 0.5rem
   }
 
   .analysis-title {
-    font-size: 13px
+    font-size: 0.8125rem
   }
 
   .analysis-body {
-    padding: 12px 14px;
-    gap: 16px
+    padding: 0.75rem 0.875rem;
+    gap: 1rem
   }
 
   .insights-grid {
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr))
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr))
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 30em) {
   .dialog {
-    top: 8px;
-    right: 8px;
-    left: 8px;
+    top: 0.5rem;
+    right: 0.5rem;
+    left: 0.5rem;
     width: auto;
     max-width: none;
     max-height: 58vh
@@ -2468,7 +2475,7 @@ select {
   }
 
   .analysis-modal {
-    border-radius: 14px 14px 0 0;
+    border-radius: 0.875rem 0.875rem 0 0;
     max-height: 92vh;
     max-width: 100%
   }
@@ -2476,17 +2483,17 @@ select {
   .schema-dialog {
     width: 100vw;
     max-height: 94vh;
-    border-radius: 12px 12px 0 0
+    border-radius: 0.75rem 0.75rem 0 0
   }
 
   .playback-toolbar {
-    padding: 6px 10px;
-    gap: 4px
+    padding: 0.375rem 0.625rem;
+    gap: 0.25rem
   }
 
   .playback-toolbar-controls {
     flex-wrap: wrap;
-    gap: 6px
+    gap: 0.375rem
   }
 
   .telemetry-grid {
@@ -2498,7 +2505,7 @@ select {
   }
 
   .insights-grid {
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr))
+    grid-template-columns: repeat(auto-fit, minmax(8.75rem, 1fr))
   }
 
   .correlation-matrix-group-grid {
@@ -2508,225 +2515,388 @@ select {
 
 .landing-root {
   position: relative;
-  height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #0b1016;
+  min-height: 100vh;
+  background: #0a0e14;
   overflow: hidden
 }
 
-/* Decorative HUD/radar ambience — purely visual, aria-hidden. */
-.landing-bg {
+/* Soft ambient glows — purely visual, aria-hidden. */
+.landing-glow {
   position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none
-}
-
-.landing-rings {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 1100px;
-  height: 1100px;
-  transform: translate(-50%, -50%);
   border-radius: 50%;
-  background:
-    radial-gradient(circle, transparent 0 219px, rgba(52, 152, 219, .10) 220px, transparent 221px),
-    radial-gradient(circle, transparent 0 339px, rgba(52, 152, 219, .08) 340px, transparent 341px),
-    radial-gradient(circle, transparent 0 459px, rgba(52, 152, 219, .06) 460px, transparent 461px),
-    radial-gradient(circle, transparent 0 549px, rgba(52, 152, 219, .18) 550px, transparent 552px, transparent 100%)
+  filter: blur(3.75rem);
+  pointer-events: none;
+  animation: landing-glow-drift 12s ease-in-out infinite
 }
 
-.landing-sweep {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 1100px;
-  height: 1100px;
-  margin: -550px 0 0 -550px;
-  border-radius: 50%;
-  background: conic-gradient(from 0deg, transparent 0deg, rgba(52, 152, 219, .16) 26deg, transparent 60deg, transparent 360deg);
-  animation: landing-sweep-spin 9s linear infinite
+.landing-glow-blue {
+  width: 38.75rem;
+  height: 38.75rem;
+  top: -10rem;
+  left: -6.25rem;
+  background: radial-gradient(circle, rgba(52, 152, 219, .35), transparent 70%)
 }
 
-.landing-blip {
-  position: absolute;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #4ade80;
-  box-shadow: 0 0 8px 2px rgba(74, 222, 128, .7);
-  animation: landing-blip-pulse 3.2s ease-in-out infinite
+.landing-glow-warm {
+  width: 42.5rem;
+  height: 42.5rem;
+  top: 26.25rem;
+  left: 4%;
+  background: radial-gradient(circle, rgba(230, 126, 34, .2), transparent 70%);
+  animation-delay: -6s
 }
 
-.landing-blip-1 { top: 32%; left: 61%; animation-delay: 0s }
-.landing-blip-2 { top: 63%; left: 34%; animation-delay: 1.1s }
-.landing-blip-3 { top: 58%; left: 68%; animation-delay: 2.2s }
-
-.landing-content {
+.landing-hero {
   position: relative;
   z-index: 1;
-  display: flex;
-  flex-direction: column;
+  max-width: 80rem;
+  margin: 0 auto;
+  min-height: 78vh;
+  display: grid;
+  grid-template-columns: 1.05fr .95fr;
+  gap: 3.5rem;
   align-items: center;
-  gap: 44px;
-  padding: 24px
+  padding: 2.5rem 3rem
 }
 
-.landing-brand {
+.landing-text-col {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 10px;
+  align-items: flex-start;
+  gap: 1.375rem;
   animation: landing-fade-up .6s ease-out both
 }
 
-.landing-logo-wrap {
+.landing-badge {
   display: flex;
-  animation: landing-logo-glow 3.6s ease-in-out infinite
+  align-items: center;
+  gap: 0.5rem;
+  background: rgba(148, 163, 184, .08);
+  border: 1px solid rgba(148, 163, 184, .18);
+  border-radius: 62.4375rem;
+  padding: 0.375rem 0.875rem 0.375rem 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #cbd5e1
 }
 
-.landing-logo {
-  width: 132px;
-  height: 132px;
+.landing-badge-logo {
+  width: 1.25rem;
+  height: 1.25rem;
   object-fit: contain
 }
 
-.landing-brand-name {
-  font-size: 30px;
-  font-weight: 700;
-  letter-spacing: .6px;
-  color: #f1f5f9;
-  margin: 0;
-  text-shadow: 0 0 24px rgba(52, 152, 219, .45)
-}
-
-.landing-tagline {
-  font-size: 14px;
-  color: #7d92a8;
-  margin: 0;
-  letter-spacing: .2px
-}
-
-.landing-options {
+.landing-headline {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  width: min(440px, 90vw)
+  margin: 0;
+  font-size: clamp(2.125rem, 4.6vw, 3.625rem);
+  font-weight: 800;
+  line-height: 1.16;
+  letter-spacing: -.01em;
+  color: #f8fafc
 }
 
-.landing-option {
+.landing-subtitle {
+  max-width: 46ch;
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.7;
+  color: #94a3b8
+}
+
+.landing-cta-row {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  background: #141c28;
-  color: #e2e8f0;
-  border: 1px solid #243243;
-  border-radius: 12px;
-  padding: 16px 20px;
-  text-align: right;
+  gap: 0.75rem;
+  margin-top: 0.375rem
+}
+
+.landing-cta {
+  font-size: 0.9063rem;
+  font-weight: 700;
+  border-radius: 62.4375rem;
+  padding: 0.8125rem 1.625rem;
   cursor: pointer;
-  opacity: 0;
-  transition: background .15s, border-color .15s, transform .12s, box-shadow .15s;
-  animation: landing-fade-up .5s ease-out both
+  transition: transform .15s, box-shadow .15s, background .15s, border-color .15s
 }
 
-.landing-option:hover {
-  background: #1b2533;
-  border-color: #3498db;
-  transform: translateY(-2px);
-  box-shadow: 0 10px 30px rgba(52, 152, 219, .18)
+.landing-cta-primary {
+  background: #3498db;
+  border: 1px solid #3498db;
+  color: #fff;
+  box-shadow: 0 0.5rem 1.5rem rgba(52, 152, 219, .35)
 }
 
-.landing-option:active {
-  transform: scale(.98)
+.landing-cta-primary:hover {
+  background: #4aa8e6;
+  transform: translateY(-0.125rem)
 }
 
-.landing-option-soon {
+.landing-cta-secondary {
+  background: transparent;
+  border: 1px solid #334155;
+  color: #e2e8f0
+}
+
+.landing-cta-secondary:hover {
+  border-color: #64748b;
+  transform: translateY(-0.125rem)
+}
+
+.landing-mockup {
+  position: relative;
+  height: 28.75rem;
+  animation: landing-fade-up .7s ease-out both;
+  animation-delay: .1s
+}
+
+.landing-mockup-card {
+  position: absolute;
+  background: rgba(20, 28, 40, .72);
+  border: 1px solid rgba(148, 163, 184, .16);
+  border-radius: 0.875rem;
+  backdrop-filter: blur(0.625rem);
+  box-shadow: 0 1.25rem 3.125rem rgba(0, 0, 0, .35);
+  padding: 0.875rem 1rem
+}
+
+.landing-mockup-main {
+  inset: 12% 6% 20% 16%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem
+}
+
+.landing-mockup-main-title {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #94a3b8
+}
+
+.landing-mockup-route {
+  flex: 1;
+  width: 100%
+}
+
+.landing-mockup-legend {
+  display: flex;
+  gap: 0.75rem;
+  font-size: 0.625rem;
+  color: #64748b
+}
+
+.landing-mockup-legend-dot {
+  display: inline-block;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  margin-inline-end: 0.25rem
+}
+
+.landing-mockup-stat1 {
+  top: 2%;
+  inset-inline-end: -2%;
+  width: 11rem;
+  transform: rotate(2deg)
+}
+
+.landing-mockup-stat2 {
+  bottom: -2%;
+  inset-inline-start: -4%;
+  width: 11.875rem;
+  transform: rotate(-2deg)
+}
+
+.landing-mockup-stat3 {
+  top: -4%;
+  inset-inline-start: 20%;
+  width: 10.5rem;
+  transform: rotate(-3deg)
+}
+
+.landing-mockup-stat-label {
+  font-size: 0.6875rem;
+  color: #94a3b8;
+  margin-bottom: 0.25rem
+}
+
+.landing-mockup-stat-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #f1f5f9;
+  font-variant-numeric: tabular-nums
+}
+
+.landing-mockup-stat-value.good {
+  color: #2ecc71
+}
+
+.landing-mockup-sparkline {
+  width: 100%;
+  height: 2rem;
+  margin-top: 0.375rem
+}
+
+.landing-modules {
+  position: relative;
+  z-index: 1;
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 2rem 3rem 4rem;
+  border-top: 1px solid rgba(148, 163, 184, .12)
+}
+
+.landing-modules-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1rem;
+  text-align: start
+}
+
+.landing-module-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.625rem;
+  min-height: 15rem;
+  background: rgba(20, 28, 40, .55);
+  border: 1px solid rgba(148, 163, 184, .16);
+  border-radius: 1rem;
+  padding: 1.75rem 1.375rem 1.625rem;
+  cursor: pointer;
+  transition: transform .15s, border-color .15s, background .15s, box-shadow .15s
+}
+
+.landing-module-card:hover {
+  transform: translateY(-0.1875rem);
+  border-color: rgba(52, 152, 219, .5);
+  background: rgba(26, 37, 52, .7);
+  box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, .3)
+}
+
+.landing-module-card.soon {
   border-style: dashed
 }
 
-.landing-option-icon {
-  flex-shrink: 0;
-  width: 46px;
-  height: 46px;
+.landing-module-card-icon {
+  width: 2.5rem;
+  height: 2.5rem;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 21px;
+  font-size: 1.125rem;
   border-radius: 50%;
   background: rgba(52, 152, 219, .12);
   border: 1px solid rgba(52, 152, 219, .3)
 }
 
-.landing-option-text {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0
-}
-
-.landing-option-label {
+.landing-module-card-label {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 17px;
-  font-weight: 600;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  font-size: 1rem;
+  font-weight: 700;
   color: #f1f5f9
 }
 
-.landing-option-badge {
-  font-size: 10px;
+.landing-module-card-badge {
+  font-size: 0.625rem;
   font-weight: 600;
   color: #94a3b8;
   background: #1f2937;
   border: 1px solid #334155;
-  border-radius: 999px;
-  padding: 2px 8px
+  border-radius: 62.4375rem;
+  padding: 0.125rem 0.5rem
 }
 
-.landing-option-desc {
-  font-size: 12.5px;
+.landing-module-card-desc {
+  font-size: 0.7813rem;
+  line-height: 1.55;
   color: #7d92a8
 }
 
-.landing-option-arrow {
-  flex-shrink: 0;
-  font-size: 20px;
+.landing-module-card-arrow {
+  align-self: flex-end;
+  margin-top: auto;
+  padding-top: 0.5rem;
+  font-size: 1.125rem;
   color: #475569;
   transition: transform .15s, color .15s
 }
 
-.landing-option:hover .landing-option-arrow {
+.landing-module-card:hover .landing-module-card-arrow {
   color: #3498db;
-  transform: translateX(-4px)
+  transform: translateX(-0.25rem)
 }
 
 @keyframes landing-fade-up {
-  from { opacity: 0; transform: translateY(14px) }
+  from { opacity: 0; transform: translateY(0.875rem) }
   to { opacity: 1; transform: translateY(0) }
 }
 
-@keyframes landing-sweep-spin {
-  from { transform: rotate(0deg) }
-  to { transform: rotate(360deg) }
+@keyframes landing-glow-drift {
+  0%, 100% { transform: translate(0, 0) scale(1) }
+  50% { transform: translate(1.25rem, -1rem) scale(1.06) }
 }
 
-@keyframes landing-logo-glow {
-  0%, 100% { filter: drop-shadow(0 0 14px rgba(52, 152, 219, .35)) }
-  50% { filter: drop-shadow(0 0 28px rgba(52, 152, 219, .65)) }
+@media (max-width: 53.75em) {
+  .landing-hero {
+    grid-template-columns: 1fr;
+    gap: 2.5rem;
+    padding: 2rem 1.5rem;
+    min-height: 0
+  }
+
+  .landing-text-col {
+    align-items: center;
+    text-align: center
+  }
+
+  .landing-cta-row {
+    justify-content: center
+  }
+
+  .landing-mockup {
+    width: 100%;
+    max-width: 26.25rem;
+    justify-self: center;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.875rem
+  }
+
+  /* Absolute overlapping cards only work at the wider desktop mockup size —
+     below that they collide, so mobile stacks them as plain flow instead. */
+  .landing-mockup-card {
+    position: static !important;
+    width: 100% !important;
+    transform: none !important
+  }
+
+  .landing-mockup-main {
+    height: 13.75rem
+  }
+
+  .landing-modules {
+    padding: 1.5rem 1.5rem 2.5rem
+  }
+
+  .landing-modules-grid {
+    grid-template-columns: 1fr
+  }
 }
 
-@keyframes landing-blip-pulse {
-  0%, 100% { opacity: .25; transform: scale(1) }
-  50% { opacity: 1; transform: scale(1.6) }
+@media (max-width: 73.75em) and (min-width: 53.8125em) {
+  .landing-modules-grid {
+    grid-template-columns: repeat(2, 1fr)
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing-sweep, .landing-blip, .landing-logo-wrap, .landing-brand, .landing-option {
+  .landing-glow, .landing-text-col, .landing-mockup {
     animation: none !important;
     opacity: 1
   }
@@ -2744,32 +2914,32 @@ select {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 0.875rem;
   text-align: center;
   color: #e2e8f0
 }
 
 .coming-soon-card h1 {
-  font-size: 28px;
+  font-size: 1.75rem;
   font-weight: 700;
   color: #f1f5f9;
   margin: 0
 }
 
 .coming-soon-card p {
-  font-size: 14px;
+  font-size: 0.875rem;
   color: #94a3b8;
   margin: 0
 }
 
 .coming-soon-back {
-  margin-top: 8px;
+  margin-top: 0.5rem;
   background: #1e88e5;
   border: 1px solid #1976d2;
   color: #fff;
-  padding: 8px 20px;
-  border-radius: 6px;
-  font-size: 13px;
+  padding: 0.5rem 1.25rem;
+  border-radius: 0.375rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   cursor: pointer
 }
@@ -2791,9 +2961,9 @@ select {
 .debrief-topbar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 16px;
-  height: 48px;
+  gap: 0.75rem;
+  padding: 0 1rem;
+  height: 3rem;
   flex-shrink: 0;
   background: #0f1620;
   border-bottom: 1px solid #1f2937
@@ -2802,37 +2972,37 @@ select {
 .debrief-topbar .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   font-weight: 600;
   color: #f1f5f9
 }
 
 .debrief-topbar-icon {
-  width: 32px;
-  height: 32px;
+  width: 2rem;
+  height: 2rem;
   border-radius: 50%;
   background: #1b2533;
   border: 1px solid #2c3a4d;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: #94a3b8;
   cursor: pointer
 }
 
-.debrief-back-btn {
+.back-btn {
   background: #1b2533;
   border: 1px solid #2c3a4d;
   color: #cbd5e1;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
-  padding: 6px 14px;
-  border-radius: 6px;
+  padding: 0.375rem 0.875rem;
+  border-radius: 0.375rem;
   cursor: pointer
 }
 
-.debrief-back-btn:hover {
+.back-btn:hover {
   background: #24344a
 }
 
@@ -2850,64 +3020,64 @@ select {
 
 .debrief-search-panel {
   position: absolute;
-  top: 20px;
-  inset-inline-start: 20px;
-  width: 320px;
-  max-height: calc(100% - 40px);
+  top: 1.25rem;
+  inset-inline-start: 1.25rem;
+  width: 20rem;
+  max-height: calc(100% - 2.5rem);
   overflow-y: auto;
   background: #0f1620ee;
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(0.375rem);
   border: 1px solid #1f2937;
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  border-radius: 0.625rem;
+  box-shadow: 0 0.75rem 2rem rgba(0,0,0,.45);
   z-index: 500
 }
 
 .debrief-search-accent {
-  height: 3px;
+  height: 0.1875rem;
   background: linear-gradient(90deg, #e67e22, #e74c3c);
-  border-radius: 10px 10px 0 0
+  border-radius: 0.625rem 0.625rem 0 0
 }
 
 .debrief-search-header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding: 14px 16px 10px
+  padding: 0.875rem 1rem 0.625rem
 }
 
 .debrief-search-title {
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 700;
   color: #f1f5f9;
   display: flex;
   align-items: center;
-  gap: 6px
+  gap: 0.375rem
 }
 
 .debrief-search-subtitle {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #64748b
 }
 
 .debrief-search-fields {
-  padding: 4px 16px 16px;
+  padding: 0.25rem 1rem 1rem;
   display: flex;
   flex-direction: column;
-  gap: 14px
+  gap: 0.875rem
 }
 
 .debrief-field-label {
   display: block;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #94a3b8;
-  margin-bottom: 6px
+  margin-bottom: 0.375rem
 }
 
 .debrief-date-range {
   display: flex;
   align-items: center;
-  gap: 8px
+  gap: 0.5rem
 }
 
 .debrief-date-range .debrief-date-field {
@@ -2916,9 +3086,9 @@ select {
 }
 
 .debrief-date-range .debrief-date-field-label {
-  font-size: 10px;
+  font-size: 0.625rem;
   color: #64748b;
-  margin-bottom: 4px;
+  margin-bottom: 0.25rem;
   display: block
 }
 
@@ -2927,20 +3097,20 @@ select {
   background: #131c28;
   border: 1px solid #2c3a4d;
   color: #e2e8f0;
-  border-radius: 6px;
-  padding: 7px 8px;
-  font-size: 12px;
+  border-radius: 0.375rem;
+  padding: 0.4375rem 0.5rem;
+  font-size: 0.75rem;
   box-sizing: border-box
 }
 
 .debrief-date-dash {
   color: #475569;
-  margin-top: 14px
+  margin-top: 0.875rem
 }
 
 .debrief-platform-row {
   display: flex;
-  gap: 8px
+  gap: 0.5rem
 }
 
 .debrief-platform-btn {
@@ -2951,9 +3121,9 @@ select {
   justify-content: center;
   background: #131c28;
   border: 1px solid #2c3a4d;
-  border-radius: 8px;
+  border-radius: 0.5rem;
   color: #94a3b8;
-  font-size: 20px;
+  font-size: 1.25rem;
   cursor: pointer;
   transition: border-color .15s, color .15s, box-shadow .15s
 }
@@ -2975,11 +3145,11 @@ select {
 
 .debrief-number-icon {
   position: absolute;
-  inset-inline-start: 8px;
+  inset-inline-start: 0.5rem;
   top: 50%;
   transform: translateY(-50%);
   color: #475569;
-  font-size: 12px;
+  font-size: 0.75rem;
   pointer-events: none
 }
 
@@ -2988,9 +3158,9 @@ select {
   background: #131c28;
   border: 1px solid #2c3a4d;
   color: #e2e8f0;
-  border-radius: 6px;
-  padding: 7px 8px 7px 26px;
-  font-size: 12px;
+  border-radius: 0.375rem;
+  padding: 0.4375rem 0.5rem 0.4375rem 1.625rem;
+  font-size: 0.75rem;
   box-sizing: border-box
 }
 
@@ -2999,9 +3169,9 @@ select {
   background: #1e88e5;
   border: 1px solid #1976d2;
   color: #fff;
-  padding: 9px 14px;
-  border-radius: 6px;
-  font-size: 13px;
+  padding: 0.5625rem 0.875rem;
+  border-radius: 0.375rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   cursor: pointer
 }
@@ -3012,46 +3182,46 @@ select {
 
 .debrief-results-panel {
   position: absolute;
-  top: 20px;
-  inset-inline-end: 20px;
-  width: 420px;
-  max-width: calc(100% - 380px);
-  max-height: calc(100% - 40px);
+  top: 1.25rem;
+  inset-inline-end: 1.25rem;
+  width: 26.25rem;
+  max-width: calc(100% - 23.75rem);
+  max-height: calc(100% - 2.5rem);
   overflow-y: auto;
   background: #0f1620ee;
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(0.375rem);
   border: 1px solid #1f2937;
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  border-radius: 0.625rem;
+  box-shadow: 0 0.75rem 2rem rgba(0,0,0,.45);
   z-index: 500
 }
 
 .debrief-results-title {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 700;
   color: #f1f5f9;
-  padding: 14px 16px 8px
+  padding: 0.875rem 1rem 0.5rem
 }
 
 .debrief-results-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px
+  font-size: 0.75rem
 }
 
 .debrief-results-table th {
   text-align: start;
   color: #64748b;
   font-weight: 600;
-  font-size: 10px;
+  font-size: 0.625rem;
   text-transform: uppercase;
   letter-spacing: .04em;
-  padding: 6px 16px;
+  padding: 0.375rem 1rem;
   border-bottom: 1px solid #1f2937
 }
 
 .debrief-results-table td {
-  padding: 9px 16px;
+  padding: 0.5625rem 1rem;
   border-bottom: 1px solid #16202c;
   color: #cbd5e1
 }
@@ -3066,67 +3236,67 @@ select {
 }
 
 .debrief-results-empty {
-  padding: 24px 16px;
+  padding: 1.5rem 1rem;
   text-align: center;
   color: #64748b;
-  font-size: 12px
+  font-size: 0.75rem
 }
 
 .debrief-view-header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
+  gap: 0.75rem;
+  padding: 0.625rem 1rem;
   background: #0f1620;
   border-bottom: 1px solid #1f2937
 }
 
 .debrief-view-title {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 700;
   color: #f1f5f9
 }
 
 .debrief-view-subtitle {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #64748b
 }
 
 .debrief-tab-panel {
   position: absolute;
-  top: 20px;
-  inset-inline-start: 20px;
-  width: 400px;
-  max-height: calc(100% - 40px);
+  top: 1.25rem;
+  inset-inline-start: 1.25rem;
+  width: 25rem;
+  max-height: calc(100% - 2.5rem);
   overflow-y: auto;
   background: #0f1620ee;
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(0.375rem);
   border: 1px solid #1f2937;
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  border-radius: 0.625rem;
+  box-shadow: 0 0.75rem 2rem rgba(0,0,0,.45);
   z-index: 500;
-  padding: 8px 16px 16px
+  padding: 0.5rem 1rem 1rem
 }
 
 .debrief-tab-placeholder {
-  padding: 32px 8px;
+  padding: 2rem 0.5rem;
   text-align: center;
   color: #64748b;
-  font-size: 12px
+  font-size: 0.75rem
 }
 
 .debrief-stat-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-top: 8px
+  gap: 0.5rem;
+  margin-top: 0.5rem
 }
 
 .debrief-stat-tile {
   background: #131c28;
   border: 1px solid #2c3a4d;
-  border-radius: 6px;
-  padding: 8px 10px;
+  border-radius: 0.375rem;
+  padding: 0.5rem 0.625rem;
   min-width: 0
 }
 
@@ -3145,7 +3315,7 @@ select {
 }
 
 .debrief-stat-label {
-  font-size: 10px;
+  font-size: 0.625rem;
   color: #94a3b8;
   display: block;
   white-space: nowrap;
@@ -3154,32 +3324,32 @@ select {
 }
 
 .debrief-stat-value {
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 700;
   color: #f1f5f9;
-  margin-top: 4px;
+  margin-top: 0.25rem;
   font-variant-numeric: tabular-nums
 }
 
 .debrief-stat-hint {
-  font-size: 9px;
+  font-size: 0.5625rem;
   color: #3498db;
-  margin-top: 3px
+  margin-top: 0.1875rem
 }
 
 .debrief-quality-card {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.625rem;
   background: #131c28;
   border: 1px solid #1f2937;
-  border-radius: 8px;
-  padding: 10px 12px;
-  margin-top: 10px
+  border-radius: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  margin-top: 0.625rem
 }
 
 .debrief-quality-icon {
-  font-size: 18px;
+  font-size: 1.125rem;
   flex-shrink: 0
 }
 
@@ -3189,35 +3359,35 @@ select {
 .debrief-quality-text {
   display: flex;
   flex-direction: column;
-  gap: 2px
+  gap: 0.125rem
 }
 
 .debrief-quality-label {
-  font-size: 10px;
+  font-size: 0.625rem;
   color: #94a3b8
 }
 
 .debrief-quality-value {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: #f1f5f9
 }
 
 .debrief-phases-section {
-  margin-top: 14px
+  margin-top: 0.875rem
 }
 
 .debrief-phases-label {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #94a3b8;
-  margin-bottom: 6px;
+  margin-bottom: 0.375rem;
   display: block
 }
 
 .debrief-phases-bar {
   display: flex;
-  height: 8px;
-  border-radius: 4px;
+  height: 0.5rem;
+  border-radius: 0.25rem;
   overflow: hidden
 }
 
@@ -3228,59 +3398,59 @@ select {
 .debrief-phases-times {
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 0.625rem;
   color: #64748b;
-  margin-top: 4px
+  margin-top: 0.25rem
 }
 
 .debrief-phases-legend {
   display: flex;
-  gap: 14px;
+  gap: 0.875rem;
   justify-content: center;
-  margin-top: 8px;
-  font-size: 10px;
+  margin-top: 0.5rem;
+  font-size: 0.625rem;
   color: #94a3b8
 }
 
 .debrief-phases-legend-item {
   display: flex;
   align-items: center;
-  gap: 4px
+  gap: 0.25rem
 }
 
 .debrief-phases-legend-swatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 0.125rem;
   display: inline-block
 }
 
 .debrief-chart-popout {
   position: absolute;
-  top: 20px;
-  inset-inline-end: 20px;
-  width: 300px;
+  top: 1.25rem;
+  inset-inline-end: 1.25rem;
+  width: 18.75rem;
   background: #0f1620ee;
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(0.375rem);
   border: 1px solid #1f2937;
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  border-radius: 0.625rem;
+  box-shadow: 0 0.75rem 2rem rgba(0,0,0,.45);
   z-index: 500;
-  padding: 10px 12px
+  padding: 0.625rem 0.75rem
 }
 
 .debrief-chart-popout-title {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: #cbd5e1;
-  margin-bottom: 4px
+  margin-bottom: 0.25rem
 }
 
 .debrief-view-meta {
   display: flex;
   align-items: center;
-  gap: 14px;
-  font-size: 12px;
+  gap: 0.875rem;
+  font-size: 0.75rem;
   color: #94a3b8;
   white-space: nowrap
 }
@@ -3301,8 +3471,8 @@ select {
 
 .debrief-channel-tiles {
   display: flex;
-  gap: 8px;
-  margin-top: 8px
+  gap: 0.5rem;
+  margin-top: 0.5rem
 }
 
 .debrief-channel-tile {
@@ -3310,9 +3480,9 @@ select {
   text-align: center;
   background: #131c28;
   border: 1px solid #2c3a4d;
-  border-top: 3px solid #64748b;
-  border-radius: 6px;
-  padding: 10px 6px;
+  border-top: 0.1875rem solid #64748b;
+  border-radius: 0.375rem;
+  padding: 0.625rem 0.375rem;
   cursor: pointer;
   transition: border-color .15s
 }
@@ -3327,43 +3497,43 @@ select {
 }
 
 .debrief-channel-label {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #94a3b8
 }
 
 .debrief-channel-value {
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 700;
   color: #f1f5f9;
-  margin-top: 4px
+  margin-top: 0.25rem
 }
 
 .debrief-section-title {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: #cbd5e1;
-  margin-top: 16px
+  margin-top: 1rem
 }
 
 .debrief-section-hint {
-  font-size: 10px;
+  font-size: 0.625rem;
   color: #64748b;
-  margin-inline-start: 6px;
+  margin-inline-start: 0.375rem;
   font-weight: 400
 }
 
 .debrief-component-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-top: 8px
+  gap: 0.5rem;
+  margin-top: 0.5rem
 }
 
 .debrief-component-tile {
   background: #131c28;
   border: 1px solid #2c3a4d;
-  border-radius: 6px;
-  padding: 16px 10px;
+  border-radius: 0.375rem;
+  padding: 1rem 0.625rem;
   text-align: center
 }
 
@@ -3378,21 +3548,21 @@ select {
 }
 
 .debrief-component-label {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: #f1f5f9
 }
 
 .debrief-component-status {
-  font-size: 11px;
-  margin-top: 4px
+  font-size: 0.6875rem;
+  margin-top: 0.25rem
 }
 
 .debrief-component-tile.ok .debrief-component-status { color: #2ecc71 }
 .debrief-component-tile.fault .debrief-component-status { color: #fecaca }
 
 .debrief-inline-chart-title {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #94a3b8;
-  margin: 14px 0 4px
+  margin: 0.875rem 0 0.25rem
 }
