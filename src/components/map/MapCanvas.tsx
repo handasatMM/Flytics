@@ -23,29 +23,40 @@ import { DisconnectionLayer } from './DisconnectionLayer';
  *
  * Tile strategy (offline-first):
  *   • By default, use the bundled tile pyramid served from /tiles/{z}/{x}/{y}.png
- *     (public/tiles — zoom levels 1-7, covers the full world).
+ *     (public/tiles / tools/tiles.mbtiles — zoom levels 0-9, covers the full world).
  *   • VITE_TILE_URL can override with a custom local/internal tile server URL.
  *   • VITE_TILE_URL="none" (or "graticule") disables tiles and renders only a
  *     lat/lon graticule — useful when you don't want any basemap at all.
+ *   • Real imagery only goes to zoom 9 — maxZoom is set deeper than that so
+ *     Leaflet's overzoom takes over past maxNativeZoom, scaling the zoom-9
+ *     tile up instead of fetching (or storing) anything deeper.
  */
 
 const TILE_ENV = import.meta.env.VITE_TILE_URL as string | undefined;
+const NATIVE_ZOOM_ENV = import.meta.env.VITE_TILE_MAX_NATIVE_ZOOM as string | undefined;
 
 // Bundled-tile defaults. Zoom range matches what's shipped in public/tiles.
 const DEFAULT_TILE_URL = '/tiles/{z}/{x}/{y}.png';
 const DEFAULT_MIN_ZOOM = 1;
-const DEFAULT_MAX_ZOOM = 7;
+const DEFAULT_MAX_NATIVE_ZOOM = 9;
+const DEFAULT_MAX_ZOOM = 18;
 
 // A 1×1 transparent PNG used when a tile is missing, so Leaflet doesn't show a
 // broken-image icon. Fully offline — no network request.
 const BLANK_TILE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
-function resolveTileConfig(): { url: string | null; minZoom: number; maxZoom: number } {
+function resolveTileConfig(): { url: string | null; minZoom: number; maxZoom: number; maxNativeZoom?: number } {
   const raw = (TILE_ENV ?? '').trim();
+  const overrideNative = NATIVE_ZOOM_ENV ? Number(NATIVE_ZOOM_ENV) : undefined;
   if (raw === 'none' || raw === 'graticule') return { url: null, minZoom: 0, maxZoom: 19 };
-  if (raw.length > 0) return { url: raw, minZoom: 0, maxZoom: 19 };
-  return { url: DEFAULT_TILE_URL, minZoom: DEFAULT_MIN_ZOOM, maxZoom: DEFAULT_MAX_ZOOM };
+  if (raw.length > 0) return { url: raw, minZoom: 0, maxZoom: 19, maxNativeZoom: overrideNative };
+  return {
+    url: DEFAULT_TILE_URL,
+    minZoom: DEFAULT_MIN_ZOOM,
+    maxZoom: DEFAULT_MAX_ZOOM,
+    maxNativeZoom: overrideNative ?? DEFAULT_MAX_NATIVE_ZOOM,
+  };
 }
 
 export function MapCanvas() {
@@ -58,7 +69,7 @@ export function MapCanvas() {
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const { url, minZoom, maxZoom } = resolveTileConfig();
+    const { url, minZoom, maxZoom, maxNativeZoom } = resolveTileConfig();
 
     const map = new LeafletMap(containerRef.current, {
       center: [0, 0],
@@ -79,6 +90,7 @@ export function MapCanvas() {
       new TileLayer(url, {
         minZoom,
         maxZoom,
+        maxNativeZoom,
         attribution: '',
         errorTileUrl: BLANK_TILE,
         crossOrigin: false,

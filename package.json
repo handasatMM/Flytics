@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "tiles:build": "node tools/build-mbtiles.mjs",
+    "tile-server": "node tools/tile-server.mjs"
   },
   "dependencies": {
     "echarts": "^5.5.0",

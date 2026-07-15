@@ -7,6 +7,18 @@ export default defineConfig({
   worker: {
     format: 'es',
   },
+  server: {
+    // Forwards /tiles/* to the standalone offline tile server (tools/tile-server.mjs)
+    // so `npm run dev` transparently uses it instead of the ~350k loose files under
+    // public/tiles. Run `npm run tile-server` alongside `npm run dev` for this to work —
+    // tile requests will fail if the tile server isn't also running.
+    proxy: {
+      '/tiles': {
+        target: 'http://localhost:5500',
+        changeOrigin: true,
+      },
+    },
+  },
   build: {
     rollupOptions: {
       output: {
