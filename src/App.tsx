@@ -3,6 +3,7 @@ import Landing, { type LandingChoice } from './Landing';
 import SatelliteCommsApp from './apps/SatelliteCommsApp';
 import SupernovaApp from './supernova/SupernovaApp';
 import ComingSoon from './apps/ComingSoon';
+import FlightDebriefApp from './flightdebrief/FlightDebriefApp';
 
 // Hash-based routing (no router dependency needed for 4 screens) — keeps the choice
 // refresh-safe and back/forward-button friendly without adding react-router.
@@ -10,11 +11,13 @@ const HASH_TO_CHOICE: Record<string, LandingChoice> = {
   '#supernova': 'supernova',
   '#satcom': 'satcom',
   '#groundcom': 'groundcom',
+  '#flightdebrief': 'flightdebrief',
 };
 const CHOICE_TO_HASH: Record<LandingChoice, string> = {
   supernova: '#supernova',
   satcom: '#satcom',
   groundcom: '#groundcom',
+  flightdebrief: '#flightdebrief',
 };
 
 function readChoiceFromHash(): LandingChoice | null {
@@ -42,5 +45,6 @@ export default function App() {
   if (choice === 'satcom') return <SatelliteCommsApp />;
   if (choice === 'supernova') return <SupernovaApp />;
   if (choice === 'groundcom') return <ComingSoon title="תקשורת קרקעית" onBack={backToLanding} />;
+  if (choice === 'flightdebrief') return <FlightDebriefApp onBack={backToLanding} />;
   return <Landing onChoose={choose} />;
 }

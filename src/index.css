@@ -2507,61 +2507,229 @@ select {
 }
 
 .landing-root {
+  position: relative;
   height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0b1016;
+  overflow: hidden
+}
+
+/* Decorative HUD/radar ambience — purely visual, aria-hidden. */
+.landing-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none
+}
+
+.landing-rings {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1100px;
+  height: 1100px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, transparent 0 219px, rgba(52, 152, 219, .10) 220px, transparent 221px),
+    radial-gradient(circle, transparent 0 339px, rgba(52, 152, 219, .08) 340px, transparent 341px),
+    radial-gradient(circle, transparent 0 459px, rgba(52, 152, 219, .06) 460px, transparent 461px),
+    radial-gradient(circle, transparent 0 549px, rgba(52, 152, 219, .18) 550px, transparent 552px, transparent 100%)
+}
+
+.landing-sweep {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1100px;
+  height: 1100px;
+  margin: -550px 0 0 -550px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(52, 152, 219, .16) 26deg, transparent 60deg, transparent 360deg);
+  animation: landing-sweep-spin 9s linear infinite
+}
+
+.landing-blip {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 8px 2px rgba(74, 222, 128, .7);
+  animation: landing-blip-pulse 3.2s ease-in-out infinite
+}
+
+.landing-blip-1 { top: 32%; left: 61%; animation-delay: 0s }
+.landing-blip-2 { top: 63%; left: 34%; animation-delay: 1.1s }
+.landing-blip-3 { top: 58%; left: 68%; animation-delay: 2.2s }
+
+.landing-content {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 48px;
-  background: #0b1016
+  gap: 44px;
+  padding: 24px
 }
 
 .landing-brand {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px
+  gap: 10px;
+  animation: landing-fade-up .6s ease-out both
+}
+
+.landing-logo-wrap {
+  display: flex;
+  animation: landing-logo-glow 3.6s ease-in-out infinite
 }
 
 .landing-logo {
-  width: 72px;
-  height: 72px;
+  width: 132px;
+  height: 132px;
   object-fit: contain
 }
 
 .landing-brand-name {
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: .4px;
-  color: #f1f5f9
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: .6px;
+  color: #f1f5f9;
+  margin: 0;
+  text-shadow: 0 0 24px rgba(52, 152, 219, .45)
+}
+
+.landing-tagline {
+  font-size: 14px;
+  color: #7d92a8;
+  margin: 0;
+  letter-spacing: .2px
 }
 
 .landing-options {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  width: min(360px, 86vw)
+  gap: 14px;
+  width: min(440px, 90vw)
 }
 
 .landing-option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   background: #141c28;
   color: #e2e8f0;
   border: 1px solid #243243;
-  border-radius: 10px;
-  padding: 18px 24px;
-  font-size: 17px;
-  font-weight: 600;
+  border-radius: 12px;
+  padding: 16px 20px;
+  text-align: right;
   cursor: pointer;
-  transition: background .12s, border-color .12s, transform .08s
+  opacity: 0;
+  transition: background .15s, border-color .15s, transform .12s, box-shadow .15s;
+  animation: landing-fade-up .5s ease-out both
 }
 
 .landing-option:hover {
   background: #1b2533;
-  border-color: #3498db
+  border-color: #3498db;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 30px rgba(52, 152, 219, .18)
 }
 
 .landing-option:active {
   transform: scale(.98)
+}
+
+.landing-option-soon {
+  border-style: dashed
+}
+
+.landing-option-icon {
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+  border-radius: 50%;
+  background: rgba(52, 152, 219, .12);
+  border: 1px solid rgba(52, 152, 219, .3)
+}
+
+.landing-option-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0
+}
+
+.landing-option-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 600;
+  color: #f1f5f9
+}
+
+.landing-option-badge {
+  font-size: 10px;
+  font-weight: 600;
+  color: #94a3b8;
+  background: #1f2937;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  padding: 2px 8px
+}
+
+.landing-option-desc {
+  font-size: 12.5px;
+  color: #7d92a8
+}
+
+.landing-option-arrow {
+  flex-shrink: 0;
+  font-size: 20px;
+  color: #475569;
+  transition: transform .15s, color .15s
+}
+
+.landing-option:hover .landing-option-arrow {
+  color: #3498db;
+  transform: translateX(-4px)
+}
+
+@keyframes landing-fade-up {
+  from { opacity: 0; transform: translateY(14px) }
+  to { opacity: 1; transform: translateY(0) }
+}
+
+@keyframes landing-sweep-spin {
+  from { transform: rotate(0deg) }
+  to { transform: rotate(360deg) }
+}
+
+@keyframes landing-logo-glow {
+  0%, 100% { filter: drop-shadow(0 0 14px rgba(52, 152, 219, .35)) }
+  50% { filter: drop-shadow(0 0 28px rgba(52, 152, 219, .65)) }
+}
+
+@keyframes landing-blip-pulse {
+  0%, 100% { opacity: .25; transform: scale(1) }
+  50% { opacity: 1; transform: scale(1.6) }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-sweep, .landing-blip, .landing-logo-wrap, .landing-brand, .landing-option {
+    animation: none !important;
+    opacity: 1
+  }
 }
 
 .coming-soon {
@@ -2608,4 +2776,623 @@ select {
 
 .coming-soon-back:hover {
   background: #2196f3
+}
+
+/* ---------- Flight Debrief (תחקור טיסה) ---------- */
+
+.debrief-root {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #0b1016;
+  color: #e2e8f0
+}
+
+.debrief-topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  height: 48px;
+  flex-shrink: 0;
+  background: #0f1620;
+  border-bottom: 1px solid #1f2937
+}
+
+.debrief-topbar .brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: #f1f5f9
+}
+
+.debrief-topbar-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #1b2533;
+  border: 1px solid #2c3a4d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  color: #94a3b8;
+  cursor: pointer
+}
+
+.debrief-back-btn {
+  background: #1b2533;
+  border: 1px solid #2c3a4d;
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer
+}
+
+.debrief-back-btn:hover {
+  background: #24344a
+}
+
+.debrief-map-area {
+  position: relative;
+  flex: 1;
+  overflow: hidden
+}
+
+.debrief-map-area .map-root,
+.debrief-map-area .map-container {
+  position: absolute;
+  inset: 0
+}
+
+.debrief-search-panel {
+  position: absolute;
+  top: 20px;
+  inset-inline-start: 20px;
+  width: 320px;
+  max-height: calc(100% - 40px);
+  overflow-y: auto;
+  background: #0f1620ee;
+  backdrop-filter: blur(6px);
+  border: 1px solid #1f2937;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  z-index: 500
+}
+
+.debrief-search-accent {
+  height: 3px;
+  background: linear-gradient(90deg, #e67e22, #e74c3c);
+  border-radius: 10px 10px 0 0
+}
+
+.debrief-search-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 14px 16px 10px
+}
+
+.debrief-search-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f1f5f9;
+  display: flex;
+  align-items: center;
+  gap: 6px
+}
+
+.debrief-search-subtitle {
+  font-size: 11px;
+  color: #64748b
+}
+
+.debrief-search-fields {
+  padding: 4px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px
+}
+
+.debrief-field-label {
+  display: block;
+  font-size: 11px;
+  color: #94a3b8;
+  margin-bottom: 6px
+}
+
+.debrief-date-range {
+  display: flex;
+  align-items: center;
+  gap: 8px
+}
+
+.debrief-date-range .debrief-date-field {
+  flex: 1;
+  min-width: 0
+}
+
+.debrief-date-range .debrief-date-field-label {
+  font-size: 10px;
+  color: #64748b;
+  margin-bottom: 4px;
+  display: block
+}
+
+.debrief-date-input {
+  width: 100%;
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 7px 8px;
+  font-size: 12px;
+  box-sizing: border-box
+}
+
+.debrief-date-dash {
+  color: #475569;
+  margin-top: 14px
+}
+
+.debrief-platform-row {
+  display: flex;
+  gap: 8px
+}
+
+.debrief-platform-btn {
+  flex: 1;
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-radius: 8px;
+  color: #94a3b8;
+  font-size: 20px;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, box-shadow .15s
+}
+
+.debrief-platform-btn:hover {
+  border-color: #3d5166;
+  color: #cbd5e1
+}
+
+.debrief-platform-btn.active {
+  border-color: #3498db;
+  color: #3498db;
+  box-shadow: 0 0 0 1px #3498db inset
+}
+
+.debrief-number-input-wrap {
+  position: relative
+}
+
+.debrief-number-icon {
+  position: absolute;
+  inset-inline-start: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #475569;
+  font-size: 12px;
+  pointer-events: none
+}
+
+.debrief-number-input {
+  width: 100%;
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 7px 8px 7px 26px;
+  font-size: 12px;
+  box-sizing: border-box
+}
+
+.debrief-search-btn {
+  width: 100%;
+  background: #1e88e5;
+  border: 1px solid #1976d2;
+  color: #fff;
+  padding: 9px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer
+}
+
+.debrief-search-btn:hover {
+  background: #2196f3
+}
+
+.debrief-results-panel {
+  position: absolute;
+  top: 20px;
+  inset-inline-end: 20px;
+  width: 420px;
+  max-width: calc(100% - 380px);
+  max-height: calc(100% - 40px);
+  overflow-y: auto;
+  background: #0f1620ee;
+  backdrop-filter: blur(6px);
+  border: 1px solid #1f2937;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  z-index: 500
+}
+
+.debrief-results-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1f5f9;
+  padding: 14px 16px 8px
+}
+
+.debrief-results-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px
+}
+
+.debrief-results-table th {
+  text-align: start;
+  color: #64748b;
+  font-weight: 600;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  padding: 6px 16px;
+  border-bottom: 1px solid #1f2937
+}
+
+.debrief-results-table td {
+  padding: 9px 16px;
+  border-bottom: 1px solid #16202c;
+  color: #cbd5e1
+}
+
+.debrief-results-row {
+  cursor: pointer;
+  transition: background .12s
+}
+
+.debrief-results-row:hover {
+  background: #16202c
+}
+
+.debrief-results-empty {
+  padding: 24px 16px;
+  text-align: center;
+  color: #64748b;
+  font-size: 12px
+}
+
+.debrief-view-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: #0f1620;
+  border-bottom: 1px solid #1f2937
+}
+
+.debrief-view-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f1f5f9
+}
+
+.debrief-view-subtitle {
+  font-size: 12px;
+  color: #64748b
+}
+
+.debrief-tab-panel {
+  position: absolute;
+  top: 20px;
+  inset-inline-start: 20px;
+  width: 400px;
+  max-height: calc(100% - 40px);
+  overflow-y: auto;
+  background: #0f1620ee;
+  backdrop-filter: blur(6px);
+  border: 1px solid #1f2937;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  z-index: 500;
+  padding: 8px 16px 16px
+}
+
+.debrief-tab-placeholder {
+  padding: 32px 8px;
+  text-align: center;
+  color: #64748b;
+  font-size: 12px
+}
+
+.debrief-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 8px
+}
+
+.debrief-stat-tile {
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-radius: 6px;
+  padding: 8px 10px;
+  min-width: 0
+}
+
+.debrief-stat-tile.clickable {
+  cursor: pointer;
+  transition: border-color .15s
+}
+
+.debrief-stat-tile.clickable:hover {
+  border-color: #3d5166
+}
+
+.debrief-stat-tile.active {
+  border-color: #3498db;
+  box-shadow: 0 0 0 1px #3498db inset
+}
+
+.debrief-stat-label {
+  font-size: 10px;
+  color: #94a3b8;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis
+}
+
+.debrief-stat-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f1f5f9;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums
+}
+
+.debrief-stat-hint {
+  font-size: 9px;
+  color: #3498db;
+  margin-top: 3px
+}
+
+.debrief-quality-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #131c28;
+  border: 1px solid #1f2937;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-top: 10px
+}
+
+.debrief-quality-icon {
+  font-size: 18px;
+  flex-shrink: 0
+}
+
+.debrief-quality-icon.ok { color: #2ecc71 }
+.debrief-quality-icon.warn { color: #f39c12 }
+
+.debrief-quality-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px
+}
+
+.debrief-quality-label {
+  font-size: 10px;
+  color: #94a3b8
+}
+
+.debrief-quality-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f1f5f9
+}
+
+.debrief-phases-section {
+  margin-top: 14px
+}
+
+.debrief-phases-label {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-bottom: 6px;
+  display: block
+}
+
+.debrief-phases-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden
+}
+
+.debrief-phases-segment {
+  height: 100%
+}
+
+.debrief-phases-times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #64748b;
+  margin-top: 4px
+}
+
+.debrief-phases-legend {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  margin-top: 8px;
+  font-size: 10px;
+  color: #94a3b8
+}
+
+.debrief-phases-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 4px
+}
+
+.debrief-phases-legend-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block
+}
+
+.debrief-chart-popout {
+  position: absolute;
+  top: 20px;
+  inset-inline-end: 20px;
+  width: 300px;
+  background: #0f1620ee;
+  backdrop-filter: blur(6px);
+  border: 1px solid #1f2937;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  z-index: 500;
+  padding: 10px 12px
+}
+
+.debrief-chart-popout-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  margin-bottom: 4px
+}
+
+.debrief-view-meta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: #94a3b8;
+  white-space: nowrap
+}
+
+.debrief-view-meta b {
+  color: #e2e8f0;
+  font-weight: 600
+}
+
+.debrief-eventlog-row.critical {
+  background: rgba(231, 76, 60, .18)
+}
+
+.debrief-eventlog-row.critical td {
+  color: #fecaca;
+  font-weight: 600
+}
+
+.debrief-channel-tiles {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px
+}
+
+.debrief-channel-tile {
+  flex: 1;
+  text-align: center;
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-top: 3px solid #64748b;
+  border-radius: 6px;
+  padding: 10px 6px;
+  cursor: pointer;
+  transition: border-color .15s
+}
+
+.debrief-channel-tile.quality-good { border-top-color: #2ecc71 }
+.debrief-channel-tile.quality-mid { border-top-color: #f39c12 }
+.debrief-channel-tile.quality-bad { border-top-color: #e74c3c }
+
+.debrief-channel-tile.active {
+  border-color: #3498db;
+  box-shadow: 0 0 0 1px #3498db inset
+}
+
+.debrief-channel-label {
+  font-size: 11px;
+  color: #94a3b8
+}
+
+.debrief-channel-value {
+  font-size: 17px;
+  font-weight: 700;
+  color: #f1f5f9;
+  margin-top: 4px
+}
+
+.debrief-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  margin-top: 16px
+}
+
+.debrief-section-hint {
+  font-size: 10px;
+  color: #64748b;
+  margin-inline-start: 6px;
+  font-weight: 400
+}
+
+.debrief-component-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 8px
+}
+
+.debrief-component-tile {
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-radius: 6px;
+  padding: 16px 10px;
+  text-align: center
+}
+
+.debrief-component-tile.ok {
+  background: rgba(46, 204, 113, .12);
+  border-color: #2ecc71
+}
+
+.debrief-component-tile.fault {
+  background: rgba(231, 76, 60, .25);
+  border-color: #e74c3c
+}
+
+.debrief-component-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f1f5f9
+}
+
+.debrief-component-status {
+  font-size: 11px;
+  margin-top: 4px
+}
+
+.debrief-component-tile.ok .debrief-component-status { color: #2ecc71 }
+.debrief-component-tile.fault .debrief-component-status { color: #fecaca }
+
+.debrief-inline-chart-title {
+  font-size: 11px;
+  color: #94a3b8;
+  margin: 14px 0 4px
 }
