@@ -8,9 +8,7 @@ import numpy as np
 from app.lib.comms_config import DISCONNECT_COMPARISON, DISCONNECT_THRESHOLD, SUSTAINED_DISCONNECT_SEC
 from app.lib.disconnections import compute_disconnection_events
 from app.lib.fd_types import FlightDebriefDataset
-from app.lib.stats_utils import avg_finite
-
-_TRUTHY = {"true", "1", "yes"}
+from app.lib.stats_utils import avg_finite, is_truthy_flag
 
 
 def _bool_channel_stats(flags: list[str]) -> tuple[float, int]:
@@ -25,7 +23,7 @@ def _bool_channel_stats(flags: list[str]) -> tuple[float, int]:
     run_count = 0
     was_true = False
     for flag in flags:
-        is_true = (flag or "").strip().lower() in _TRUTHY
+        is_true = is_truthy_flag(flag)
         if is_true:
             true_count += 1
             if not was_true:
@@ -54,7 +52,7 @@ def compute_comms_stats(flight: FlightDebriefDataset) -> dict[str, object]:
     gps_blocked_count = 0
     was_blocked = False
     for flag in gps_blocked:
-        is_blocked = (flag or "").strip().lower() in _TRUTHY
+        is_blocked = is_truthy_flag(flag)
         if is_blocked and not was_blocked:
             gps_blocked_count += 1
         was_blocked = is_blocked

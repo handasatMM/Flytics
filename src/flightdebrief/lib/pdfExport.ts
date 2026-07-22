@@ -21,24 +21,65 @@ export type ReportImages = Partial<{
  * converts it to grayscale — the map keeps its real tile imagery/route
  * (per product decision) but the overall report is black-and-white/printable,
  * so every image in it, including this one, reads as monochrome.
+ *
+ * html2canvas's two render modes each get one part of the Leaflet map wrong:
+ * the default renderer paints tile <img>s correctly but silently drops the
+ * SVG overlay pane (the flight-path polyline/markers) since it doesn't
+ * understand Leaflet's transformed/positioned SVG layer; `foreignObjectRendering`
+ * renders the overlay correctly (delegating to the browser's own SVG
+ * rendering) but fails to paint the tile images within the serialized SVG,
+ * leaving them as the pane's own solid placeholder background instead. So:
+ * capture both, mask the foreignObjectRendering pass down to just the vivid
+ * route colors and white marker outlines, and composite that onto the
+ * tiles-only capture.
  */
 export async function captureMapImage(el: HTMLElement): Promise<string | null> {
   try {
-    const canvas = await html2canvas(el, {
+    const tilesCanvas = await html2canvas(el, {
       useCORS: true,
       backgroundColor: '#ffffff',
       logging: false,
-      // html2canvas's default renderer re-implements CSS layout in JS and
-      // doesn't understand Leaflet's transformed/positioned SVG overlay pane
-      // (the actual flight-path polyline) — it captures tiles but silently
-      // drops the route. `foreignObjectRendering` instead delegates to the
-      // browser's own SVG <foreignObject> rendering, which handles it correctly.
+      foreignObjectRendering: false,
+    });
+    const overlayCanvas = await html2canvas(el, {
+      useCORS: true,
+      backgroundColor: '#000000',
+      logging: false,
       foreignObjectRendering: true,
     });
-    return grayscaleDataUrl(canvas);
+    maskToRouteOnly(overlayCanvas);
+
+    const ctx = tilesCanvas.getContext('2d');
+    ctx?.drawImage(overlayCanvas, 0, 0);
+
+    return grayscaleDataUrl(tilesCanvas);
   } catch {
     return null;
   }
+}
+
+/**
+ * Keeps only vivid (saturated) or near-white pixels — the flight-path route
+ * and its start/end marker outlines — making everything else transparent, in
+ * place. Everything else is the tile-grid placeholder background that
+ * foreignObjectRendering fails to fill with real tile imagery; compositing
+ * that as-is over the tiles-only capture would paint visible grid-line
+ * artifacts on top of the real map.
+ */
+function maskToRouteOnly(canvas: HTMLCanvasElement): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = imageData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const isWhiteish = r > 230 && g > 230 && b > 230;
+    const isVivid = max - min > 40 && max > 90;
+    d[i + 3] = isWhiteish || isVivid ? 255 : 0;
+  }
+  ctx.putImageData(imageData, 0, 0);
 }
 
 function grayscaleDataUrl(canvas: HTMLCanvasElement): string {

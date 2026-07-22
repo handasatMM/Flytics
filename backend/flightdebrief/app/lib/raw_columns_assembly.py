@@ -93,8 +93,14 @@ def most_common(values: list[str]) -> str | None:
     return best
 
 
-def normalize_platform_type(raw: str | None) -> PlatformType:
-    s = (raw or "").lower()
+def normalize_platform_type(raw: str | None) -> PlatformType | None:
+    """None when there's no genuine platform-type signal at all (no column in
+    the CSV, no override) — previously this silently defaulted to "fixedWing"
+    for every such flight, which reads as real data even though nothing about
+    the platform was actually known."""
+    s = (raw or "").strip().lower()
+    if not s:
+        return None
     if _ROTARY_RE.search(s):
         return "rotary"
     if _JET_RE.search(s):

@@ -105,9 +105,5 @@ def profile_column(name: str, values: list[str]) -> ColumnProfile:
     return profile
 
 
-def profile_dataset(rows: list[dict[str, str]], headers: list[str]) -> list[ColumnProfile]:
-    columns: dict[str, list[str]] = {h: [] for h in headers}
-    for row in rows:
-        for h in headers:
-            columns[h].append(row.get(h, ""))
-    return [profile_column(h, columns[h]) for h in headers]
+def profile_dataset(columns: dict[str, list[str]], headers: list[str]) -> list[ColumnProfile]:
+    return [profile_column(h, columns.get(h, [])) for h in headers]
