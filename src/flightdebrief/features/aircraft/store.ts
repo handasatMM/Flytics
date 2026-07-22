@@ -1,25 +1,19 @@
 import { create } from 'zustand';
-import type { FlightDebriefDataset } from '../../lib/types';
-
-const PALETTE = [
-  '#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6',
-  '#1abc9c', '#e67e22', '#34495e', '#d35400', '#16a085',
-];
+import type { FlightDebriefBundle } from '../../lib/apiTypes';
 
 type State = {
-  flights: Record<string, FlightDebriefDataset>;
+  flights: Record<string, FlightDebriefBundle>;
   order: string[];
   selectedId: string | null;
 };
 
 type Actions = {
-  addFlight: (d: FlightDebriefDataset) => void;
+  addFlight: (d: FlightDebriefBundle) => void;
   removeFlight: (id: string) => void;
   select: (id: string | null) => void;
-  nextColor: () => string;
 };
 
-export const useFlightDebriefStore = create<State & Actions>((set, get) => ({
+export const useFlightDebriefStore = create<State & Actions>((set) => ({
   flights: {},
   order: [],
   selectedId: null,
@@ -39,5 +33,4 @@ export const useFlightDebriefStore = create<State & Actions>((set, get) => ({
   }),
 
   select: (id) => set({ selectedId: id }),
-  nextColor: () => PALETTE[get().order.length % PALETTE.length],
 }));

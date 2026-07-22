@@ -1,10 +1,8 @@
-import { useMemo } from 'react';
-import { computeCommsStats } from '../../lib/commsStats';
-import type { FlightDebriefDataset } from '../../lib/types';
+import type { FlightDebriefBundle } from '../../lib/apiTypes';
 import type { ChartKind } from './chartKinds';
 
 type Props = {
-  flight: FlightDebriefDataset;
+  flight: FlightDebriefBundle;
   activeChart: ChartKind;
   onToggleChart: (kind: ChartKind) => void;
 };
@@ -15,8 +13,14 @@ function qualityClass(pct: number): string {
   return 'quality-bad';
 }
 
+function linkDownClass(downPct: number): string {
+  if (downPct === 0) return 'quality-good';
+  if (downPct < 5) return 'quality-mid';
+  return 'quality-bad';
+}
+
 export function CommsTab({ flight, activeChart, onToggleChart }: Props) {
-  const stats = useMemo(() => computeCommsStats(flight), [flight]);
+  const stats = flight.stats.comms;
 
   return (
     <div>
@@ -54,6 +58,21 @@ export function CommsTab({ flight, activeChart, onToggleChart }: Props) {
           );
         })}
       </div>
+
+      {stats.linkStats.length > 0 && (
+        <>
+          <div className="debrief-section-title">קישורים בוליאניים (תקין/כשל)</div>
+          <div className="debrief-channel-tiles">
+            {stats.linkStats.map((l) => (
+              <div key={l.id} className={`debrief-channel-tile ${linkDownClass(l.downPct)}`}>
+                <div className="debrief-channel-label">{l.label}</div>
+                <div className="debrief-channel-value">{l.downPct.toFixed(1)}%</div>
+                <div className="debrief-stat-hint" style={{ color: '#64748b' }}>{l.disconnectCount} ניתוקים</div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

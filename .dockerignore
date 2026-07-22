@@ -1,0 +1,17 @@
+node_modules
+dist
+.git
+.claude
+*.md
+tsconfig.tsbuildinfo
+
+# Combined image COPYs specific paths from backend/ and tools/ (see
+# Dockerfile) — exclude only what those COPYs don't need, not the whole
+# directories.
+backend/flightdebrief/.venv
+**/__pycache__
+**/*.pyc
+backend/flightdebrief/fixtures
+backend/flightdebrief/README.md
+tools/build-mbtiles.mjs
+tools/README.md

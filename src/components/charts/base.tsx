@@ -232,8 +232,8 @@ function mergeDefaults(opt: EChartsOption): EChartsOption {
  * Returns pairs [x, y] suitable for ECharts data arrays.
  */
 export function downsamplePairs(
-  x: Float64Array | Float32Array,
-  y: Float64Array | Float32Array,
+  x: Float64Array | Float32Array | number[],
+  y: Float64Array | Float32Array | number[],
   target = 4000,
 ): [number, number][] {
   const n = Math.min(x.length, y.length);

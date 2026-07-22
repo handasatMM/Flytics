@@ -3,3 +3,4 @@ dist
 .claude
 tools/tiles.mbtiles
 public/tiles
+deploy/

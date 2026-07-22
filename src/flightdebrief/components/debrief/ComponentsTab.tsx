@@ -1,13 +1,15 @@
-import { useMemo } from 'react';
-import { computeComponentStatuses } from '../../lib/componentsStatus';
-import type { FlightDebriefDataset } from '../../lib/types';
+import type { FlightDebriefBundle } from '../../lib/apiTypes';
 
 type Props = {
-  flight: FlightDebriefDataset;
+  flight: FlightDebriefBundle;
 };
 
 export function ComponentsTab({ flight }: Props) {
-  const statuses = useMemo(() => computeComponentStatuses(flight), [flight]);
+  const statuses = flight.stats.components;
+
+  if (statuses.length === 0) {
+    return <div className="debrief-tab-placeholder">אין נתוני רכיבים בקובץ זה — בקרוב</div>;
+  }
 
   return (
     <div className="debrief-component-grid">

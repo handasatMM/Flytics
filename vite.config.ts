@@ -17,6 +17,14 @@ export default defineConfig({
         target: 'http://localhost:5500',
         changeOrigin: true,
       },
+      // Forwards /api/* to the standalone Flight Debrief backend (backend/flightdebrief,
+      // Python/FastAPI) so the frontend can call relative /api/... paths in both dev and
+      // production — run `uvicorn app.server:app --reload --port 8787` inside
+      // backend/flightdebrief (see its README) alongside this dev server.
+      '/api': {
+        target: 'http://localhost:8787',
+        changeOrigin: true,
+      },
     },
   },
   build: {

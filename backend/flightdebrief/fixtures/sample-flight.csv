@@ -1,0 +1,13 @@
+Date,Time,Latitude,Longitude,Altitude,Speed,FuelPercent,Battery,EngineTemp,Channel1Quality,Channel2Quality,Channel3Quality,GpsBlocked,GpsSatellites,TailNumber,SortieId,PlatformType,Component1Fault,Component2Fault,Component3Fault,Component4Fault,FuelCapacityLiters
+19/07/2026,10:00:00,32.0000,34.8000,0,0,80,28.0,75,90,90,95,false,10,4X-777,S-2001,FixedWing,false,false,false,false,200
+19/07/2026,10:00:05,32.0010,34.8010,500,120,79,27.9,76,88,89,94,false,10,4X-777,S-2001,FixedWing,false,false,false,false,200
+19/07/2026,10:00:10,32.0020,34.8020,1000,180,78,27.8,77,85,88,94,false,9,4X-777,S-2001,FixedWing,false,false,false,false,200
+19/07/2026,10:00:15,32.0030,34.8030,1000,200,76,27.6,78,30,85,93,false,9,4X-777,S-2001,FixedWing,false,false,false,false,200
+19/07/2026,10:00:20,32.0040,34.8040,1000,200,74,27.4,78,25,84,93,false,9,4X-777,S-2001,FixedWing,false,false,false,false,200
+19/07/2026,10:00:25,32.0050,34.8050,1000,200,72,27.2,79,20,84,92,false,9,4X-777,S-2001,FixedWing,false,false,false,false,200
+19/07/2026,10:00:30,32.0060,34.8060,1000,200,70,27.0,79,90,90,95,true,1,4X-777,S-2001,FixedWing,false,false,false,false,200
+19/07/2026,10:00:35,32.0070,34.8070,1000,200,68,26.8,80,90,90,95,true,1,4X-777,S-2001,FixedWing,false,false,false,false,200
+19/07/2026,10:00:40,32.0080,34.8080,900,150,66,26.6,80,92,91,95,false,10,4X-777,S-2001,FixedWing,false,true,false,false,200
+19/07/2026,10:00:45,32.0090,34.8090,600,100,64,26.4,79,15,90,95,false,10,4X-777,S-2001,FixedWing,false,false,false,false,200
+19/07/2026,10:00:50,32.0100,34.8100,300,60,62,26.2,78,91,90,95,false,10,4X-777,S-2001,FixedWing,false,false,false,false,200
+19/07/2026,10:00:55,32.0110,34.8110,0,0,60,26.0,77,90,90,95,false,10,4X-777,S-2001,FixedWing,false,false,false,false,200

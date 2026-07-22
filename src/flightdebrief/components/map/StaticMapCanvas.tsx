@@ -3,8 +3,8 @@ import {
 } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef } from 'react';
-import type { FlightDebriefDataset } from '../../lib/types';
-import { computeFlightPhaseSegments, PHASE_COLORS } from '../../lib/flightPhases';
+import type { FlightDebriefBundle } from '../../lib/apiTypes';
+import { PHASE_COLORS } from '../../lib/flightPhases';
 
 /**
  * Non-animated map for the Flight Debrief section: unlike the satcom/Supernova
@@ -42,7 +42,7 @@ const DEFAULT_CENTER: [number, number] = [32.3, 33.5];
 const DEFAULT_ZOOM = 6;
 
 type Props = {
-  flight?: FlightDebriefDataset | null;
+  flight?: FlightDebriefBundle | null;
 };
 
 export function StaticMapCanvas({ flight }: Props) {
@@ -88,7 +88,13 @@ export function StaticMapCanvas({ flight }: Props) {
     routeLayerRef.current = null;
 
     if (!flight) return;
-    const { lat, lon, altitude, timeSec } = flight.raw;
+    const { lat, lon } = flight.raw;
+    // Real reported flight-mode segments (dynamically colored by the backend)
+    // take priority over the guessed climb/cruise/descent phases when present.
+    const modeSegments = flight.stats.flightModeSegments;
+    const segments = modeSegments && modeSegments.length > 0
+      ? modeSegments.map((s) => ({ startIdx: s.startIdx, endIdx: s.endIdx, color: s.colorHex }))
+      : flight.stats.flightPhases.map((s) => ({ startIdx: s.startIdx, endIdx: s.endIdx, color: PHASE_COLORS[s.phase] }));
     const validIdx: number[] = [];
     for (let i = 0; i < lat.length; i++) {
       if (Number.isFinite(lat[i]) && Number.isFinite(lon[i])) validIdx.push(i);
@@ -96,7 +102,6 @@ export function StaticMapCanvas({ flight }: Props) {
     if (validIdx.length === 0) return;
 
     const group = new LayerGroup().addTo(map);
-    const segments = computeFlightPhaseSegments(altitude, timeSec);
 
     // Dotted, phase-colored trail: a dashed round-cap polyline reads as a chain of dots
     // without instantiating one CircleMarker per sample (route can be thousands of points).
@@ -105,7 +110,7 @@ export function StaticMapCanvas({ flight }: Props) {
       if (segIdx.length < 2) continue;
       const pts = segIdx.map((i): [number, number] => [lat[i], lon[i]]);
       new Polyline(pts, {
-        color: PHASE_COLORS[seg.phase], weight: 5, opacity: 0.9,
+        color: seg.color, weight: 5, opacity: 0.9,
         dashArray: '1 8', lineCap: 'round', interactive: false,
       }).addTo(group);
     }

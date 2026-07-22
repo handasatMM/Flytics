@@ -1,13 +1,11 @@
-import { useMemo } from 'react';
-import { computeEventLog } from '../../lib/eventLog';
-import type { FlightDebriefDataset } from '../../lib/types';
+import type { FlightDebriefBundle } from '../../lib/apiTypes';
 
 type Props = {
-  flight: FlightDebriefDataset;
+  flight: FlightDebriefBundle;
 };
 
 export function EventLogTab({ flight }: Props) {
-  const rows = useMemo(() => computeEventLog(flight), [flight]);
+  const rows = flight.stats.eventLog;
 
   return (
     <table className="debrief-results-table">

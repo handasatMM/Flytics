@@ -1,35 +1,40 @@
-import { useMemo } from 'react';
-import { computeFuelEngineStats, computeFuelConsumptionSeries } from '../../lib/fuelEngineStats';
 import { StaticChart, downsamplePairs } from '../../../components/charts/base';
-import type { FlightDebriefDataset } from '../../lib/types';
+import { TIME_AXIS } from '../../lib/chartAxis';
+import type { FlightDebriefBundle } from '../../lib/apiTypes';
 
 type Props = {
-  flight: FlightDebriefDataset;
+  flight: FlightDebriefBundle;
 };
 
 export function FuelEngineTab({ flight }: Props) {
-  const stats = useMemo(() => computeFuelEngineStats(flight), [flight]);
-  const consumption = useMemo(() => computeFuelConsumptionSeries(flight), [flight]);
+  const stats = flight.stats.fuelEngine;
+  const consumption = flight.stats.fuelConsumptionSeries;
 
   return (
     <div>
       <div className="debrief-stat-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
         <Tile label="כמות דלק בנחיתה" value={`${stats.fuelAtLandingL.toFixed(0)} L`} />
         <Tile label="כמות דלק בהמראה" value={`${stats.fuelAtTakeoffL.toFixed(0)} L`} />
+        {stats.avgEngineLoad !== undefined && (
+          <Tile label="עומס מנוע ממוצע" value={`${stats.avgEngineLoad.toFixed(0)}%`} />
+        )}
+        {stats.avgFuelTemp !== undefined && (
+          <Tile label="טמפרטורת דלק ממוצעת" value={`${stats.avgFuelTemp.toFixed(1)}°C`} />
+        )}
       </div>
 
       <div className="debrief-inline-chart-title">חום מנוע לאורך זמן</div>
       <StaticChart
         height={140}
         option={{
-          xAxis: { type: 'time' },
+          xAxis: TIME_AXIS,
           yAxis: { type: 'value', name: '°C' },
           series: [{
             type: 'line', showSymbol: false, smooth: true,
             lineStyle: { color: '#e67e22' },
             areaStyle: { color: 'rgba(230,126,34,.15)' },
             data: downsamplePairs(
-              Float64Array.from(flight.raw.timeSec, (t) => t * 1000),
+              flight.raw.timeSec.map((t) => t * 1000),
               flight.raw.engineTempC,
             ),
           }],
@@ -40,7 +45,7 @@ export function FuelEngineTab({ flight }: Props) {
       <StaticChart
         height={140}
         option={{
-          xAxis: { type: 'time' },
+          xAxis: TIME_AXIS,
           yAxis: { type: 'value', name: 'L/hr' },
           series: [{
             type: 'line', showSymbol: false, smooth: true,

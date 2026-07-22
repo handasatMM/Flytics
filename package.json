@@ -11,9 +11,11 @@
     "tile-server": "node tools/tile-server.mjs"
   },
   "dependencies": {
+    "24": "^0.0.0",
     "echarts": "^5.5.0",
     "echarts-for-react": "^3.0.2",
     "gl-matrix": "^3.4.3",
+    "html2canvas": "^1.4.1",
     "leaflet": "^1.9.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -28,5 +30,18 @@
     "@vitejs/plugin-react": "^4.3.1",
     "typescript": "^5.5.3",
     "vite": "^5.3.4"
-  }
+  },
+  "description": "",
+  "main": "index.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/handasatMM/Flytics.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/handasatMM/Flytics/issues"
+  },
+  "homepage": "https://github.com/handasatMM/Flytics#readme"
 }

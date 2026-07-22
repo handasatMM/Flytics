@@ -1,14 +1,17 @@
-import { useMemo } from 'react';
-import { computeBatteryStats } from '../../lib/batteryStats';
 import { StaticChart, downsamplePairs } from '../../../components/charts/base';
-import type { FlightDebriefDataset } from '../../lib/types';
+import { TIME_AXIS } from '../../lib/chartAxis';
+import type { FlightDebriefBundle } from '../../lib/apiTypes';
 
 type Props = {
-  flight: FlightDebriefDataset;
+  flight: FlightDebriefBundle;
 };
 
 export function BatteryTab({ flight }: Props) {
-  const stats = useMemo(() => computeBatteryStats(flight), [flight]);
+  const stats = flight.stats.battery;
+
+  if (!stats) {
+    return <div className="debrief-tab-placeholder">אין נתוני סוללה בקובץ זה — בקרוב</div>;
+  }
 
   return (
     <div>
@@ -25,14 +28,14 @@ export function BatteryTab({ flight }: Props) {
       <StaticChart
         height={160}
         option={{
-          xAxis: { type: 'time' },
+          xAxis: TIME_AXIS,
           yAxis: { type: 'value' },
           series: [{
             type: 'line', showSymbol: false, smooth: true,
             lineStyle: { color: '#3498db' },
             areaStyle: { color: 'rgba(52,152,219,.15)' },
             data: downsamplePairs(
-              Float64Array.from(flight.raw.timeSec, (t) => t * 1000),
+              flight.raw.timeSec.map((t) => t * 1000),
               flight.raw.batteryVoltage,
             ),
           }],
