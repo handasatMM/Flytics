@@ -9,10 +9,9 @@ import numpy as np
 from app.lib.comms_config import DISCONNECT_COMPARISON, DISCONNECT_THRESHOLD
 from app.lib.disconnections import compute_disconnection_events
 from app.lib.fd_types import FlightDebriefDataset
+from app.lib.stats_utils import is_truthy_flag
 
 DISCONNECT_EVENT_LABEL = "ניתוק תקשורת"
-
-_TRUTHY = {"true", "1", "yes"}
 
 
 def _compute_boolean_runs(flags: list[str], time_sec: np.ndarray) -> list[dict[str, float]]:
@@ -20,7 +19,7 @@ def _compute_boolean_runs(flags: list[str], time_sec: np.ndarray) -> list[dict[s
     runs: list[dict[str, float]] = []
     current: dict[str, float] | None = None
     for i in range(len(flags)):
-        is_true = (flags[i] or "").strip().lower() in _TRUTHY
+        is_true = is_truthy_flag(flags[i])
         if is_true:
             if current is None:
                 current = {"timeSec": float(time_sec[i]), "endTimeSec": float(time_sec[i])}

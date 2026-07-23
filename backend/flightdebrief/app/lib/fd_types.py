@@ -71,7 +71,10 @@ class FlightDebriefDatasetMeta:
     bbox: dict[str, float]
     tailNumber: str
     sortieId: str
-    platformType: str
+    # None when the platform genuinely isn't known (no platform-type column in
+    # the CSV and no explicit override at upload) — the UI shows this blank
+    # rather than guessing, since a guessed default reads as real data.
+    platformType: str | None
     date: str
     mapping: dict[str, object] | None = None
 

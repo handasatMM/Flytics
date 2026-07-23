@@ -31,7 +31,11 @@ def _type_compatible(profile_type: str, role: RoleSpec) -> bool:
         return True
     if role.data_type == "date" and profile_type in ("text", "categorical"):
         return True
-    if role.data_type == "boolean" and profile_type in ("categorical", "text"):
+    # 0/1-coded booleans (very common in real telemetry exports) profile as
+    # "numeric", not "categorical"/"text" — without this, a boolean role never
+    # matches a real 0/1 column at all, regardless of how exactly the column
+    # name matches, and it silently falls through to unmapped "extras".
+    if role.data_type == "boolean" and profile_type in ("categorical", "text", "numeric"):
         return True
     return False
 

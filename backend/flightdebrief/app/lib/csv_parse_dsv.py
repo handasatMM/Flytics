@@ -17,8 +17,14 @@ _EOF = object()
 
 
 class CsvTable(NamedTuple):
-    rows: list[dict[str, str]]
+    """Columnar (structure-of-arrays) rather than one dict per row — for a
+    wide, many-row CSV, materializing a Python dict per row multiplies memory
+    far past the raw file size (each dict carries real hash-table overhead on
+    top of the string values), which was tipping large real-world uploads
+    into OOM well before naive file-size-based memory budgeting predicted."""
     columns: list[str]
+    data: dict[str, list[str]]
+    row_count: int
 
 
 def _parse_rows_raw(text: str, delimiter: str) -> list[list[str]]:
@@ -113,16 +119,19 @@ def _parse_rows_raw(text: str, delimiter: str) -> list[list[str]]:
     return rows
 
 
-def parse_dsv_to_objects(text: str, delimiter: str) -> CsvTable:
+def parse_dsv_to_columns(text: str, delimiter: str) -> CsvTable:
     """First row = column names. Same delimiter is used for the whole file."""
     string_rows = _parse_rows_raw(text, delimiter)
     if len(string_rows) == 0:
-        return CsvTable(rows=[], columns=[])
+        return CsvTable(columns=[], data={}, row_count=0)
 
     columns = [c.strip() for c in string_rows[0]]
-    data: list[dict[str, str]] = []
+    row_count = len(string_rows) - 1
+    data: dict[str, list[str]] = {col: [""] * row_count for col in columns}
     for r in range(1, len(string_rows)):
         cells = string_rows[r]
-        obj = {col: (cells[c] if c < len(cells) else "") for c, col in enumerate(columns)}
-        data.append(obj)
-    return CsvTable(rows=data, columns=columns)
+        i = r - 1
+        for c, col in enumerate(columns):
+            if c < len(cells):
+                data[col][i] = cells[c]
+    return CsvTable(columns=columns, data=data, row_count=row_count)

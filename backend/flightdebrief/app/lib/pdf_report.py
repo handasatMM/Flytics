@@ -35,14 +35,16 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 _FONTS_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
 _FONT = "NotoHebrew"
 _FONT_BOLD = "NotoHebrew-Bold"
 _fonts_ready = False
 
-_PLATFORM_LABELS = {"fixedWing": "כנף קבועה", "rotary": "רוטור", "jet": "סילון"}
+_LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "mate.png"
+
+_PLATFORM_LABELS = {"fixedWing": "כוכב", "rotary": "שובל", "jet": "זיק"}
 
 PAGE_SIZE = A4
 _MARGIN = 16 * mm
@@ -51,6 +53,7 @@ _CONTENT_W = PAGE_SIZE[0] - 2 * _MARGIN
 _LINE_GRAY = colors.HexColor("#888888")
 _FILL_GRAY = colors.HexColor("#e8e8e8")
 _TEXT_GRAY = colors.HexColor("#444444")
+_RULE_BLACK = colors.HexColor("#1a1a1a")
 
 
 def _ensure_fonts() -> None:
@@ -70,18 +73,55 @@ def _rtl(text: Any) -> str:
     return get_display(s)
 
 
+def _esc(text: Any) -> str:
+    """HTML-escape only, no bidi reordering."""
+    s = str(text)
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _label_value(label: str, value: Any) -> str:
+    """Builds a "value :label" visual string from two SEPARATELY bidi-processed
+    pieces, rather than feeding get_display() one compound "value :label"
+    string. get_display() reorders a single mixed RTL/LTR string correctly
+    when there's exactly one embedded LTR run (confirmed with a tail number),
+    but is unreliable with more than one bare numeric/LTR run ahead of the
+    label — confirmed bug: a "clock date :label" string put the label at the
+    wrong end entirely, and explicitly forcing base_dir='R' didn't fix it
+    either. Bidi-processing *only* the pure-Hebrew label and concatenating
+    the untouched value (which needs no reordering — it's plain LTR/neutral
+    text) sidesteps the unreliable multi-run case entirely. Multiple of
+    these can be joined with a plain neutral separator (e.g. " · ") — since
+    neither side is bidi-processed again after that, the join is exact."""
+    return f"{_esc(value)} :{get_display(_esc(label))}"
+
+
 _STYLES = {
     "title": ParagraphStyle("title", fontName=_FONT_BOLD, fontSize=19, leading=24, alignment=TA_RIGHT, textColor=colors.black),
     "subtitle": ParagraphStyle("subtitle", fontName=_FONT, fontSize=10, leading=15, alignment=TA_RIGHT, textColor=_TEXT_GRAY, spaceBefore=2),
-    "section": ParagraphStyle("section", fontName=_FONT_BOLD, fontSize=13, leading=17, alignment=TA_RIGHT, spaceBefore=2, spaceAfter=8),
+    "section": ParagraphStyle("section", fontName=_FONT_BOLD, fontSize=13, leading=17, alignment=TA_RIGHT, spaceBefore=2, spaceAfter=6),
     "body": ParagraphStyle("body", fontName=_FONT, fontSize=9.5, leading=14, alignment=TA_RIGHT),
     "note": ParagraphStyle("note", fontName=_FONT, fontSize=9.5, leading=14, alignment=TA_RIGHT, textColor=_TEXT_GRAY),
     "caption": ParagraphStyle("caption", fontName=_FONT, fontSize=8, leading=11, alignment=TA_CENTER, textColor=_TEXT_GRAY, spaceBefore=3, spaceAfter=10),
+    # Sits directly ABOVE its chart with a tight gap, so the binding between
+    # heading and image is unambiguous — the previous design put a caption
+    # BELOW each chart, which between two consecutive charts reads just as
+    # easily as the title of the one below it as the caption of the one above.
+    "figure_title": ParagraphStyle(
+        "figure_title", fontName=_FONT_BOLD, fontSize=9.5, leading=13, alignment=TA_RIGHT,
+        textColor=colors.black, spaceBefore=0, spaceAfter=0,
+    ),
 }
 
 
 def _p(text: Any, style: str = "body") -> Paragraph:
     return Paragraph(_rtl(text), _STYLES[style])
+
+
+def _p_visual(visual_text: str, style: str = "body") -> Paragraph:
+    """Like _p(), but for text that's already in correct visual order (e.g.
+    built via _label_value) — does NOT run it through get_display() again,
+    which would scramble an already-correctly-ordered string."""
+    return Paragraph(visual_text, _STYLES[style])
 
 
 def _fmt_clock(sec: float | None) -> str:
@@ -116,9 +156,13 @@ def _stat_table(rows: list[tuple[str, str]]) -> Table:
         TableStyle(
             [
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
                 ("LINEBELOW", (0, 0), (-1, -2), 0.4, _LINE_GRAY),
+                ("LINEAFTER", (0, 0), (0, -1), 0.4, _LINE_GRAY),
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
                 ("BACKGROUND", (1, 0), (1, -1), _FILL_GRAY),
             ]
         )
@@ -146,15 +190,27 @@ def _image_flowable(raw: bytes | None, max_width: float, max_height: float) -> I
     return Image(io.BytesIO(raw), width=iw * scale, height=ih * scale)
 
 
-def _chart_block(data_uri: str | None, caption: str, max_height: float = 55 * mm) -> list:
+def _chart_block(fignum: int, data_uri: str | None, caption: str, max_height: float = 55 * mm) -> list:
+    """Numbered figure heading directly above its chart with a tight,
+    unambiguous gap (2pt) — a generous gap (16pt) *before* the heading is what
+    actually separates it from whatever precedes it, so there's no reading in
+    which the heading could belong to the previous element instead."""
     img = _image_flowable(_decode_image(data_uri), _CONTENT_W, max_height)
     if img is None:
         return []
-    return [Spacer(1, 4), img, _p(caption, "caption")]
+    heading = _p(f"{caption} :{fignum} איור", "figure_title")
+    rule = Table([[""]], colWidths=[_CONTENT_W], rowHeights=[0.4], style=TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.5, _RULE_BLACK)]))
+    # KeepTogether — otherwise reportlab can split the heading from its own
+    # image across a page break when the block doesn't fit what's left of the
+    # page, stranding the heading at the bottom of one page and leaving the
+    # image orphaned with no visible label at the top of the next.
+    return [Spacer(1, 16), KeepTogether([heading, Spacer(1, 2), rule, Spacer(1, 4), img])]
 
 
-def _section_heading(number: int, title: str) -> Paragraph:
-    return _p(f"{title} .{number}", "section")
+def _section_heading(number: int, title: str) -> list:
+    heading = _p(f"{title} .{number}", "section")
+    rule = Table([[""]], colWidths=[_CONTENT_W], rowHeights=[0.6], style=TableStyle([("LINEBELOW", (0, 0), (-1, -1), 1.1, _RULE_BLACK)]))
+    return [heading, rule, Spacer(1, 10)]
 
 
 def _not_available(message: str) -> Paragraph:
@@ -172,15 +228,51 @@ def _draw_footer(canvas_obj, doc) -> None:
     canvas_obj.restoreState()
 
 
+def _draw_classification_banner(canvas_obj) -> None:
+    """"סודי ביותר" centered at the very top of every page — drawn above the
+    running tail-number/date header (which sits lower, closer to the margin
+    line) so the two never crowd each other."""
+    canvas_obj.saveState()
+    canvas_obj.setFont(_FONT_BOLD, 10)
+    canvas_obj.setFillColor(colors.black)
+    canvas_obj.drawCentredString(PAGE_SIZE[0] / 2, PAGE_SIZE[1] - 8 * mm, _rtl("סודי ביותר"))
+    canvas_obj.restoreState()
+
+
+def _draw_logo(canvas_obj) -> None:
+    """Top-right corner, first page only — sized to fit inside the reserved
+    top-margin strip without overlapping the classification banner (centered)
+    or the title block (which starts below topMargin, in the flowable area)."""
+    if not _LOGO_PATH.exists():
+        return
+    iw, ih = ImageReader(str(_LOGO_PATH)).getSize()
+    if not iw or not ih:
+        return
+    target_h = 16 * mm
+    target_w = target_h * iw / ih
+    x = PAGE_SIZE[0] - _MARGIN - target_w
+    y = PAGE_SIZE[1] - _MARGIN - target_h + 4 * mm
+    canvas_obj.saveState()
+    canvas_obj.drawImage(str(_LOGO_PATH), x, y, width=target_w, height=target_h, mask="auto", preserveAspectRatio=True)
+    canvas_obj.restoreState()
+
+
 def _draw_first_page(canvas_obj, doc) -> None:
+    _draw_classification_banner(canvas_obj)
+    _draw_logo(canvas_obj)
     _draw_footer(canvas_obj, doc)
 
 
 def _draw_later_page(canvas_obj, doc, flight_meta: dict) -> None:
+    _draw_classification_banner(canvas_obj)
     canvas_obj.saveState()
     canvas_obj.setFont(_FONT, 8)
     canvas_obj.setFillColor(_TEXT_GRAY)
-    header_text = _rtl(f"{flight_meta.get('tailNumber', '—')} — {flight_meta.get('date', '—')} :דוח תחקור טיסה")
+    # See _label_value's docstring — two bare values ahead of a label (tail
+    # number + date, here) is exactly the shape that confirmed-buggy compound
+    # bidi processing on, so the combined value is built manually instead.
+    combined_value = f"{flight_meta.get('tailNumber', '—')} — {flight_meta.get('date', '—')}"
+    header_text = _label_value("דוח תחקור טיסה", combined_value)
     canvas_obj.drawRightString(PAGE_SIZE[0] - _MARGIN, PAGE_SIZE[1] - _MARGIN + 8 * mm, header_text)
     canvas_obj.setStrokeColor(_LINE_GRAY)
     canvas_obj.setLineWidth(0.6)
@@ -206,31 +298,50 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
         pagesize=PAGE_SIZE,
         leftMargin=_MARGIN,
         rightMargin=_MARGIN,
-        topMargin=_MARGIN + 12 * mm,
+        topMargin=_MARGIN + 16 * mm,
         bottomMargin=_MARGIN,
         title="Flight Debrief Report",
     )
 
     story: list = []
+    fig_counter = [0]
+
+    def next_fig() -> int:
+        fig_counter[0] += 1
+        return fig_counter[0]
 
     # --- Title block -------------------------------------------------------
     story.append(_p("דוח תחקור טיסה", "title"))
-    story.append(
-        _p(
-            f"{_PLATFORM_LABELS.get(meta.get('platformType'), meta.get('platformType', '—'))} · "
-            f"{meta.get('sortieId', '—')} :מזהה גיחה · {meta.get('tailNumber', '—')} :מספר זנב",
-            "subtitle",
+    # Platform is only shown when actually known (a real column or explicit
+    # override) — omitted entirely rather than showing a guessed default that
+    # reads as real data, or a stray "· " separator with nothing before it.
+    #
+    # Built from separately bidi-processed segments (_label_value), not one
+    # compound "value :label · value :label" string run through
+    # get_display() as a whole — confirmed that produces wrong ordering with
+    # more than one bare numeric run ahead of a label (see _label_value's
+    # docstring). Segments below are listed in DRAWN left-to-right order,
+    # which is the REVERSE of reading order (the rightmost-drawn segment is
+    # read first) — platform is meant to be read first, so it's last here.
+    platform_label = _PLATFORM_LABELS.get(meta.get("platformType") or "", "")
+    subtitle_segments = [
+        seg
+        for seg in (
+            _label_value("מספר זנב", meta.get("tailNumber", "—")),
+            _label_value("מזהה גיחה", meta.get("sortieId", "—")),
+            get_display(_esc(platform_label)) if platform_label else "",
         )
-    )
-    story.append(
-        _p(f"{_fmt_clock(flight.get('raw', {}).get('timeSec', [None])[0])} {meta.get('date', '—')} :תאריך המראה", "subtitle")
-    )
+        if seg
+    ]
+    story.append(_p_visual(" · ".join(subtitle_segments), "subtitle"))
+    takeoff_clock = _fmt_clock(flight.get("raw", {}).get("timeSec", [None])[0])
+    story.append(_p_visual(_label_value("תאריך המראה", f"{meta.get('date', '—')} {takeoff_clock}"), "subtitle"))
     story.append(Spacer(1, 10))
     story.append(Table([[""]], colWidths=[_CONTENT_W], rowHeights=[0.6], style=TableStyle([("LINEBELOW", (0, 0), (-1, -1), 1, colors.black)])))
     story.append(Spacer(1, 10))
 
     # --- Section 1: Flight Data --------------------------------------------
-    story.append(_section_heading(1, "נתוני גיחה"))
+    story += _section_heading(1, "נתוני גיחה")
     story.append(
         _stat_table(
             [
@@ -244,13 +355,13 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
             ]
         )
     )
-    story += _chart_block(images.get("map"), "מסלול טיסה", max_height=90 * mm)
-    story += _chart_block(images.get("altitude"), "גובה לאורך זמן")
-    story += _chart_block(images.get("speed"), "מהירות לאורך זמן")
+    story += _chart_block(next_fig(), images.get("map"), "מסלול טיסה", max_height=90 * mm)
+    story += _chart_block(next_fig(), images.get("altitude"), "גובה לאורך זמן")
+    story += _chart_block(next_fig(), images.get("speed"), "מהירות לאורך זמן")
     story.append(PageBreak())
 
     # --- Section 2: Event Log ----------------------------------------------
-    story.append(_section_heading(2, "לוג אירועים"))
+    story += _section_heading(2, "לוג אירועים")
     if event_log:
         rows = [[_p("סוג אירוע", "note"), _p("משך", "note"), _p("זמן האירוע", "note")]]
         for ev in sorted(event_log, key=lambda e: e.get("timeSec", 0)):
@@ -263,10 +374,13 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
         t.setStyle(
             TableStyle(
                 [
+                    ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
                     ("LINEBELOW", (0, 0), (-1, 0), 1, colors.black),
                     ("LINEBELOW", (0, 1), (-1, -1), 0.3, _LINE_GRAY),
                     ("TOPPADDING", (0, 0), (-1, -1), 4),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
                 ]
             )
         )
@@ -278,7 +392,7 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
     story.append(PageBreak())
 
     # --- Section 3: Communications ------------------------------------------
-    story.append(_section_heading(3, "תקשורת"))
+    story += _section_heading(3, "תקשורת")
     ch_avg = comms.get("channelAvgQuality", [0, 0, 0])
     comms_rows = [
         ("מספר ניתוקי תקשורת", _num(comms.get("disconnectCount"), 0)),
@@ -302,19 +416,22 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
         lt.setStyle(
             TableStyle(
                 [
+                    ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
                     ("LINEBELOW", (0, 0), (-1, 0), 1, colors.black),
                     ("LINEBELOW", (0, 1), (-1, -1), 0.3, _LINE_GRAY),
                     ("TOPPADDING", (0, 0), (-1, -1), 4),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
                 ]
             )
         )
         story.append(lt)
-    story += _chart_block(images.get("comms"), "איכות ערוצי תקשורת לאורך זמן")
+    story += _chart_block(next_fig(), images.get("comms"), "איכות ערוצי תקשורת לאורך זמן")
     story.append(PageBreak())
 
     # --- Section 4: Components ----------------------------------------------
-    story.append(_section_heading(4, "רכיבים"))
+    story += _section_heading(4, "רכיבים")
     if components:
         rows = [[_p("סטטוס", "note"), _p("רכיב", "note")]]
         for c in components:
@@ -324,10 +441,13 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
         t.setStyle(
             TableStyle(
                 [
+                    ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
                     ("LINEBELOW", (0, 0), (-1, 0), 1, colors.black),
                     ("LINEBELOW", (0, 1), (-1, -1), 0.3, _LINE_GRAY),
                     ("TOPPADDING", (0, 0), (-1, -1), 5),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
                 ]
             )
         )
@@ -337,7 +457,7 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
     story.append(PageBreak())
 
     # --- Section 5: Battery ---------------------------------------------------
-    story.append(_section_heading(5, "סוללה"))
+    story += _section_heading(5, "סוללה")
     if battery is not None:
         story.append(
             _stat_table(
@@ -349,13 +469,13 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
                 ]
             )
         )
-        story += _chart_block(images.get("battery"), "מתח סוללה לאורך זמן")
+        story += _chart_block(next_fig(), images.get("battery"), "מתח סוללה לאורך זמן")
     else:
         story.append(_not_available("אין נתוני סוללה בקובץ זה — בקרוב."))
     story.append(PageBreak())
 
     # --- Section 6: Fuel & Engine ----------------------------------------------
-    story.append(_section_heading(6, "דלק ומנוע"))
+    story += _section_heading(6, "דלק ומנוע")
     fe_rows = [
         ("קיבולת מיכל", _num(fuel_engine.get("capacityL"), 0, " L")),
         ("כמות דלק בהמראה", _num(fuel_engine.get("fuelAtTakeoffL"), 0, " L")),
@@ -366,8 +486,8 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
     if fuel_engine.get("avgFuelTemp") is not None:
         fe_rows.append(("טמפרטורת דלק ממוצעת", _num(fuel_engine.get("avgFuelTemp"), 1, "°C")))
     story.append(_stat_table(fe_rows))
-    story += _chart_block(images.get("engineTemp"), "חום מנוע לאורך זמן")
-    story += _chart_block(images.get("fuelConsumption"), "צריכת דלק לאורך זמן")
+    story += _chart_block(next_fig(), images.get("engineTemp"), "חום מנוע לאורך זמן")
+    story += _chart_block(next_fig(), images.get("fuelConsumption"), "צריכת דלק לאורך זמן")
 
     doc.build(story, onFirstPage=_draw_first_page, onLaterPages=lambda c, d: _draw_later_page(c, d, meta))
     return buf.getvalue()

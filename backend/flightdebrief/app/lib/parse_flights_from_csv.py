@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from app.lib.csv_encoding import decode_csv_to_string
-from app.lib.csv_parse_dsv import parse_dsv_to_objects
+from app.lib.csv_parse_dsv import parse_dsv_to_columns
 from app.lib.csv_parse_number import parse_numeric_cell
 from app.lib.fd_roles import FLIGHTDEBRIEF_ROLES
 from app.lib.fd_types import FlightDebriefDataset, FlightDebriefDatasetMeta
@@ -86,16 +86,16 @@ def parse_flights_from_csv(
     text, used_encoding = decode_csv_to_string(data, encoding)
 
     delim = _pick_delimiter(_first_content_line(text))
-    table = parse_dsv_to_objects(text, delim)
+    table = parse_dsv_to_columns(text, delim)
     headers = table.columns
 
     if len(headers) == 0:
         raise HttpError(400, "NO_HEADERS", "No headers found — is this a CSV file?")
-    if len(table.rows) == 0:
+    if table.row_count == 0:
         raise HttpError(400, "EMPTY_FILE", "No data rows found in the file (file may be header-only).")
 
-    sample = table.rows[:_SAMPLE_ROWS]
-    profiles = profile_dataset(sample, headers)
+    sample_columns = {col: values[:_SAMPLE_ROWS] for col, values in table.data.items()}
+    profiles = profile_dataset(sample_columns, headers)
     proposals = propose_mapping(profiles, FLIGHTDEBRIEF_ROLES)
 
     missing = missing_required(proposals, FLIGHTDEBRIEF_ROLES)
@@ -143,24 +143,41 @@ def parse_flights_from_csv(
         if rid in core_by_role:
             core_by_role[rid] = col
 
-    core_grow: dict[str, list] = {role_id: [] for role_id in CORE_ROLE_STORAGE}
-    extra_grow: dict[str, list] = {e.column: [] for e in extras_mapping}
+    # Unmapped ("extra") columns are never read again after this point — they
+    # only ever fed `raw.extras`, which nothing in build_flight_bundle.py (the
+    # code that actually assembles the API response) reads. Free their parsed
+    # string columns now rather than carrying every unused column in the
+    # customer's file through the rest of parsing — for a wide real-world CSV
+    # with several unmapped columns, this is dead weight scaled by row count
+    # for no benefit.
+    mapped_columns = set(role_by_column)
+    for col in list(table.data):
+        if col not in mapped_columns:
+            del table.data[col]
 
-    for row in table.rows:
-        for role_id, storage in CORE_ROLE_STORAGE.items():
-            col = core_by_role[role_id]
+    # Built column-by-column straight from table.data rather than iterating
+    # row-by-row — the old approach required a Python dict per CSV row for
+    # the whole file, which for a wide, many-row upload multiplied memory far
+    # past the raw file size and was OOM-killing the backend on real-world
+    # files well before naive file-size-based memory budgeting predicted.
+    core_grow: dict[str, list] = {}
+    for role_id, storage in CORE_ROLE_STORAGE.items():
+        col = core_by_role[role_id]
+        if col is None:
             if storage == "TimeSec":
-                ts_str = row.get(col, "") if col else ""
-                core_grow[role_id].append(parse_ts_to_seconds(ts_str))
+                core_grow[role_id] = [parse_ts_to_seconds("")] * table.row_count
             elif storage == "string":
-                core_grow[role_id].append(row.get(col, "") if col else "")
+                core_grow[role_id] = [""] * table.row_count
             else:
-                core_grow[role_id].append(_parse_number_safe(row.get(col)) if col else math.nan)
-        for e in extras_mapping:
-            if e.storage == "string":
-                extra_grow[e.column].append(row.get(e.column, ""))
-            else:
-                extra_grow[e.column].append(_parse_number_safe(row.get(e.column)))
+                core_grow[role_id] = [math.nan] * table.row_count
+            continue
+        values = table.data.get(col, [])
+        if storage == "TimeSec":
+            core_grow[role_id] = [parse_ts_to_seconds(v) for v in values]
+        elif storage == "string":
+            core_grow[role_id] = list(values)
+        else:
+            core_grow[role_id] = [_parse_number_safe(v) for v in values]
 
     core_columns: dict[str, object] = {}
     for role_id, storage in CORE_ROLE_STORAGE.items():
@@ -172,15 +189,10 @@ def parse_flights_from_csv(
         else:
             core_columns[role_id] = np.array(g, dtype=np.float64)
 
-    extras: dict[str, dict[str, object]] = {}
-    for e in extras_mapping:
-        g = extra_grow[e.column]
-        if e.storage == "string":
-            extras[e.column] = {"kind": "string", "label": e.label or e.column, "values": g}
-        else:
-            extras[e.column] = {"kind": "numeric", "label": e.label or e.column, "values": np.array(g, dtype=np.float64)}
-
-    raw = assemble_raw_columns(core_columns, extras)
+    # extras_mapping's column *names* still flow into meta.mapping.extraColumns
+    # (via ConfirmedMapping/validate_mapping above) — only the per-row values
+    # were ever unused, so `extras` here is always empty now.
+    raw = assemble_raw_columns(core_columns, {})
     if len(raw.timeSec) == 0:
         raise HttpError(400, "INVALID_TIME", "No rows parsed.")
     sanitize_monotonic_time_sec(raw.timeSec)

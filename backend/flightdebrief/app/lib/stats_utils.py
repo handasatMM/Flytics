@@ -19,3 +19,14 @@ def avg_finite(arr: np.ndarray) -> float:
 
 def has_any_finite(arr: np.ndarray) -> bool:
     return any(math.isfinite(v) for v in arr)
+
+
+# Broad on purpose: real telemetry exports serialize booleans as word forms
+# ("true"/"yes"), single letters ("t"/"y"), or numeric forms ("1"/"1.0") —
+# narrower matching (e.g. just {"true", "1"}) silently treats every row as
+# false for a column using any other convention, with no error to signal it.
+_TRUTHY = {"true", "1", "1.0", "yes", "y", "t", "on"}
+
+
+def is_truthy_flag(value: str) -> bool:
+    return (value or "").strip().lower() in _TRUTHY

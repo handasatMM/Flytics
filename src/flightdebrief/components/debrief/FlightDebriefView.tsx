@@ -3,7 +3,7 @@ import { StaticChart, downsamplePairs } from '../../../components/charts/base';
 import { StaticMapCanvas } from '../map/StaticMapCanvas';
 import { PHASE_COLORS, PHASE_LABELS } from '../../lib/flightPhases';
 import { DISCONNECT_EVENT_LABEL } from '../../lib/eventLog';
-import { PLATFORM_LABELS } from '../../lib/types';
+import { platformLabel } from '../../lib/types';
 import { downloadFlightReportPdf } from '../../lib/api';
 import { captureFlightReportImages } from '../../lib/pdfExport';
 import { TIME_AXIS } from '../../lib/chartAxis';
@@ -113,7 +113,7 @@ export function FlightDebriefView({ flight, onBack }: Props) {
         <div className="debrief-view-meta">
           <span>תאריך המראה: <b>{flight.meta.date} {formatTime(flight.raw.timeSec[0])}</b></span>
           <span>מספר זנב: <b>{flight.meta.tailNumber}</b></span>
-          <span>סוג פלטפורמה: <b>{PLATFORM_LABELS[flight.meta.platformType]}</b></span>
+          <span>סוג פלטפורמה: <b>{platformLabel(flight.meta.platformType)}</b></span>
         </div>
         <div className="brand">
           <img src="/top-logo.jpg" alt="" className="brand-logo-img" width={60} height={60} />

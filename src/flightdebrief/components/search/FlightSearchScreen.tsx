@@ -4,12 +4,12 @@ import { fetchDemoFlights } from '../../lib/api';
 import { StaticMapCanvas } from '../map/StaticMapCanvas';
 import { FlightUploadCard } from './FlightUploadCard';
 import type { FlightDebriefBundle } from '../../lib/apiTypes';
-import { PLATFORM_LABELS, type PlatformType } from '../../lib/types';
+import { PLATFORM_LABELS, platformLabel, type PlatformType } from '../../lib/types';
 
-const PLATFORM_ICONS: Record<PlatformType, string> = {
-  fixedWing: '✈',
-  rotary: '🚁',
-  jet: '🛩',
+const PLATFORM_IMAGES: Record<PlatformType, string> = {
+  fixedWing: '/cokhav.png',
+  rotary: '/shoval.png',
+  jet: '/zeek.png',
 };
 
 type Props = {
@@ -109,7 +109,7 @@ export function FlightSearchScreen({
                       <td>{f.meta.date}</td>
                       <td>{f.meta.tailNumber}</td>
                       <td>{f.meta.sortieId}</td>
-                      <td>{PLATFORM_LABELS[f.meta.platformType]}</td>
+                      <td>{platformLabel(f.meta.platformType)}</td>
                       <td>{formatDuration(f.meta.durationSec)}</td>
                     </tr>
                   ))}
@@ -156,7 +156,7 @@ export function FlightSearchScreen({
               <div>
                 <span className="debrief-field-label">בחר פלטפורמה</span>
                 <div className="debrief-platform-row">
-                  {(Object.keys(PLATFORM_ICONS) as PlatformType[]).map((p) => (
+                  {(Object.keys(PLATFORM_IMAGES) as PlatformType[]).map((p) => (
                     <button
                       key={p}
                       type="button"
@@ -164,7 +164,8 @@ export function FlightSearchScreen({
                       title={PLATFORM_LABELS[p]}
                       onClick={() => setPlatformType(platformType === p ? null : p)}
                     >
-                      {PLATFORM_ICONS[p]}
+                      <img src={PLATFORM_IMAGES[p]} alt={PLATFORM_LABELS[p]} className="debrief-platform-btn-img" />
+                      <span className="debrief-platform-btn-label">{PLATFORM_LABELS[p]}</span>
                     </button>
                   ))}
                 </div>
