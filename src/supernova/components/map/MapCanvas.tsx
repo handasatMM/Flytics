@@ -12,6 +12,8 @@ import { useSupernovaStore } from '../../features/aircraft/store';
 import { EntityLayer } from './EntityLayer';
 import { TrajectoryLayer } from './TrajectoryLayer';
 import { DisconnectionLayer } from './DisconnectionLayer';
+import { ObstructionClusterLayer } from './ObstructionClusterLayer';
+import { BadLinkAreasLayer } from './BadLinkAreasLayer';
 
 /** Full-screen 2D map — same tile strategy as the satellite-comms app's MapCanvas. */
 
@@ -122,6 +124,8 @@ export function MapCanvas() {
           {order.map((id) => (
             <DisconnectionLayer key={`disc-${id}`} map={mapRef.current!} aircraftId={id} />
           ))}
+          <ObstructionClusterLayer map={mapRef.current} />
+          <BadLinkAreasLayer map={mapRef.current} />
         </>
       )}
     </div>

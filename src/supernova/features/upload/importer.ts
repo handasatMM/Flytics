@@ -9,6 +9,8 @@ import type { ConfirmedMapping } from '../../../lib/schema';
 import type { CsvTextEncoding } from '../../../lib/csv/encoding';
 import { useSupernovaStore } from '../aircraft/store';
 import { SUPERNOVA_ROLES } from '../../lib/schema/roles';
+import { resolveTailValues, groupRowsByTail } from '../../lib/schema/tailSplit';
+import { isExcelFile, readWorkbook, mergeSheetsToCsvFile, type ExcelSheetInfo } from '../../lib/excel/parseWorkbook';
 
 import CsvWorker from '../../../workers/csvParser.worker?worker';
 
@@ -21,6 +23,15 @@ export type MappingResolver = (info: {
   proposals: AutoMapProposal[];
   sampleRows: Record<string, string>[];
 }) => Promise<ConfirmedMapping | null>;
+
+/**
+ * Sheet resolver — called when an Excel workbook has more than one sheet.
+ * Returns the ordered list of sheet names to merge, or null to cancel.
+ */
+export type SheetResolver = (info: {
+  fileName: string;
+  sheets: ExcelSheetInfo[];
+}) => Promise<string[] | null>;
 
 const SAMPLE_ROWS = 500;
 
@@ -55,13 +66,60 @@ const CORE_ROLE_STORAGE: Record<string, 'Float64' | 'Float32' | 'string' | 'Time
   source: 'string',
 };
 
-export function startSupernovaImport(
-  file: File,
+export async function startSupernovaImport(
+  inputFile: File,
   labelHint: string,
   onProgress: ImportListener,
   resolveMapping: MappingResolver,
-  options?: { csvEncoding?: CsvTextEncoding },
+  options?: { csvEncoding?: CsvTextEncoding; resolveSheets?: SheetResolver },
 ): Promise<string[] | null> {
+  // Excel preflight (main thread). For .xlsx/.xls/.xlsm/.xlsb we parse the
+  // workbook, let the user pick which sheets to merge (SheetMergeDialog),
+  // then synthesize a CSV File so the rest of the pipeline (encoding,
+  // profiling, mapping, tail-split) is completely unchanged below.
+  let file = inputFile;
+  if (isExcelFile(inputFile)) {
+    onProgress({ kind: 'reading', fileName: inputFile.name });
+    let parsed;
+    try {
+      parsed = await readWorkbook(inputFile);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      onProgress({ kind: 'error', fileName: inputFile.name, message });
+      throw e;
+    }
+    if (parsed.sheets.length === 0) {
+      const message = 'No sheets found in workbook.';
+      onProgress({ kind: 'error', fileName: inputFile.name, message });
+      throw new Error(message);
+    }
+    let selectedNames = parsed.sheets.map((s) => s.name);
+    if (parsed.sheets.length > 1) {
+      if (!options?.resolveSheets) {
+        // No UI available — default to the first sheet so behavior is predictable.
+        selectedNames = [parsed.sheets[0]!.name];
+      } else {
+        onProgress({ kind: 'awaiting_sheets', fileName: inputFile.name });
+        const picked = await options.resolveSheets({
+          fileName: inputFile.name,
+          sheets: parsed.sheets,
+        });
+        if (!picked || picked.length === 0) {
+          onProgress({ kind: 'cancelled', fileName: inputFile.name });
+          return null;
+        }
+        selectedNames = picked;
+      }
+    }
+    try {
+      file = mergeSheetsToCsvFile(parsed.workbook, selectedNames, inputFile, parsed.sheets);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      onProgress({ kind: 'error', fileName: inputFile.name, message });
+      throw e;
+    }
+  }
+
   return new Promise((resolve, reject) => {
     const id = crypto.randomUUID();
     const encoding: CsvTextEncoding = options?.csvEncoding ?? 'auto';
@@ -148,7 +206,7 @@ export function startSupernovaImport(
 
     function finishWithRawColumns(raw: SupernovaRawColumns) {
       const store = useSupernovaStore.getState();
-      const parts = splitByTailNumber(raw);
+      const parts = splitByTailNumber(raw, confirmedForMeta ?? undefined);
       const aircraftIds: string[] = [];
 
       for (const part of parts) {
@@ -319,19 +377,19 @@ function assembleRawColumns(
  * When the Tail number column has more than one distinct value, splits one parsed
  * file into one dataset per tail (each becomes its own "aircraft" with its own
  * trajectory/timeline) — rows keep their original order within each tail's group.
+ *
+ * Tail values are resolved via `resolveTailValues`, which falls back to a
+ * plausible tail-like extra column (scored by header name) when the Tail
+ * number role itself wasn't mapped — a file with a non-standard tail-number
+ * header would otherwise silently import as a single aircraft.
  */
-function splitByTailNumber(raw: SupernovaRawColumns): { tail: string | null; raw: SupernovaRawColumns }[] {
-  const tails = raw.tailNumber;
-  const distinct = new Set(tails.map(t => t.trim()).filter(t => t !== ''));
-  if (distinct.size <= 1) return [{ tail: null, raw }];
-
-  const indicesByTail = new Map<string, number[]>();
-  for (let i = 0; i < tails.length; i++) {
-    const t = tails[i]?.trim() ?? '';
-    if (!t) continue; // rows with no tail value are dropped once the file is multi-tail
-    if (!indicesByTail.has(t)) indicesByTail.set(t, []);
-    indicesByTail.get(t)!.push(i);
-  }
+function splitByTailNumber(
+  raw: SupernovaRawColumns,
+  mapping?: ConfirmedMapping,
+): { tail: string | null; raw: SupernovaRawColumns }[] {
+  const tails = resolveTailValues(raw, mapping);
+  const indicesByTail = groupRowsByTail(tails);
+  if (indicesByTail.size <= 1) return [{ tail: null, raw }];
 
   const results: { tail: string | null; raw: SupernovaRawColumns }[] = [];
   for (const [tail, indices] of indicesByTail) {

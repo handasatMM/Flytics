@@ -6,6 +6,7 @@ import { CorrelationMatrixChart } from './CorrelationMatrixChart';
 import { RelationshipExplorerChart } from './RelationshipExplorerChart';
 import { FleetSummaryTable, type FleetTableColDef } from './FleetSummaryTable';
 import { InsightsCards } from './InsightsCards';
+import { MlInsightsCards } from './MlInsightsCards';
 import { DisconnectionsDashboard } from './DisconnectionsDashboard';
 import { allSeriesDefs } from '../../lib/analysis/series';
 import { DEFAULT_CORRELATION_MATRIX_KEYS, fieldByKey } from '../../lib/analysis/fields';
@@ -118,6 +119,7 @@ export function AnalysisPanel() {
           ) : (
             <>
               <InsightsCards aircraftList={aircraftList} />
+              <MlInsightsCards aircraftList={aircraftList} />
 
               <Section title="Fleet summary">
                 <FleetSummaryTable

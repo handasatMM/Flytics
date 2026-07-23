@@ -17,6 +17,11 @@ type State = {
   relationshipY: string;
   relationshipBinCount: number;
   correlationMatrixKeys: string[];
+  /** Active metric for InsightsCards / SignalQualityBinsChart. */
+  signal: 'signalQuality' | 'downloadMbps' | 'latencyMs';
+  /** X/Y for RegressionChart's user-configurable OLS fit. */
+  regressionX: string;
+  regressionY: string;
 };
 
 type Actions = {
@@ -26,6 +31,9 @@ type Actions = {
   setRelationshipBinCount: (n: number) => void;
   setCorrelationMatrixKeys: (keys: string[]) => void;
   toggleCorrelationMatrixKey: (key: string, enabled: boolean) => void;
+  setSignal: (s: State['signal']) => void;
+  setRegressionX: (k: string) => void;
+  setRegressionY: (k: string) => void;
 };
 
 export const useSupernovaAnalysisStore = create<State & Actions>((set) => ({
@@ -34,6 +42,9 @@ export const useSupernovaAnalysisStore = create<State & Actions>((set) => ({
   relationshipY: 'signalQuality',
   relationshipBinCount: 30,
   correlationMatrixKeys: [...DEFAULT_CORRELATION_MATRIX_KEYS],
+  signal: 'signalQuality',
+  regressionX: 'obstructions',
+  regressionY: 'signalQuality',
   setOpen: (v) => set({ open: v }),
   setRelationshipX: (relationshipX) => set({ relationshipX }),
   setRelationshipY: (relationshipY) => set({ relationshipY }),
@@ -46,6 +57,9 @@ export const useSupernovaAnalysisStore = create<State & Actions>((set) => ({
       else cur.delete(key);
       return { correlationMatrixKeys: [...cur] };
     }),
+  setSignal: (signal) => set({ signal }),
+  setRegressionX: (regressionX) => set({ regressionX }),
+  setRegressionY: (regressionY) => set({ regressionY }),
 }));
 
 export { DEFAULT_CORRELATION_MATRIX_KEYS };

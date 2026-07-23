@@ -2,8 +2,10 @@ import { useCallback, useState } from 'react';
 import { startSupernovaImport } from './importer';
 import type { SupernovaImportProgress } from '../../lib/types';
 import { SchemaMappingDialog } from '../../../features/upload/SchemaMappingDialog';
+import { SheetMergeDialog } from './SheetMergeDialog';
 import type { ColumnProfile, AutoMapProposal, ConfirmedMapping } from '../../../lib/schema';
 import { SUPERNOVA_ROLES } from '../../lib/schema/roles';
+import type { ExcelSheetInfo } from '../../lib/excel/parseWorkbook';
 
 type MappingRequest = {
   fileName: string;
@@ -14,10 +16,17 @@ type MappingRequest = {
   resolve: (mapping: ConfirmedMapping | null) => void;
 };
 
+type SheetRequest = {
+  fileName: string;
+  sheets: ExcelSheetInfo[];
+  resolve: (selected: string[] | null) => void;
+};
+
 export function UploadPanel() {
   const [progress, setProgress] = useState<SupernovaImportProgress>({ kind: 'idle' });
   const [dragOver, setDragOver] = useState(false);
   const [mappingReq, setMappingReq] = useState<MappingRequest | null>(null);
+  const [sheetReq, setSheetReq] = useState<SheetRequest | null>(null);
 
   const handleFiles = useCallback(async (files: FileList | File[]) => {
     const arr = Array.from(files);
@@ -30,6 +39,11 @@ export function UploadPanel() {
           (info) => new Promise<ConfirmedMapping | null>((resolve) => {
             setMappingReq({ ...info, resolve });
           }),
+          {
+            resolveSheets: (info) => new Promise<string[] | null>((resolve) => {
+              setSheetReq({ ...info, resolve });
+            }),
+          },
         );
       } catch {
         // progress already emitted the error
@@ -57,11 +71,26 @@ export function UploadPanel() {
         onDrop={onDrop}
       >
         <label className="upload-btn">
-          <input type="file" accept=".csv,.xlsx" multiple onChange={onInput} style={{ display: 'none' }} />
-          Upload CSV
+          <input type="file" accept=".csv,.xlsx,.xls,.xlsm,.xlsb" multiple onChange={onInput} style={{ display: 'none' }} />
+          Upload CSV/Excel
         </label>
         <ProgressView progress={progress} />
       </div>
+
+      {sheetReq && (
+        <SheetMergeDialog
+          fileName={sheetReq.fileName}
+          sheets={sheetReq.sheets}
+          onConfirm={(names) => {
+            sheetReq.resolve(names);
+            setSheetReq(null);
+          }}
+          onCancel={() => {
+            sheetReq.resolve(null);
+            setSheetReq(null);
+          }}
+        />
+      )}
 
       {mappingReq && (
         <SchemaMappingDialog
@@ -109,6 +138,9 @@ function ProgressView({ progress }: { progress: SupernovaImportProgress }) {
   }
   if (progress.kind === 'awaiting_mapping') {
     return <span className="progress">Waiting for column mapping…</span>;
+  }
+  if (progress.kind === 'awaiting_sheets') {
+    return <span className="progress">Waiting for sheet selection…</span>;
   }
   return <span className="progress">{progress.kind}… {progress.fileName}</span>;
 }

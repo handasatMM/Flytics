@@ -25,6 +25,15 @@ export default defineConfig({
         target: 'http://localhost:8787',
         changeOrigin: true,
       },
+      // Forwards /mlapi/* to the standalone ML backend (backend/ml, Python/FastAPI)
+      // used by the satcom/supernova ML features — run `uvicorn app.server:app --reload
+      // --port 8789` inside backend/ml (see its README) alongside this dev server. A
+      // separate prefix from /api (rather than /api/ml) avoids any proxy-matching
+      // ambiguity with the flightdebrief backend above.
+      '/mlapi': {
+        target: 'http://localhost:8789',
+        changeOrigin: true,
+      },
     },
   },
   build: {

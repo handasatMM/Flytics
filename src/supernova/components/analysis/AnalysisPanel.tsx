@@ -6,6 +6,9 @@ import { CorrelationMatrixChart } from '../../../components/analysis/Correlation
 import { RelationshipExplorerChart } from '../../../components/analysis/RelationshipExplorerChart';
 import { FleetSummaryTable, type FleetTableColDef } from '../../../components/analysis/FleetSummaryTable';
 import { DisconnectionsDashboard } from '../../../components/analysis/DisconnectionsDashboard';
+import { InsightsCards } from './InsightsCards';
+import { RegressionChart } from './RegressionChart';
+import { SignalQualityBinsChart } from './SignalQualityBinsChart';
 import { allSeriesDefs } from '../../lib/analysis/series';
 import { supernovaFieldByKey } from '../../lib/analysis/fields';
 
@@ -26,6 +29,8 @@ const FLEET_TABLE_COLS: FleetTableColDef<SupernovaDataset>[] = [
 export function AnalysisPanel() {
   const open = useSupernovaAnalysisStore((s) => s.open);
   const setOpen = useSupernovaAnalysisStore((s) => s.setOpen);
+  const signal = useSupernovaAnalysisStore((s) => s.signal);
+  const setSignal = useSupernovaAnalysisStore((s) => s.setSignal);
   const relationshipX = useSupernovaAnalysisStore((s) => s.relationshipX);
   const relationshipY = useSupernovaAnalysisStore((s) => s.relationshipY);
   const setRelationshipX = useSupernovaAnalysisStore((s) => s.setRelationshipX);
@@ -68,6 +73,14 @@ export function AnalysisPanel() {
             </span>
           </div>
           <div className="analysis-controls">
+            <label className="analysis-control">
+              <span>Signal</span>
+              <select value={signal} onChange={(e) => setSignal(e.target.value as typeof signal)}>
+                <option value="signalQuality">Signal quality</option>
+                <option value="downloadMbps">Download</option>
+                <option value="latencyMs">Latency</option>
+              </select>
+            </label>
             <button className="sd-btn sd-btn-ghost" onClick={() => setOpen(false)} title="Close (Esc)">Close</button>
           </div>
         </div>
@@ -96,12 +109,30 @@ export function AnalysisPanel() {
             />
           ) : (
             <>
+              <InsightsCards aircraftList={aircraftList} />
+
               <Section title="Fleet summary">
                 <FleetSummaryTable
                   aircraftList={aircraftList}
                   cols={FLEET_TABLE_COLS}
                   meta={(a) => ({ id: a.id, label: a.label, color: a.color, durationSec: a.meta.durationSec, rowCount: a.meta.rowCount })}
                 />
+              </Section>
+
+              <Section title="Signal quality vs altitude">
+                <p className="analysis-note">
+                  Mean {signal === 'latencyMs' ? 'latency' : signal === 'downloadMbps' ? 'download' : 'signal quality'}{' '}
+                  per altitude bin, with the best-performing band highlighted.
+                </p>
+                <SignalQualityBinsChart aircraftList={aircraftList} />
+              </Section>
+
+              <Section title="Regression">
+                <p className="analysis-note">
+                  OLS fit between any two mapped/extra columns — slope, intercept, and r² pooled across
+                  visible entities.
+                </p>
+                <RegressionChart aircraftList={aircraftList} />
               </Section>
 
               <Section title="Correlation matrix">

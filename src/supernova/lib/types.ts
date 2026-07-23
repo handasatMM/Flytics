@@ -63,6 +63,7 @@ export type SupernovaDataset = {
 export type SupernovaImportProgress =
   | { kind: 'idle' }
   | { kind: 'reading'; fileName: string }
+  | { kind: 'awaiting_sheets'; fileName: string }
   | { kind: 'profiling'; fileName: string }
   | { kind: 'awaiting_mapping'; fileName: string }
   | { kind: 'parsing'; fileName: string; rows: number; bytesRead: number; totalBytes: number }

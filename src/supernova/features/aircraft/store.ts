@@ -29,6 +29,17 @@ type State = {
   disconnectComparison: DisconnectComparison;
   disconnectThreshold: number;
   showDisconnections: boolean;
+  /** Geospatial obstruction clustering (backend/ml DBSCAN) — off by default,
+   * same "opt in, zero network dependency otherwise" pattern as satcom's ML
+   * insights toggle. */
+  showObstructionClusters: boolean;
+  obstructionClusterEpsMeters: number;
+  obstructionClusterMinSamples: number;
+  /** Bad-link/GPS-not-ready marker layer — flags points with low signal quality
+   * (<40%) or a false GPS-ready flag, deduplicated by distance. Rule-based,
+   * unlike the DBSCAN-driven obstruction clusters above. */
+  showBadLinkAreas: boolean;
+  badLinkAreaRadiusKm: number;
 };
 
 type Actions = {
@@ -57,6 +68,11 @@ type Actions = {
   setDisconnectComparison: (c: DisconnectComparison) => void;
   setDisconnectThreshold: (v: number) => void;
   setShowDisconnections: (v: boolean) => void;
+  setShowObstructionClusters: (v: boolean) => void;
+  setObstructionClusterEpsMeters: (v: number) => void;
+  setObstructionClusterMinSamples: (v: number) => void;
+  setShowBadLinkAreas: (v: boolean) => void;
+  setBadLinkAreaRadiusKm: (v: number) => void;
 };
 
 export const useSupernovaStore = create<State & Actions>((set, get) => ({
@@ -76,6 +92,11 @@ export const useSupernovaStore = create<State & Actions>((set, get) => ({
   disconnectComparison: 'below',
   disconnectThreshold: 70,
   showDisconnections: true,
+  showObstructionClusters: false,
+  obstructionClusterEpsMeters: 500,
+  obstructionClusterMinSamples: 5,
+  showBadLinkAreas: false,
+  badLinkAreaRadiusKm: 0.3,
 
   addAircraft: (d) => set((s) => ({
     aircraft: { ...s.aircraft, [d.id]: d },
@@ -136,6 +157,11 @@ export const useSupernovaStore = create<State & Actions>((set, get) => ({
   setDisconnectComparison: (c) => set({ disconnectComparison: c }),
   setDisconnectThreshold: (v) => set({ disconnectThreshold: v }),
   setShowDisconnections: (v) => set({ showDisconnections: v }),
+  setShowObstructionClusters: (v) => set({ showObstructionClusters: v }),
+  setObstructionClusterEpsMeters: (v) => set({ obstructionClusterEpsMeters: v }),
+  setObstructionClusterMinSamples: (v) => set({ obstructionClusterMinSamples: v }),
+  setShowBadLinkAreas: (v) => set({ showBadLinkAreas: v }),
+  setBadLinkAreaRadiusKm: (v) => set({ badLinkAreaRadiusKm: v }),
 
   setAircraftWindow: (id, startSec, endSec) => set((s) => {
     const a = s.aircraft[id];

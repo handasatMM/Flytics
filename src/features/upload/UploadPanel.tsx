@@ -56,8 +56,8 @@ export function UploadPanel() {
         onDrop={onDrop}
       >
         <label className="upload-btn">
-          <input type="file" accept=".csv,.xlsx" multiple onChange={onInput} style={{ display: 'none' }} />
-          Upload CSV
+          <input type="file" accept=".csv,.xlsx,.xls,.xlsm" multiple onChange={onInput} style={{ display: 'none' }} />
+          Upload CSV/Excel
         </label>
         <ProgressView progress={progress} />
       </div>

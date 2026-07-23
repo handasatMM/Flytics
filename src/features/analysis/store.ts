@@ -22,6 +22,9 @@ type State = {
   relationshipBinCount: number;
   /** Keys included in the Pearson correlation matrix (core + extra:*). */
   correlationMatrixKeys: string[];
+  /** "ML insights (beta)" toggle — off by default so the panel has zero network
+   * dependency until a user opts in; the classical heuristic cards always work. */
+  mlInsightsEnabled: boolean;
 };
 
 type Actions = {
@@ -32,6 +35,7 @@ type Actions = {
   setRelationshipBinCount: (n: number) => void;
   setCorrelationMatrixKeys: (keys: string[]) => void;
   toggleCorrelationMatrixKey: (key: string, enabled: boolean) => void;
+  setMlInsightsEnabled: (v: boolean) => void;
 };
 
 export const useAnalysisStore = create<State & Actions>((set) => ({
@@ -43,6 +47,7 @@ export const useAnalysisStore = create<State & Actions>((set) => ({
   relationshipY: 'uavEsNo',
   relationshipBinCount: 30,
   correlationMatrixKeys: [...DEFAULT_CORRELATION_MATRIX_KEYS],
+  mlInsightsEnabled: false,
   setOpen: (v) => set({ open: v }),
   setSignal: (signal) => set({ signal }),
   setRelationshipX: (relationshipX) => set({ relationshipX }),
@@ -56,4 +61,5 @@ export const useAnalysisStore = create<State & Actions>((set) => ({
       else cur.delete(key);
       return { correlationMatrixKeys: [...cur] };
     }),
+  setMlInsightsEnabled: (v) => set({ mlInsightsEnabled: v }),
 }));

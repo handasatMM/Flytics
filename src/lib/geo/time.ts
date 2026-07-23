@@ -74,6 +74,26 @@ export function parseTsToSeconds(ts: string): number {
   return NaN;
 }
 
+/**
+ * Combine a separate date string + time-of-day string → Unix seconds. Used by
+ * the supernova Excel sheet-merge feature (lib/excel/mergeSheetsByTime.ts) to
+ * get a comparable timestamp per row straight from raw sheet cells, before
+ * those cells ever reach the schema-mapping pipeline.
+ */
+export function parseDateAndTimeToSeconds(dateStr: string, timeStr: string): number {
+  const d = (dateStr ?? '').trim();
+  const t = (timeStr ?? '').trim();
+  if (!d && !t) return NaN;
+  if (d && t) {
+    const combined = `${d} ${t}`;
+    const abs = tryParseAbsoluteDateTimeUnixSeconds(combined);
+    if (Number.isFinite(abs)) return abs;
+    return tryParseAbsoluteDateTimeUnixSeconds(`${d}T${t}`);
+  }
+  if (t) return parseTsToSeconds(t);
+  return tryParseAbsoluteDateTimeUnixSeconds(d);
+}
+
 /** Inverse: seconds → hh:mm:ss for display. */
 export function formatSeconds(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '--:--:--';

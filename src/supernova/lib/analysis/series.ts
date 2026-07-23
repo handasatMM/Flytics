@@ -71,3 +71,8 @@ export function extraSeriesDefs(aircraftList: SupernovaDataset[]): SupernovaSeri
 export function allSeriesDefs(aircraftList: SupernovaDataset[]): SupernovaSeriesDef[] {
   return [...coreSeriesDefs(), ...extraSeriesDefs(aircraftList)];
 }
+
+/** Look up one series def by key (core role or `extra:<header>`) from the fleet's full set. */
+export function resolveSeriesDef(key: string, aircraftList: SupernovaDataset[]): SupernovaSeriesDef | undefined {
+  return allSeriesDefs(aircraftList).find((d) => d.key === key);
+}

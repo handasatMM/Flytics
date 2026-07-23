@@ -18,6 +18,16 @@ export function TopStrip({ onBack }: Props) {
   const setDisconnectThreshold = useSupernovaStore((s) => s.setDisconnectThreshold);
   const showDisconnections = useSupernovaStore((s) => s.showDisconnections);
   const setShowDisconnections = useSupernovaStore((s) => s.setShowDisconnections);
+  const showObstructionClusters = useSupernovaStore((s) => s.showObstructionClusters);
+  const setShowObstructionClusters = useSupernovaStore((s) => s.setShowObstructionClusters);
+  const obstructionClusterEpsMeters = useSupernovaStore((s) => s.obstructionClusterEpsMeters);
+  const setObstructionClusterEpsMeters = useSupernovaStore((s) => s.setObstructionClusterEpsMeters);
+  const obstructionClusterMinSamples = useSupernovaStore((s) => s.obstructionClusterMinSamples);
+  const setObstructionClusterMinSamples = useSupernovaStore((s) => s.setObstructionClusterMinSamples);
+  const showBadLinkAreas = useSupernovaStore((s) => s.showBadLinkAreas);
+  const setShowBadLinkAreas = useSupernovaStore((s) => s.setShowBadLinkAreas);
+  const badLinkAreaRadiusKm = useSupernovaStore((s) => s.badLinkAreaRadiusKm);
+  const setBadLinkAreaRadiusKm = useSupernovaStore((s) => s.setBadLinkAreaRadiusKm);
   const aircraftCount = useSupernovaStore((s) => s.order.length);
   const openAnalysis = useSupernovaAnalysisStore((s) => s.setOpen);
 
@@ -76,6 +86,69 @@ export function TopStrip({ onBack }: Props) {
         />
         <span>Show disconnections</span>
       </label>
+
+      <div
+        className="config-group"
+        title="Clusters recurring obstruction events across every visible entity into map hotspots (backend/ml, DBSCAN). Reflects only what's currently loaded, not the fleet's full history."
+      >
+        <label className="disconnect-toggle">
+          <input
+            type="checkbox"
+            checked={showObstructionClusters}
+            onChange={(e) => setShowObstructionClusters(e.target.checked)}
+          />
+          <span>Obstruction clusters (beta)</span>
+        </label>
+        {showObstructionClusters && (
+          <>
+            <label>eps (m)</label>
+            <input
+              type="number"
+              step="any"
+              min={1}
+              className="disconnect-threshold"
+              value={obstructionClusterEpsMeters}
+              onChange={(e) => setObstructionClusterEpsMeters(Number(e.target.value))}
+            />
+            <label>min pts</label>
+            <input
+              type="number"
+              step={1}
+              min={1}
+              className="disconnect-threshold"
+              value={obstructionClusterMinSamples}
+              onChange={(e) => setObstructionClusterMinSamples(Number(e.target.value))}
+            />
+          </>
+        )}
+      </div>
+
+      <div
+        className="config-group"
+        title="Flags points with low signal quality (<40%) or a GPS-not-ready flag, deduplicated by distance — a fixed-rule complement to the DBSCAN obstruction clusters above."
+      >
+        <label className="disconnect-toggle">
+          <input
+            type="checkbox"
+            checked={showBadLinkAreas}
+            onChange={(e) => setShowBadLinkAreas(e.target.checked)}
+          />
+          <span>Bad link / GPS areas</span>
+        </label>
+        {showBadLinkAreas && (
+          <>
+            <label>radius (km)</label>
+            <input
+              type="number"
+              step="any"
+              min={0.05}
+              className="disconnect-threshold"
+              value={badLinkAreaRadiusKm}
+              onChange={(e) => setBadLinkAreaRadiusKm(Number(e.target.value))}
+            />
+          </>
+        )}
+      </div>
 
       <button
         className="analysis-btn"

@@ -1,11 +1,12 @@
 /// <reference lib="webworker" />
-import { parseDsvToObjects, type CsvTable } from '../lib/csv/parseDsvText';
+import * as XLSX from 'xlsx';
+import { parseDsvToObjects, type CsvObjectRow, type CsvTable } from '../lib/csv/parseDsvText';
 import { parseTsToSeconds } from '../lib/geo/time';
 import { decodeCsvToString, type CsvTextEncoding } from '../lib/csv/encoding';
 import { parseNumericCell } from '../lib/csv/parseNumber';
 
 /**
- * Two-phase CSV worker.
+ * Two-phase CSV/Excel worker.
  *
  * Text encoding:
  *   Excel / regional Windows often saves CSV as Windows-1255 (Hebrew) or
@@ -13,12 +14,24 @@ import { parseNumericCell } from '../lib/csv/parseNumber';
  *   to a naive parser. We read the file as bytes, decode with `TextDecoder`
  *   (auto-detect or user override), then parse with `parseDsvToObjects` (in-repo, no `d3-dsv` / `Buffer`).
  *
+ * Excel (.xlsx/.xls/.xlsm):
+ *   Parsed with SheetJS (`xlsx`, installed from SheetJS's own CDN — the
+ *   registry npm build lags their security fixes) with `raw: false`, which
+ *   yields each cell's *formatted display text* (e.g. a date-formatted cell
+ *   becomes the same string Excel shows on screen), not the underlying
+ *   serial number/float. That means every downstream parser here — written
+ *   for CSV text — works unchanged on Excel-derived cells too, since a cell
+ *   formatted as a date and a CSV column of date strings look identical by
+ *   the time they reach `parseNumericCell`/`parseTsToSeconds`. Every sheet
+ *   in the workbook is concatenated into one table (one dataset per file,
+ *   not per sheet) — see `parseExcelToTable`.
+ *
  * Phase 1 — 'profile':
  *   Reads the first N rows, emits the header and a sample of rows
  *   so the main thread can profile columns and show the mapping UI.
  *
  * Phase 2 — 'parse':
- *   Parses the full file string. Uses a `ParserMapping` provided by the caller.
+ *   Parses the full file. Uses a `ParserMapping` provided by the caller.
  */
 
 export type ParserMapping = {
@@ -71,6 +84,55 @@ function parseDsv(text: string): DsvResult {
   const t = stripBom(text);
   const delim = pickDelimiter(firstContentLine(t));
   return parseDsvToObjects(t, delim);
+}
+
+function isExcelFile(file: File): boolean {
+  return /\.(xlsx|xlsm|xls)$/i.test(file.name);
+}
+
+/**
+ * Reads every sheet in the workbook and concatenates their rows into one
+ * table — a multi-sheet Excel file is treated as one dataset split across
+ * tabs (e.g. one sheet per day), not as separate imports. Sheets are
+ * expected to share the same columns; if they don't, the row set is the
+ * union of every sheet's headers (first-seen order) and cells missing from
+ * a given sheet default to '', so nothing throws on a ragged workbook.
+ */
+async function parseExcelToTable(file: File): Promise<CsvTable> {
+  const buf = await file.arrayBuffer();
+  const workbook = XLSX.read(buf, { type: 'array' });
+
+  const columnOrder: string[] = [];
+  const columnSet = new Set<string>();
+  const perSheetRows: CsvObjectRow[][] = [];
+
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) continue;
+    // raw: false → each cell's formatted display text (see module docstring),
+    // so it matches what the CSV-text parsers below already expect.
+    const rows = XLSX.utils.sheet_to_json<CsvObjectRow>(sheet, { raw: false, defval: '' });
+    if (rows.length === 0) continue;
+    for (const key of Object.keys(rows[0]!)) {
+      if (!columnSet.has(key)) {
+        columnSet.add(key);
+        columnOrder.push(key);
+      }
+    }
+    perSheetRows.push(rows);
+  }
+
+  const data: CsvObjectRow[] = [];
+  for (const rows of perSheetRows) {
+    for (const row of rows) {
+      const o: CsvObjectRow = {};
+      for (const col of columnOrder) o[col] = row[col] ?? '';
+      data.push(o);
+    }
+  }
+  const out = data as CsvTable;
+  out.columns = columnOrder;
+  return out;
 }
 
 function tryHeaderRowOnly(text: string): string[] {
@@ -143,18 +205,30 @@ async function handleProfile(msg: ProfileMsg) {
   const { file, id, sampleRows, encoding } = msg;
   const w = self as DedicatedWorkerGlobalScope;
   try {
-    const n = Math.min(PROFILE_HEAD_BYTES, file.size);
-    const headBuf = await file.slice(0, n).arrayBuffer();
-    const { text } = decodeCsvToString(headBuf, encoding);
+    let headers: string[];
+    let sampleData: CsvObjectRow[];
 
-    const records = parseDsv(text);
-    const headers = records.columns?.length
-      ? records.columns
-      : (records[0] ? Object.keys(records[0]!) : tryHeaderRowOnly(text));
-    const sampleData = records.slice(0, sampleRows);
+    if (isExcelFile(file)) {
+      // Binary/zip format — can't byte-slice a "head" the way CSV does, so
+      // profiling reads (and parses) the whole workbook. Excel files are
+      // rarely as large as raw multi-GB CSV telemetry logs, so this is fine.
+      const table = await parseExcelToTable(file);
+      headers = table.columns?.length ? table.columns : (table[0] ? Object.keys(table[0]) : []);
+      sampleData = table.slice(0, sampleRows);
+    } else {
+      const n = Math.min(PROFILE_HEAD_BYTES, file.size);
+      const headBuf = await file.slice(0, n).arrayBuffer();
+      const { text } = decodeCsvToString(headBuf, encoding);
+
+      const records = parseDsv(text);
+      headers = records.columns?.length
+        ? records.columns
+        : (records[0] ? Object.keys(records[0]!) : tryHeaderRowOnly(text));
+      sampleData = records.slice(0, sampleRows);
+    }
 
     if (headers.length === 0) {
-      w.postMessage({ type: 'error', id, message: 'No headers found — is this a CSV file?' });
+      w.postMessage({ type: 'error', id, message: 'No headers found — is this a valid CSV/Excel file?' });
       return;
     }
     if (sampleData.length === 0) {
@@ -166,7 +240,7 @@ async function handleProfile(msg: ProfileMsg) {
     });
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    w.postMessage({ type: 'error', id, message: m || 'CSV profile failed' });
+    w.postMessage({ type: 'error', id, message: m || 'File profile failed' });
   }
 }
 
@@ -187,13 +261,21 @@ async function handleParse(msg: ParseMsg) {
   let bytesRead = 0;
 
   try {
-    const buf = await file.arrayBuffer();
-    const { text } = decodeCsvToString(buf, encoding);
-    bytesRead = totalBytes;
-
-    const records = parseDsv(text);
+    let records: DsvResult;
+    if (isExcelFile(file)) {
+      records = await parseExcelToTable(file);
+      bytesRead = totalBytes;
+    } else {
+      const buf = await file.arrayBuffer();
+      const { text } = decodeCsvToString(buf, encoding);
+      bytesRead = totalBytes;
+      records = parseDsv(text);
+    }
     if (records.length === 0) {
-      w.postMessage({ type: 'error', id, message: 'No rows found in CSV (try another encoding or check the file is valid CSV).' });
+      const message = isExcelFile(file)
+        ? 'No rows found in the workbook (check it has a header row and at least one data row on some sheet).'
+        : 'No rows found in CSV (try another encoding or check the file is valid CSV).';
+      w.postMessage({ type: 'error', id, message });
       return;
     }
     const fields = (records.columns && records.columns.length)

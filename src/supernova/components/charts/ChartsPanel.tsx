@@ -1,5 +1,9 @@
 import type { SupernovaDataset } from '../../lib/types';
 import { ParamChart } from './ParamChart';
+import { ThroughputChart } from './ThroughputChart';
+import { LatencyVsSignalChart } from './LatencyVsSignalChart';
+import { ObstructionVsDownloadChart } from './ObstructionVsDownloadChart';
+import { ObstructionVsSignalChart } from './ObstructionVsSignalChart';
 
 type Props = { aircraft: SupernovaDataset };
 
@@ -22,6 +26,13 @@ export function ChartsPanel({ aircraft }: Props) {
         <ParamChart aircraft={aircraft} field="latencyMs" label="Latency" unit="ms" color="#e67e22" />
         <ParamChart aircraft={aircraft} field="pingDropRate" label="Ping drop rate" unit="%" color="#e74c3c" />
         <ParamChart aircraft={aircraft} field="signalQuality" label="Signal quality" unit="%" color="#ffd166" />
+        <ThroughputChart aircraft={aircraft} />
+      </Section>
+
+      <Section title="Relationships">
+        <LatencyVsSignalChart aircraft={aircraft} />
+        <ObstructionVsSignalChart aircraft={aircraft} />
+        <ObstructionVsDownloadChart aircraft={aircraft} />
       </Section>
 
       <Section title="Link health">
