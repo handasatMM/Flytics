@@ -1,0 +1,9 @@
+timestamp,latitude,longitude,uav_gps_altitude_rpt,uav_alt_rpt,uav_apl_alt_cmd_rpt_vir,alt_rpt_vir,uav_east_coord_vir,uav_north_coord_vir,uav_heading_rpt_vir,uav_ant_direction_rpt_vir,ground_speed_rpt,true_airspeed_rpt,heron_fuel_level_rpt,fuel_volume,initial_fuel_rpt,fuel_temp_rpt,engine_load_rpt,engine_coolant_temp,link1_loss_rpt,link2_loss_rpt,sat_link_loss,gps1_fail,gps2_fail,ing_gps_fail,gps_jamming_alert,ins_gps_num_of_sats,flight_mode,uav_address_rpt
+2026-07-12 09:30:00.000000 +00:00,32.000,34.700,1000,1000,0,0,0,0,0,0,150,150,300,300,300,20,50,80,false,false,false,false,false,false,false,10,1,40521
+2026-07-12 09:30:30.000000 +00:00,32.005,34.705,1000,1000,0,0,0,0,0,0,150,150,299,299,300,20,50,80,false,false,false,false,false,false,false,10,1,40521
+2026-07-12 09:31:00.000000 +00:00,32.010,34.710,1000,1000,0,0,0,0,0,0,150,150,298,298,300,20,50,80,false,false,false,false,false,false,false,10,1,40521
+2026-07-12 09:31:30.000000 +00:00,32.015,34.715,1000,1000,0,0,0,0,0,0,150,150,297,297,300,20,50,80,false,false,false,false,false,false,false,10,1,40521
+2026-07-12 09:40:00.000000 +00:00,32.100,34.800,1000,1000,0,0,0,0,0,0,150,150,290,290,300,20,50,80,false,false,false,false,false,false,false,10,1,40521
+2026-07-12 09:40:30.000000 +00:00,32.105,34.805,1000,1000,0,0,0,0,0,0,150,150,289,289,300,20,50,80,false,false,false,false,false,false,false,10,1,40521
+2026-07-12 09:41:00.000000 +00:00,32.110,34.810,1000,1000,0,0,0,0,0,0,150,150,288,288,300,20,50,80,false,false,false,false,false,false,false,10,1,40521
+2026-07-12 09:41:30.000000 +00:00,32.115,34.815,1000,1000,0,0,0,0,0,0,150,150,287,287,300,20,50,80,false,false,false,false,false,false,false,10,1,40521

@@ -13,5 +13,9 @@ backend/flightdebrief/.venv
 **/*.pyc
 backend/flightdebrief/fixtures
 backend/flightdebrief/README.md
-tools/build-mbtiles.mjs
-tools/README.md
+backend/ml/fixtures
+backend/ml/README.md
+# Tileserver moved to its own image (tools/Dockerfile.tileserver, built with
+# tools/ as its own separate context) — the combined image's build context
+# doesn't need the ~600MB tiles file at all.
+tools/

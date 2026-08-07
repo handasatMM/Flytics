@@ -1,0 +1,171 @@
+﻿column name,type
+fuel level,float (xxx.xxx)
+air speed,float 
+ground speed,float
+ture air speed,float
+return home mode,BOOL 0/1
+flight mode,int (xx)
+barometer altitude,float (xxx.xxx)
+TIMESTAMP,2026-07-02 06:19:24.737000 +00:00
+tail number,int  
+main communication,BOOL 0/1
+secondary  communication,BOOL 0/1
+satelite communication,BOOL 0/1
+LOS  communication,BOOL 0/1
+east coord UTM,coordinate (6 fig)
+North coord UTM ,coordinate (7 fig)
+main communication reception strength,float (xxx.x)
+main communication transmission strength,bool 1/2
+nav mode,bool 3/4
+FOM value in INS-GPS,1/9/empty
+num of sat in strong connection,int
+reciever GPS1 num of sat,int
+reciever GPS2 num of sat,int
+INS-GPS gps jam,BOOL 0/1
+reciever GPS1 gps jam,BOOL 0/1
+reciever GPS2 gps jam,BOOL 0/1
+roll angle MSB,angle
+pitch angle MSB,angle
+yaw angle MSB ,angle (xxx.xxx)
+non super sat communication transmission power,float
+non super sat communication transmission strength,float
+current uav zone ,UTM or GEO
+weight on weels,bool (1 is on ground)
+uav on ground,bool 
+rpm engine,float
+main communication connection loss increment,int (increments per connection loss)
+INS-GPS rejection counter increment,int (increments per rejection)
+number valid gps recievers,0/2/empty
+valid gps altitude,bool 1/0/empty
+rubidium clock work mode,bool 0/empty
+rubidium clock fails,bool 0/empty
+rubidium clock GPS fail,bool 0/empty
+RH connection point,int
+status takshal connection,bool 0/1
+comm used in plane,bool 0/1
+number of valid nav sensors,int
+throttle status,float
+wind calculated,bool 0/1/empty
+TOD source for masad mode,
+TOD source for masad mode,
+pickle,bool 0/1 
+INS-GPS gps card fail,bool 0/1
+INS-GPS hardware fail,bool 0/1
+fuel temp,celcius or farenheit
+avdm system on or off,bool 1/0 
+COLOL limit,float
+initial fuel,float
+avdm bandwidth fail,bool 0/1
+forward mated type,int
+active mated ,bool 0/empty
+INS-GPS yaw angle fail,bool 0/1 
+takshal station number,int
+avdm mode,int (xx)
+fuel volume,float
+INS-GPS on or off,bool 0/1 
+INS-GPS mode,int
+INS-GPS fail,bool 0/1
+takshal status install,bool 0/1
+pitch,angle  
+roll,angle  
+rate of climb,int
+wind velocity,float
+GPS altitude,int
+wind direction,angle (xxx.xxx)
+bus voltage,volt (float)
+generator 1 current,volt (float)
+generator 2 current,volt (float)
+generator 1 voltage,volt (float)
+generator 2 voltage,volt (float)
+latitude,float (xx.xxxxxxxx)
+longitude,float (xx.xxxxxxxx)
+source filename,filename
+src insert,timestamp
+flight id,int  
+sat link loss inc,"int -every time component fails, this increments"
+main comm loss inc,"int -every time component fails, this increments"
+secondary comm loss inc,"int -every time component fails, this increments"
+INS-GPS fail inc,"int -every time component fails, this increments"
+gps1 loss,"int -every time component fails, this increments"
+gps2 loss,"int -every time component fails, this increments"
+uav on ground inc,"int -every time component fails, this increments"
+master link inc,"int -every time component fails, this increments"
+return home inc,"int -every time component fails, this increments"
+sat power inc,"int -every time component fails, this increments"
+pickle inc,"int -every time component fails, this increments"
+avdm power on off inc,"int -every time component fails, this increments"
+INS-GPS on off inc,"int -every time component fails, this increments"
+wow inc,"int -every time component fails, this increments"
+all three gps fail,"int -every time component fails, this increments"
+first sat link loss  ,timestamp
+first main comm loss  ,timestamp
+first secondary comm loss,timestamp
+first INS-GPS fail,timestamp
+first gps1 fail,timestamp
+first gps2 fail,timestamp
+first uav on gound,timestamp
+first master link fail,timestamp
+first return home,timestamp
+first time sat power on,timestamp
+first pickle time,timestamp
+first avdm start,timestamp
+first GPS-INS on off,timestamp
+first wow,timestamp
+first three gps fail,timestamp
+sat link loss more than 3m,bool TRUE/FALSE
+main comm loss more than 3m,bool TRUE/FALSE
+secondary comm loss more than 3m,bool TRUE/FALSE
+INS-GPS fail more than 3m,bool TRUE/FALSE
+gps1 fail more than 3m,bool TRUE/FALSE
+gps2 fail more than 3m,bool TRUE/FALSE
+three gps fail more than 3m,bool TRUE/FALSE
+uav on ground is active,bool TRUE/FALSE
+masker link is active,bool TRUE/FALSE
+return home is active,bool TRUE/FALSE
+sat power on is active,bool TRUE/FALSE
+pickle is active,bool TRUE/FALSE
+avdm power on off is active,bool TRUE/FALSE
+INS-GPS is on or off is active,bool TRUE/FALSE
+wow is active,bool TRUE/FALSE
+sat quality,High/MEDIUM/LOW
+PC1 CPU load,int 
+PC2 CPU load ,int
+back mated name,int
+flight distance,incrementing float
+main comm antenna chosen,int
+main comm mode,int
+main comm antenna angle,angle
+main comm submode,int
+main comm bandwidth,float
+main comm transmition  power,float
+main comm antenna chosen manually or auto,float
+mated depression ,angle
+mated yaw ,angle
+mated zoom,float
+station number for main comm,float
+station number for secondary comm,float
+primary video type,float
+mated laser use,bool 1/0/empty
+mated area code,bool 1/0/empty
+mated laser on,bool 1/0/empty
+oil temp,float
+mated mode,int 
+return home route loaded,bool 1/empty
+return home route updated,bool 1/empty
+master h,not known
+detonation engine warning,bool 0/1
+release h,bool 0/1
+main comm angle antenna upper antenna angle ,angle
+airbox temp,float
+airbox pressure,float
+main comm angle antenna under antenna angle ,angle
+oil pressure,float
+hydraulic pressure,float
+parking hyd pressure,float
+outside temp 1,float
+outside temp 2,float
+forward battery temp,float
+back battery temp,float
+non essential bus voltage,float
+refer volt,float
+essential bus voltage,float

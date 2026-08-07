@@ -1,12 +1,21 @@
-# Local smoke test of the combined image before exporting it for the closed
+# Local smoke test of the two-image setup before exporting it for the closed
 # network transfer.
 #
 #   docker compose up --build
 #   open http://localhost:8080
 
 services:
+  flytics-tileserver:
+    build:
+      context: ./tools
+      dockerfile: Dockerfile.tileserver
+    ports:
+      - "5500:5500"
+
   flytics-app:
     build:
       context: .
     ports:
       - "8080:8080"
+    depends_on:
+      - flytics-tileserver

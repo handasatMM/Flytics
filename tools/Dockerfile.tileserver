@@ -1,0 +1,25 @@
+# Offline map-tile server — reads tiles.mbtiles and serves /tiles/{z}/{x}/{y}.png.
+# No npm dependencies at all: tile-server.mjs only uses Node's built-in http/sqlite.
+# Its own image/pod, deliberately separate from the combined frontend+backend
+# image — a tile-data update or a tileserver restart never has to touch that
+# one, and vice versa.
+#
+# Build with this directory as the context (keeps the 600MB tiles.mbtiles out of
+# the combined image's build context):
+#   docker build -f tools/Dockerfile.tileserver -t flytics-tileserver:latest tools
+
+FROM node:24-alpine
+WORKDIR /app
+
+# tile-server.mjs resolves its own repo-root-relative path to the .mbtiles
+# file (`../tools/tiles.mbtiles` from its own location) — preserve that layout
+# inside the image instead of touching the script.
+COPY tile-server.mjs tools/tile-server.mjs
+COPY tiles.mbtiles tools/tiles.mbtiles
+
+RUN chgrp -R 0 /app && chmod -R g=u /app
+
+EXPOSE 5500
+USER 1000
+
+CMD ["node", "tools/tile-server.mjs"]

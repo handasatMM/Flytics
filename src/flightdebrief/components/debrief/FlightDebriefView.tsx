@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { StaticChart, downsamplePairs } from '../../../components/charts/base';
 import { StaticMapCanvas } from '../map/StaticMapCanvas';
 import { PHASE_COLORS, PHASE_LABELS } from '../../lib/flightPhases';
-import { DISCONNECT_EVENT_LABEL } from '../../lib/eventLog';
 import { platformLabel } from '../../lib/types';
 import { downloadFlightReportPdf } from '../../lib/api';
 import { captureFlightReportImages } from '../../lib/pdfExport';
@@ -10,27 +9,20 @@ import { TIME_AXIS } from '../../lib/chartAxis';
 import type { FlightDebriefBundle, FlightModeSegment } from '../../lib/apiTypes';
 import { EventLogTab } from './EventLogTab';
 import { CommsTab } from './CommsTab';
-import { ComponentsTab } from './ComponentsTab';
-import { BatteryTab } from './BatteryTab';
-import { FuelEngineTab } from './FuelEngineTab';
-import type { ChartKind, ProfileMetric } from './chartKinds';
+import type { CommsSubTab } from './CommsTab';
+import { PersonalDashboardTab } from './personalDashboard/PersonalDashboardTab';
+import type { ProfileMetric } from './chartKinds';
 
-type Tab = 'overview' | 'eventlog' | 'comms' | 'components' | 'battery' | 'fuelengine';
+type Tab = 'overview' | 'eventlog' | 'comms' | 'navigation' | 'maatadim' | 'personaldashboard';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'נתוני גיחה' },
   { id: 'eventlog', label: 'לוג אירועים' },
   { id: 'comms', label: 'תקשורת' },
-  { id: 'components', label: 'רכיבים' },
-  { id: 'battery', label: 'סוללה' },
-  { id: 'fuelengine', label: 'דלק ומנוע' },
+  { id: 'navigation', label: 'ניווט' },
+  { id: 'maatadim', label: 'מטע"דים' },
+  { id: 'personaldashboard', label: 'דאשבורד אישי' },
 ];
-
-const CHANNEL_TITLES: Record<'channel1' | 'channel2' | 'channel3', string> = {
-  channel1: 'איכות תקשורת ערוץ 1 לאורך זמן',
-  channel2: 'איכות תקשורת ערוץ 2 לאורך זמן',
-  channel3: 'איכות תקשורת ערוץ 3 לאורך זמן',
-};
 
 type Props = {
   flight: FlightDebriefBundle;
@@ -45,7 +37,7 @@ type Props = {
  */
 export function FlightDebriefView({ flight, onBack }: Props) {
   const [tab, setTab] = useState<Tab>('overview');
-  const [activeChart, setActiveChart] = useState<ChartKind>(null);
+  const [commsSubTab, setCommsSubTab] = useState<CommsSubTab>('main');
   const [profileMetrics, setProfileMetrics] = useState<Set<ProfileMetric>>(new Set());
   const [altitudeSourceId, setAltitudeSourceId] = useState(flight.raw.altitudeSeries[0]?.id);
   const [pdfState, setPdfState] = useState<'idle' | 'generating' | 'error'>('idle');
@@ -56,7 +48,6 @@ export function FlightDebriefView({ flight, onBack }: Props) {
   const modeSegments = flight.stats.flightModeSegments;
 
   const toggleProfileMetric = (metric: ProfileMetric) => {
-    setActiveChart(null);
     setProfileMetrics((prev) => {
       const next = new Set(prev);
       if (next.has(metric)) next.delete(metric); else next.add(metric);
@@ -64,17 +55,10 @@ export function FlightDebriefView({ flight, onBack }: Props) {
     });
   };
 
-  const selectChannel = (kind: ChartKind) => {
-    setProfileMetrics(new Set());
-    setActiveChart(kind);
-  };
-
-  const popoutVisible = profileMetrics.size > 0 || activeChart !== null;
-  const popoutTitle = profileMetrics.size > 0
-    ? (profileMetrics.has('altitude') && profileMetrics.has('speed')) ? 'גובה ומהירות לאורך זמן'
-      : profileMetrics.has('altitude') ? 'גובה לאורך זמן'
-      : 'מהירות לאורך זמן'
-    : activeChart ? CHANNEL_TITLES[activeChart] : '';
+  const popoutVisible = tab !== 'personaldashboard' && profileMetrics.size > 0;
+  const popoutTitle = (profileMetrics.has('altitude') && profileMetrics.has('speed')) ? 'גובה ומהירות לאורך זמן'
+    : profileMetrics.has('altitude') ? 'גובה לאורך זמן'
+    : 'מהירות לאורך זמן';
 
   const handleDownloadPdf = async () => {
     setPdfState('generating');
@@ -123,7 +107,7 @@ export function FlightDebriefView({ flight, onBack }: Props) {
 
       <div className="debrief-map-area">
         <div ref={mapWrapperRef} style={{ width: '100%', height: '100%' }}>
-          <StaticMapCanvas flight={flight} />
+          <StaticMapCanvas flight={flight} commsMode={tab === 'comms' ? commsSubTab : null} />
         </div>
 
         {popoutVisible && (
@@ -143,11 +127,11 @@ export function FlightDebriefView({ flight, onBack }: Props) {
                 ))}
               </div>
             )}
-            <StaticChart height={320} option={buildPopoutChartOption(flight, activeChart, profileMetrics, altitudeSourceId)} />
+            <StaticChart height={320} option={buildPopoutChartOption(flight, profileMetrics, altitudeSourceId)} />
           </div>
         )}
 
-        <div className="debrief-tab-panel">
+        <div className={`debrief-tab-panel${tab === 'personaldashboard' ? ' wide' : ''}`}>
           <div className="dialog-tabs">
             {TABS.map((t) => (
               <button
@@ -261,13 +245,15 @@ export function FlightDebriefView({ flight, onBack }: Props) {
           ) : tab === 'eventlog' ? (
             <EventLogTab flight={flight} />
           ) : tab === 'comms' ? (
-            <CommsTab flight={flight} activeChart={activeChart} onToggleChart={selectChannel} />
-          ) : tab === 'components' ? (
-            <ComponentsTab flight={flight} />
-          ) : tab === 'battery' ? (
-            <BatteryTab flight={flight} />
+            <CommsTab
+              flight={flight}
+              commsSubTab={commsSubTab}
+              onSelectCommsSubTab={setCommsSubTab}
+            />
+          ) : tab === 'personaldashboard' ? (
+            <PersonalDashboardTab flight={flight} />
           ) : (
-            <FuelEngineTab flight={flight} />
+            <div className="debrief-tab-placeholder">בבנייה</div>
           )}
         </div>
       </div>
@@ -319,85 +305,47 @@ function formatTime(sec: number): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** Builds the popout chart option for whichever tile/channel is currently selected.
- * `profileMetrics` (altitude/speed toggled independently from the Overview tab) takes
- * priority over `activeChart` (comms-channel selection) — the two are kept mutually
- * exclusive by the caller, but checking metrics first keeps this function correct even
- * if that ever changes. */
+/** Builds the popout chart option for whichever profile metric(s) (altitude/speed)
+ * are currently toggled from the Overview tab — the popout is only ever shown
+ * while at least one is on (see `popoutVisible`). */
 function buildPopoutChartOption(
   flight: FlightDebriefBundle,
-  activeChart: ChartKind,
   profileMetrics: Set<ProfileMetric>,
   altitudeSourceId?: string,
 ) {
   const times = Float64Array.from(flight.raw.timeSec, (t) => t * 1000);
 
-  if (profileMetrics.size > 0) {
-    const showAltitude = profileMetrics.has('altitude');
-    const showSpeed = profileMetrics.has('speed');
-    const altitudeValues = flight.raw.altitudeSeries.find((s) => s.id === altitudeSourceId)?.values ?? flight.raw.altitude;
-    const altitudeColor = '#2ecc71';
-    const speedColor = '#3498db';
+  const showAltitude = profileMetrics.has('altitude');
+  const showSpeed = profileMetrics.has('speed');
+  const altitudeValues = flight.raw.altitudeSeries.find((s) => s.id === altitudeSourceId)?.values ?? flight.raw.altitude;
+  const altitudeColor = '#2ecc71';
+  const speedColor = '#3498db';
 
-    const yAxis: Record<string, unknown>[] = [];
-    const series: Record<string, unknown>[] = [];
-    if (showAltitude) {
-      series.push({
-        name: 'גובה', type: 'line' as const, showSymbol: false, smooth: true, yAxisIndex: yAxis.length,
-        lineStyle: { color: altitudeColor },
-        data: downsamplePairs(times, altitudeValues),
-      });
-      yAxis.push({ type: 'value' as const, name: 'ft', position: 'left' as const, axisLine: { lineStyle: { color: altitudeColor } } });
-    }
-    if (showSpeed) {
-      series.push({
-        name: 'מהירות', type: 'line' as const, showSymbol: false, smooth: true, yAxisIndex: yAxis.length,
-        lineStyle: { color: speedColor },
-        data: downsamplePairs(times, flight.raw.speedKmh),
-      });
-      yAxis.push({ type: 'value' as const, name: 'קמ"ש', position: showAltitude ? 'right' as const : 'left' as const, axisLine: { lineStyle: { color: speedColor } } });
-    }
-    const bothShown = showAltitude && showSpeed;
-
-    return {
-      grid: { bottom: bothShown ? 56 : 32 },
-      xAxis: TIME_AXIS,
-      yAxis,
-      ...(bothShown ? { legend: { data: ['גובה', 'מהירות'], bottom: 4 } } : {}),
-      series,
-    };
+  const yAxis: Record<string, unknown>[] = [];
+  const series: Record<string, unknown>[] = [];
+  if (showAltitude) {
+    series.push({
+      name: 'גובה', type: 'line' as const, showSymbol: false, smooth: true, yAxisIndex: yAxis.length,
+      lineStyle: { color: altitudeColor },
+      data: downsamplePairs(times, altitudeValues),
+    });
+    yAxis.push({ type: 'value' as const, name: 'ft', position: 'left' as const, axisLine: { lineStyle: { color: altitudeColor } } });
   }
-
-  const kind = activeChart as NonNullable<ChartKind>;
-  const isChannel = kind === 'channel1' || kind === 'channel2' || kind === 'channel3';
-
-  // Reference lines for the overall (channel-1-defined) disconnection instants, shown
-  // on any channel's chart so a dip can be read against the flight's real event log —
-  // pulled from the already-computed event log rather than recomputing.
-  const markLineData = isChannel
-    ? flight.stats.eventLog
-        .filter((ev) => ev.label === DISCONNECT_EVENT_LABEL)
-        .map((ev) => ({
-          xAxis: ev.timeSec * 1000,
-          lineStyle: { color: '#e74c3c', type: 'dashed' as const, width: 1 },
-          label: { show: false },
-        }))
-    : [];
-
-  const values = kind === 'channel1' ? flight.raw.channel1Quality
-    : kind === 'channel2' ? flight.raw.channel2Quality
-    : flight.raw.channel3Quality;
-  const color = '#9b59b6';
+  if (showSpeed) {
+    series.push({
+      name: 'מהירות', type: 'line' as const, showSymbol: false, smooth: true, yAxisIndex: yAxis.length,
+      lineStyle: { color: speedColor },
+      data: downsamplePairs(times, flight.raw.speedKmh),
+    });
+    yAxis.push({ type: 'value' as const, name: 'קמ"ש', position: showAltitude ? 'right' as const : 'left' as const, axisLine: { lineStyle: { color: speedColor } } });
+  }
+  const bothShown = showAltitude && showSpeed;
 
   return {
+    grid: { bottom: bothShown ? 56 : 32 },
     xAxis: TIME_AXIS,
-    yAxis: { type: 'value' as const },
-    series: [{
-      type: 'line' as const, showSymbol: false, smooth: true,
-      lineStyle: { color },
-      areaStyle: { color: `${color}26` },
-      data: downsamplePairs(times, values),
-      ...(markLineData.length > 0 ? { markLine: { symbol: ['none', 'none'], data: markLineData } } : {}),
-    }],
+    yAxis,
+    ...(bothShown ? { legend: { data: ['גובה', 'מהירות'], bottom: 4 } } : {}),
+    series,
   };
 }

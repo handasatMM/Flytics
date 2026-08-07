@@ -8,16 +8,25 @@ produces an identically-shaped bundle.
 
 from __future__ import annotations
 
+import dataclasses
+
+import numpy as np
+
 from app.lib.battery_stats import compute_battery_stats
 from app.lib.comms_stats import compute_comms_stats
 from app.lib.components_status import compute_component_statuses
 from app.lib.event_log import compute_event_log
-from app.lib.fd_types import FlightDebriefDataset, FlightDebriefDatasetMeta
+from app.lib.fd_types import FlightDebriefDataset, FlightDebriefDatasetMeta, FlightDebriefRawColumns
 from app.lib.flight_mode_segments import compute_flight_mode_segments
 from app.lib.flight_phases import compute_flight_phase_segments
 from app.lib.fuel_engine_stats import compute_fuel_consumption_series, compute_fuel_engine_stats
 from app.lib.overview_stats import compute_overview_stats
 from app.lib.stats_utils import has_any_finite
+
+# Every FlightDebriefRawColumns field except `extras` itself — used to re-key
+# already-parsed role values back onto their original CSV column name (or, for
+# demo flights with no mapping, to expose them keyed by role name directly).
+_RAW_FIELD_NAMES = {f.name for f in dataclasses.fields(FlightDebriefRawColumns) if f.name != "extras"}
 
 
 def _meta_to_dict(meta: FlightDebriefDatasetMeta) -> dict[str, object]:
@@ -64,6 +73,44 @@ def _altitude_series(raw) -> list[dict[str, object]]:
     return sources
 
 
+def _column_entry(label: str, value: object) -> dict[str, object]:
+    if isinstance(value, np.ndarray):
+        return {"kind": "numeric", "label": label, "values": value.tolist()}
+    return {"kind": "string", "label": label, "values": list(value)}
+
+
+def _columns_by_name(flight: FlightDebriefDataset) -> dict[str, dict[str, object]]:
+    """Every raw CSV column, keyed by its literal original header — the data
+    source for the personal-dashboard tab, which binds cards directly to raw
+    columns rather than the app's internal roles."""
+    raw = flight.raw
+    meta = flight.meta
+    role_by_column: dict[str, str] = meta.mapping.get("roleByColumn", {}) if meta.mapping else {}
+
+    out: dict[str, dict[str, object]] = {}
+    if role_by_column:
+        # Real CSV import: re-key each already-parsed role field back to its
+        # ORIGINAL CSV column name. `date`/`time`/`timestamp` role ids have no
+        # matching field on FlightDebriefRawColumns (they only ever fed
+        # timeSec), so they're silently skipped here via the _RAW_FIELD_NAMES
+        # check — intentional, not a bug.
+        for original_col, role_id in role_by_column.items():
+            if role_id not in _RAW_FIELD_NAMES:
+                continue
+            out[original_col] = _column_entry(role_id, getattr(raw, role_id))
+    else:
+        # Demo flights: no CSV, no mapping — still expose every raw field so
+        # the dashboard works against demo data too, keyed by field name.
+        for role_id in _RAW_FIELD_NAMES:
+            out[role_id] = _column_entry(role_id, getattr(raw, role_id))
+
+    for original_col, extra in raw.extras.items():
+        values = extra.values.tolist() if isinstance(extra.values, np.ndarray) else list(extra.values)
+        out[original_col] = {"kind": extra.kind, "label": extra.label, "values": values}
+
+    return out
+
+
 def build_flight_bundle(flight: FlightDebriefDataset) -> dict[str, object]:
     raw = flight.raw
     meta = flight.meta
@@ -80,6 +127,7 @@ def build_flight_bundle(flight: FlightDebriefDataset) -> dict[str, object]:
         "channel1Quality": raw.channel1Quality.tolist(),
         "channel2Quality": raw.channel2Quality.tolist(),
         "channel3Quality": raw.channel3Quality.tolist(),
+        "columnsByName": _columns_by_name(flight),
     }
 
     battery_available = _role_mapped(meta, "batteryVoltage")

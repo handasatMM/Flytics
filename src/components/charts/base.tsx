@@ -191,7 +191,17 @@ export function TimeCursorChart({
   );
 }
 
-export function StaticChart({ option, height = 220 }: { option: EChartsOption; height?: number }) {
+export function StaticChart({
+  option, height = 220, notMerge = false,
+}: {
+  option: EChartsOption;
+  height?: number;
+  /** Set true when the series count/identity can shrink between updates
+   * (e.g. a user removing a series) - echarts' default merge mode only
+   * overwrites series it can match against the previous option, so a
+   * series dropped from a shorter array would otherwise linger on screen. */
+  notMerge?: boolean;
+}) {
   const ref = useRef<ReactECharts>(null);
   const opt = useMemo(() => mergeDefaults(option), [option]);
   return (
@@ -200,7 +210,7 @@ export function StaticChart({ option, height = 220 }: { option: EChartsOption; h
         ref={ref}
         option={opt}
         style={{ height, width: '100%' }}
-        notMerge={false}
+        notMerge={notMerge}
         lazyUpdate
         opts={{ renderer: 'canvas' }}
       />

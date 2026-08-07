@@ -143,17 +143,33 @@ def parse_flights_from_csv(
         if rid in core_by_role:
             core_by_role[rid] = col
 
-    # Unmapped ("extra") columns are never read again after this point — they
-    # only ever fed `raw.extras`, which nothing in build_flight_bundle.py (the
-    # code that actually assembles the API response) reads. Free their parsed
-    # string columns now rather than carrying every unused column in the
-    # customer's file through the rest of parsing — for a wide real-world CSV
-    # with several unmapped columns, this is dead weight scaled by row count
-    # for no benefit.
+    # Unmapped ("extra") columns feed `raw.extras`, which build_flight_bundle.py
+    # re-exposes to the frontend keyed by original column name (personal
+    # dashboard cards bind to raw CSV columns directly, not app roles) — so
+    # each one's values are captured here, using the storage type already
+    # decided above in extras_mapping, before the source string column is
+    # freed (still freed immediately after capture, same as before).
+    extras_by_column = {e.column: e for e in extras_mapping}
+    extras_data: dict[str, dict[str, object]] = {}
     mapped_columns = set(role_by_column)
     for col in list(table.data):
-        if col not in mapped_columns:
-            del table.data[col]
+        if col in mapped_columns:
+            continue
+        values = table.data[col]
+        ex = extras_by_column[col]
+        if ex.storage == "Float64":
+            extras_data[col] = {
+                "kind": "numeric",
+                "label": ex.label or col,
+                "values": np.array([_parse_number_safe(v) for v in values], dtype=np.float64),
+            }
+        else:
+            extras_data[col] = {
+                "kind": "string",
+                "label": ex.label or col,
+                "values": list(values),
+            }
+        del table.data[col]
 
     # Built column-by-column straight from table.data rather than iterating
     # row-by-row — the old approach required a Python dict per CSV row for
@@ -189,10 +205,7 @@ def parse_flights_from_csv(
         else:
             core_columns[role_id] = np.array(g, dtype=np.float64)
 
-    # extras_mapping's column *names* still flow into meta.mapping.extraColumns
-    # (via ConfirmedMapping/validate_mapping above) — only the per-row values
-    # were ever unused, so `extras` here is always empty now.
-    raw = assemble_raw_columns(core_columns, {})
+    raw = assemble_raw_columns(core_columns, extras_data)
     if len(raw.timeSec) == 0:
         raise HttpError(400, "INVALID_TIME", "No rows parsed.")
     sanitize_monotonic_time_sec(raw.timeSec)

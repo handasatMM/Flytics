@@ -14,6 +14,14 @@ export type AltitudeSeries = {
   values: number[];
 };
 
+/** One raw CSV column's values, keyed by its literal original header — the
+ * personal-dashboard tab binds cards to these directly, not app roles. */
+export type FlightDebriefColumnEntry = {
+  kind: 'numeric' | 'string';
+  label: string;
+  values: (number | null)[] | string[];
+};
+
 export type FlightDebriefRawSeries = {
   timeSec: number[];
   lat: number[];
@@ -30,6 +38,9 @@ export type FlightDebriefRawSeries = {
   channel1Quality: number[];
   channel2Quality: number[];
   channel3Quality: number[];
+  /** Every raw CSV column (mapped or not), keyed by its literal original
+   * header — feeds the personal-dashboard tab's column picker. */
+  columnsByName: Record<string, FlightDebriefColumnEntry>;
 };
 
 export type OverviewStats = {
