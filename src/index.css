@@ -724,6 +724,17 @@ svg.leaflet-image-layer.leaflet-interactive path {
   box-sizing: border-box
 }
 
+/* Self-hosted (no Google Fonts CDN — must work on an air-gapped network).
+   Variable font: one file covers the whole 300-900 weight range, including
+   Hebrew glyphs, so every existing font-weight in this file just works. */
+@font-face {
+  font-family: 'Rubik';
+  src: url('/fonts/Rubik-Variable.ttf') format('truetype');
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap
+}
+
 html {
   /* Fluid root font-size: every `rem` in this file scales from this instead of
      assuming a fixed screen size. Clamped so text never goes unreadably small
@@ -737,7 +748,7 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif;
+  font-family: 'Rubik', -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif;
   background: #0b1016;
   color: #cbd5e1;
   overflow: hidden
@@ -1541,8 +1552,7 @@ select {
 
 .sheet-role-tag {
   color: #3498db;
-  font-weight: 400;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif
+  font-weight: 400
 }
 
 .sd-select {
@@ -2637,33 +2647,80 @@ select {
   position: relative;
   min-height: 100vh;
   background: #0a0e14;
-  overflow: hidden
+  overflow: hidden;
+  display: flex;
+  flex-direction: column
 }
 
-/* Soft ambient glows — purely visual, aria-hidden. */
+/* Faint engineering-grid texture instead of glassy color blobs — reads as a
+   real data product rather than a marketing splash. */
+.landing-grid-texture {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(148, 163, 184, .07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, .07) 1px, transparent 1px);
+  background-size: 2.75rem 2.75rem;
+  -webkit-mask-image: radial-gradient(ellipse 60% 55% at 50% 0%, #000 0%, transparent 75%);
+  mask-image: radial-gradient(ellipse 60% 55% at 50% 0%, #000 0%, transparent 75%)
+}
+
 .landing-glow {
   position: absolute;
-  border-radius: 50%;
-  filter: blur(3.75rem);
+  z-index: 0;
+  top: -14rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 56rem;
+  height: 30rem;
   pointer-events: none;
-  animation: landing-glow-drift 12s ease-in-out infinite
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(52, 152, 219, .16), transparent 72%)
 }
 
-.landing-glow-blue {
-  width: 38.75rem;
-  height: 38.75rem;
-  top: -10rem;
-  left: -6.25rem;
-  background: radial-gradient(circle, rgba(52, 152, 219, .35), transparent 70%)
+.landing-header {
+  position: relative;
+  z-index: 1;
+  max-width: 80rem;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.5rem 3rem 0
 }
 
-.landing-glow-warm {
-  width: 42.5rem;
-  height: 42.5rem;
-  top: 26.25rem;
-  left: 4%;
-  background: radial-gradient(circle, rgba(230, 126, 34, .2), transparent 70%);
-  animation-delay: -6s
+.landing-header-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  letter-spacing: -.01em
+}
+
+.landing-header-logo {
+  width: 2.5rem;
+  height: 2.5rem;
+  object-fit: contain
+}
+
+.landing-header-tag {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  color: #64748b
+}
+
+.landing-header-tag-badge {
+  width: 1.75rem;
+  height: 1.75rem;
+  object-fit: cover;
+  border-radius: 50%
 }
 
 .landing-hero {
@@ -2671,12 +2728,14 @@ select {
   z-index: 1;
   max-width: 80rem;
   margin: 0 auto;
-  min-height: 78vh;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: 1.05fr .95fr;
   gap: 3.5rem;
   align-items: center;
-  padding: 2.5rem 3rem
+  padding: 3.5rem 3rem
 }
 
 .landing-text-col {
@@ -2684,36 +2743,16 @@ select {
   flex-direction: column;
   align-items: flex-start;
   gap: 1.375rem;
-  animation: landing-fade-up .6s ease-out both
-}
-
-.landing-badge {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  background: rgba(148, 163, 184, .08);
-  border: 1px solid rgba(148, 163, 184, .18);
-  border-radius: 62.4375rem;
-  padding: 0.375rem 0.875rem 0.375rem 0.5rem;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: #cbd5e1
-}
-
-.landing-badge-logo {
-  width: 1.25rem;
-  height: 1.25rem;
-  object-fit: contain
+  animation: landing-fade-up .5s ease-out both
 }
 
 .landing-headline {
-  display: flex;
-  flex-direction: column;
   margin: 0;
-  font-size: clamp(2.125rem, 4.6vw, 3.625rem);
+  max-width: 20ch;
+  font-size: clamp(2rem, 3.6vw, 2.875rem);
   font-weight: 800;
-  line-height: 1.16;
-  letter-spacing: -.01em;
+  line-height: 1.22;
+  letter-spacing: -.015em;
   color: #f8fafc
 }
 
@@ -2727,85 +2766,90 @@ select {
 
 .landing-cta-row {
   display: flex;
-  gap: 0.75rem;
+  align-items: center;
+  gap: 1.5rem;
   margin-top: 0.375rem
 }
 
-.landing-cta {
+.landing-cta-primary {
   font-size: 0.9063rem;
   font-weight: 700;
-  border-radius: 62.4375rem;
-  padding: 0.8125rem 1.625rem;
+  border-radius: 0.625rem;
+  padding: 0.8125rem 1.75rem;
   cursor: pointer;
-  transition: transform .15s, box-shadow .15s, background .15s, border-color .15s
-}
-
-.landing-cta-primary {
   background: #3498db;
   border: 1px solid #3498db;
   color: #fff;
-  box-shadow: 0 0.5rem 1.5rem rgba(52, 152, 219, .35)
+  box-shadow: 0 0.5rem 1.5rem rgba(52, 152, 219, .3);
+  transition: transform .15s, box-shadow .15s, background .15s
 }
 
 .landing-cta-primary:hover {
   background: #4aa8e6;
-  transform: translateY(-0.125rem)
+  transform: translateY(-0.0625rem)
 }
 
-.landing-cta-secondary {
-  background: transparent;
-  border: 1px solid #334155;
-  color: #e2e8f0
-}
-
-.landing-cta-secondary:hover {
-  border-color: #64748b;
-  transform: translateY(-0.125rem)
-}
-
-.landing-mockup {
+/* Single grounded "device frame" panel — a window-chrome header plus real
+   content sells this as software, not a decorative floating-card collage. */
+.landing-panel {
   position: relative;
-  height: 28.75rem;
-  animation: landing-fade-up .7s ease-out both;
-  animation-delay: .1s
-}
-
-.landing-mockup-card {
-  position: absolute;
-  background: rgba(20, 28, 40, .72);
-  border: 1px solid rgba(148, 163, 184, .16);
-  border-radius: 0.875rem;
-  backdrop-filter: blur(0.625rem);
-  box-shadow: 0 1.25rem 3.125rem rgba(0, 0, 0, .35);
-  padding: 0.875rem 1rem
-}
-
-.landing-mockup-main {
-  inset: 12% 6% 20% 16%;
   display: flex;
   flex-direction: column;
-  gap: 0.625rem
+  background: #0e1520;
+  border: 1px solid rgba(148, 163, 184, .16);
+  border-radius: 0.875rem;
+  box-shadow: 0 1.5rem 3.75rem rgba(0, 0, 0, .4);
+  overflow: hidden;
+  animation: landing-fade-up .6s ease-out both;
+  animation-delay: .08s
 }
 
-.landing-mockup-main-title {
+.landing-panel-chrome {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.75rem 0.875rem;
+  border-bottom: 1px solid rgba(148, 163, 184, .12)
+}
+
+.landing-panel-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: #2b3646
+}
+
+.landing-panel-chrome-title {
+  margin-inline-start: 0.5rem;
   font-size: 0.75rem;
   font-weight: 600;
-  color: #94a3b8
-}
-
-.landing-mockup-route {
-  flex: 1;
-  width: 100%
-}
-
-.landing-mockup-legend {
-  display: flex;
-  gap: 0.75rem;
-  font-size: 0.625rem;
   color: #64748b
 }
 
-.landing-mockup-legend-dot {
+.landing-panel-body {
+  position: relative;
+  padding: 1.25rem 1.25rem 0.5rem
+}
+
+.landing-panel-route {
+  width: 100%;
+  height: 9.375rem
+}
+
+.landing-panel-gridline {
+  stroke: rgba(148, 163, 184, .1);
+  stroke-width: 1
+}
+
+.landing-panel-legend {
+  display: flex;
+  gap: 0.875rem;
+  margin-top: 0.5rem;
+  font-size: 0.6875rem;
+  color: #64748b
+}
+
+.landing-panel-legend-dot {
   display: inline-block;
   width: 0.4375rem;
   height: 0.4375rem;
@@ -2813,48 +2857,42 @@ select {
   margin-inline-end: 0.25rem
 }
 
-.landing-mockup-stat1 {
-  top: 2%;
-  inset-inline-end: -2%;
-  width: 11rem;
-  transform: rotate(2deg)
+.landing-panel-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid rgba(148, 163, 184, .12)
 }
 
-.landing-mockup-stat2 {
-  bottom: -2%;
-  inset-inline-start: -4%;
-  width: 11.875rem;
-  transform: rotate(-2deg)
+.landing-panel-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.875rem 1.25rem;
+  border-inline-start: 1px solid rgba(148, 163, 184, .12)
 }
 
-.landing-mockup-stat3 {
-  top: -4%;
-  inset-inline-start: 20%;
-  width: 10.5rem;
-  transform: rotate(-3deg)
+.landing-panel-stat:first-child {
+  border-inline-start: none
 }
 
-.landing-mockup-stat-label {
+.landing-panel-stat-label {
   font-size: 0.6875rem;
-  color: #94a3b8;
-  margin-bottom: 0.25rem
+  color: #64748b
 }
 
-.landing-mockup-stat-value {
-  font-size: 1.5rem;
+.landing-panel-stat-value {
+  font-size: 1.375rem;
   font-weight: 700;
   color: #f1f5f9;
   font-variant-numeric: tabular-nums
 }
 
-.landing-mockup-stat-value.good {
+.landing-panel-stat-value.good {
   color: #2ecc71
 }
 
-.landing-mockup-sparkline {
-  width: 100%;
-  height: 2rem;
-  margin-top: 0.375rem
+.landing-panel-stat-value.warn {
+  color: #eab308
 }
 
 .landing-modules {
@@ -2862,7 +2900,8 @@ select {
   z-index: 1;
   max-width: 80rem;
   margin: 0 auto;
-  padding: 2rem 3rem 4rem;
+  width: 100%;
+  padding: 2rem 3rem 5rem;
   border-top: 1px solid rgba(148, 163, 184, .12)
 }
 
@@ -2905,10 +2944,15 @@ select {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.125rem;
-  border-radius: 50%;
+  border-radius: 0.625rem;
   background: rgba(52, 152, 219, .12);
-  border: 1px solid rgba(52, 152, 219, .3)
+  border: 1px solid rgba(52, 152, 219, .3);
+  color: #3498db
+}
+
+.landing-module-card-icon svg {
+  width: 1.25rem;
+  height: 1.25rem
 }
 
 .landing-module-card-label {
@@ -2951,22 +2995,36 @@ select {
   transform: translateX(-0.25rem)
 }
 
+.landing-footer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1.25rem 1.5rem 1.75rem;
+  font-size: 0.75rem;
+  color: #475569
+}
+
+.landing-footer-sep {
+  color: #334155
+}
+
 @keyframes landing-fade-up {
   from { opacity: 0; transform: translateY(0.875rem) }
   to { opacity: 1; transform: translateY(0) }
 }
 
-@keyframes landing-glow-drift {
-  0%, 100% { transform: translate(0, 0) scale(1) }
-  50% { transform: translate(1.25rem, -1rem) scale(1.06) }
-}
-
 @media (max-width: 53.75em) {
+  .landing-header {
+    padding: 1.25rem 1.5rem 0
+  }
+
   .landing-hero {
     grid-template-columns: 1fr;
     gap: 2.5rem;
-    padding: 2rem 1.5rem;
-    min-height: 0
+    padding: 2.5rem 1.5rem
   }
 
   .landing-text-col {
@@ -2974,34 +3032,22 @@ select {
     text-align: center
   }
 
+  .landing-headline {
+    max-width: none
+  }
+
   .landing-cta-row {
     justify-content: center
   }
 
-  .landing-mockup {
+  .landing-panel {
     width: 100%;
     max-width: 26.25rem;
-    justify-self: center;
-    height: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 0.875rem
-  }
-
-  /* Absolute overlapping cards only work at the wider desktop mockup size —
-     below that they collide, so mobile stacks them as plain flow instead. */
-  .landing-mockup-card {
-    position: static !important;
-    width: 100% !important;
-    transform: none !important
-  }
-
-  .landing-mockup-main {
-    height: 13.75rem
+    justify-self: center
   }
 
   .landing-modules {
-    padding: 1.5rem 1.5rem 2.5rem
+    padding: 1.5rem 1.5rem 3.5rem
   }
 
   .landing-modules-grid {
@@ -3016,7 +3062,7 @@ select {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing-glow, .landing-text-col, .landing-mockup {
+  .landing-text-col, .landing-panel {
     animation: none !important;
     opacity: 1
   }
