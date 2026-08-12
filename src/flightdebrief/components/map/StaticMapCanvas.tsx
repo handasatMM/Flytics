@@ -5,7 +5,7 @@ import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef } from 'react';
 import type { FlightDebriefBundle, FlightDebriefColumnEntry } from '../../lib/apiTypes';
 import { PHASE_COLORS } from '../../lib/flightPhases';
-import { findColumn } from '../../lib/columnLookup';
+import { columnForRole } from '../../lib/columnLookup';
 import type { CommsSubTab } from '../debrief/CommsTab';
 
 /**
@@ -42,6 +42,10 @@ function resolveTileConfig(): { url: string | null; minZoom: number; maxZoom: nu
 // Default view: eastern Mediterranean, matching the search-screen mockup.
 const DEFAULT_CENTER: [number, number] = [32.3, 33.5];
 const DEFAULT_ZOOM = 6;
+
+// Hoverable dots drawn per flight-phase/mode segment. Beyond this the markers
+// are visually indistinguishable but each still costs a Leaflet layer.
+const MAX_DOTS_PER_SEGMENT = 1500;
 
 // A gap this long between two consecutive rows means the aircraft simply
 // wasn't sending data - the row-to-row distance on the map is not a real
@@ -115,12 +119,16 @@ function buildCommsDotStyles(
   const { columnsByName, altitude } = flight.raw;
   const styles = new Map<number, DotStyle>();
 
-  const mainConn = findColumn(columnsByName, 'main communication');
-  const strength = findColumn(columnsByName, 'main communication reception strength');
-  const upperAngle = findColumn(columnsByName, 'main comm angle antenna upper antenna angle');
-  const underAngle = findColumn(columnsByName, 'main comm angle antenna under antenna angle');
-  const secConn = findColumn(columnsByName, 'secondary communication');
-  const satQuality = findColumn(columnsByName, 'sat quality');
+  // Resolved through the configured role mapping, NOT by literal header name.
+  // These were the sample schema's own English names; against any other source
+  // every lookup missed, so the comms map drew every point in the muted colour
+  // and the tab looked empty.
+  const mainConn = columnForRole(flight, 'link1Loss');
+  const strength = columnForRole(flight, 'channel1Quality');
+  const secConn = columnForRole(flight, 'link2Loss');
+  const satQuality = columnForRole(flight, 'channel3Quality');
+  const upperAngle = columnForRole(flight, 'antennaAngleUpper');
+  const underAngle = columnForRole(flight, 'antennaAngleLower');
 
   const connectedStrengths = validIdx
     .filter((i) => !isFailValue(rawValueAt(mainConn, i)))
@@ -171,17 +179,47 @@ function buildCommsDotStyles(
 // Raw 0/1 column backing each sub-tab's own connection state (1 = fail).
 // This is deliberately the boolean connection column, not `sat quality`
 // (which only says how good an already-live sat link is).
-const COMMS_RAW_CONN_COLUMN: Record<CommsSubTab, string> = {
-  main: 'main communication',
-  secondary: 'secondary communication',
-  sat: 'satelite communication',
+const COMMS_CONN_ROLE: Record<CommsSubTab, string> = {
+  main: 'link1Loss',
+  secondary: 'link2Loss',
+  sat: 'satLinkLoss',
 };
+
+/** Per-sample dot colour for a comms sub-tab.
+ *
+ * Exported so the PDF draws the same colours the user was just looking at,
+ * derived from the same thresholds rather than a second copy of the rules —
+ * a duplicate would drift the moment either side changed. */
+export function buildCommsDotColors(
+  mode: CommsSubTab, validIdx: number[], flight: FlightDebriefBundle,
+): Map<number, { color: string; muted: boolean }> {
+  const out = new Map<number, { color: string; muted: boolean }>();
+  for (const [i, style] of buildCommsDotStyles(mode, validIdx, flight)) {
+    out.set(i, { color: style.color, muted: style.muted });
+  }
+  return out;
+}
+
+/** The route's colour segments: the reported flight-mode segments when the
+ * source provides them, otherwise the derived climb/cruise/descent phases.
+ * Shared with the PDF export for the same reason as the dot colours above. */
+export function buildRouteSegments(
+  flight: FlightDebriefBundle,
+): { startIdx: number; endIdx: number; color: string }[] {
+  const modeSegments = flight.stats.flightModeSegments;
+  if (modeSegments && modeSegments.length > 0) {
+    return modeSegments.map((s) => ({ startIdx: s.startIdx, endIdx: s.endIdx, color: s.colorHex }));
+  }
+  return flight.stats.flightPhases.map(
+    (s) => ({ startIdx: s.startIdx, endIdx: s.endIdx, color: PHASE_COLORS[s.phase] }),
+  );
+}
 
 /** Indices where the active channel itself was down (raw value 1). These
  * points render as a real gap in the trail - same treatment as a timestamp
  * gap - since the currently-viewed channel had no signal there. */
-function buildCommsBlankSet(mode: CommsSubTab, validIdx: number[], flight: FlightDebriefBundle): Set<number> {
-  const conn = findColumn(flight.raw.columnsByName, COMMS_RAW_CONN_COLUMN[mode]);
+export function buildCommsBlankSet(mode: CommsSubTab, validIdx: number[], flight: FlightDebriefBundle): Set<number> {
+  const conn = columnForRole(flight, COMMS_CONN_ROLE[mode]);
   const blank = new Set<number>();
   for (const i of validIdx) {
     if (isFailValue(rawValueAt(conn, i))) blank.add(i);
@@ -194,9 +232,14 @@ type Props = {
   /** When set, every dot on the map is colored by that comm channel's
    * signal/quality instead of flight-phase, with a tailored hover tooltip. */
   commsMode?: CommsSubTab | null;
+  /** Hands the live Leaflet instance out (and `null` on unmount).
+   * The PDF export needs it to project lat/lon to pixels so it can draw the
+   * route onto its own capture — screenshotting Leaflet's SVG overlay was
+   * unreliable and produced a wrong trail. */
+  onMapReady?: (map: LeafletMap | null) => void;
 };
 
-export function StaticMapCanvas({ flight, commsMode = null }: Props) {
+export function StaticMapCanvas({ flight, commsMode = null, onMapReady }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const routeLayerRef = useRef<LayerGroup | null>(null);
@@ -228,7 +271,12 @@ export function StaticMapCanvas({ flight, commsMode = null }: Props) {
     }
 
     mapRef.current = map;
-    return () => { map.remove(); mapRef.current = null; };
+    onMapReady?.(map);
+    return () => {
+      onMapReady?.(null);
+      map.remove();
+      mapRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -244,12 +292,9 @@ export function StaticMapCanvas({ flight, commsMode = null }: Props) {
     // take priority over the guessed climb/cruise/descent phases when present.
     // In comms mode, the whole route is treated as one segment - color comes
     // from the per-point comms style instead of flight phase.
-    const modeSegments = flight.stats.flightModeSegments;
     const segments = commsMode
       ? [{ startIdx: 0, endIdx: lat.length - 1, color: '' }]
-      : modeSegments && modeSegments.length > 0
-        ? modeSegments.map((s) => ({ startIdx: s.startIdx, endIdx: s.endIdx, color: s.colorHex }))
-        : flight.stats.flightPhases.map((s) => ({ startIdx: s.startIdx, endIdx: s.endIdx, color: PHASE_COLORS[s.phase] }));
+      : buildRouteSegments(flight);
     const validIdx: number[] = [];
     for (let i = 0; i < lat.length; i++) {
       if (Number.isFinite(lat[i]) && Number.isFinite(lon[i])) validIdx.push(i);
@@ -310,9 +355,29 @@ export function StaticMapCanvas({ flight, commsMode = null }: Props) {
           runStart = k + 1;
         }
       }
-      for (const i of segIdx) {
+      // One Leaflet layer per sample is what made a long flight's map crawl:
+      // a 50,000-row flight created 50,000 interactive CircleMarkers, each with
+      // its own DOM node and event handlers, and every pan or zoom had to
+      // touch all of them. The trail itself stays at full resolution — it is a
+      // handful of Polylines and costs nothing — so the flown path is still
+      // drawn from every real fix; only the hoverable dots are thinned.
+      //
+      // Dots that carry meaning are kept regardless of the stride: the samples
+      // either side of a data gap, and (in comms mode) any point whose colour
+      // differs from its neighbour, so a brief signal drop is never thinned
+      // away. At these densities the dots overlap into a solid line anyway.
+      const dotStride = Math.max(1, Math.ceil(segIdx.length / MAX_DOTS_PER_SEGMENT));
+      for (let k = 0; k < segIdx.length; k++) {
+        const i = segIdx[k];
         const gapDuration = gapDurationByIdx.get(i);
         const commsStyle = commsDotStyles?.get(i);
+        if (dotStride > 1) {
+          const prevStyle = k > 0 ? commsDotStyles?.get(segIdx[k - 1]) : undefined;
+          const colourChanged = !!commsStyle && !!prevStyle && commsStyle.color !== prevStyle.color;
+          const isEdge = k === 0 || k === segIdx.length - 1;
+          const keep = k % dotStride === 0 || gapDuration !== undefined || colourChanged || isEdge;
+          if (!keep) continue;
+        }
         const color = commsStyle ? commsStyle.color : seg.color;
         const dot = new CircleMarker([lat[i], lon[i]], {
           radius: commsStyle?.muted ? 1.8 : 2.5, weight: 0, color, fillColor: color, fillOpacity: commsStyle?.muted ? 0.6 : 1,

@@ -1,8 +1,17 @@
 """
 Server-side PDF report for a single flight debrief — a plain, black-and-white,
-printable document mirroring the app's tabs as continuous sections (Flight
-Data, Event Log, Communications, Components, Battery, Fuel & Engine), each
-starting on its own page.
+printable document mirroring the app's tabs as sections (Flight Data, Event
+Log, Communications, and the viewer's own Personal Dashboard), each starting on
+its own page.
+
+Battery and fuel are not sections of their own — they are tiles and graphs of
+the Flight Data tab, and appear there, so the document matches what the app
+actually shows.
+
+The dashboard section is built from card VALUES, not a screenshot: KPIs and
+tables arrive as text so they print crisply and stay selectable, and only
+graphs arrive as images. A DOM capture would have clipped the scrollable grid
+at the fold.
 
 Hebrew text needs two things reportlab doesn't do on its own:
   1. A font with Hebrew glyph coverage (bundled: Noto Sans Hebrew, SIL OFL —
@@ -43,6 +52,12 @@ _FONT_BOLD = "NotoHebrew-Bold"
 _fonts_ready = False
 
 _LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "mate.png"
+# Kept in the backend's own assets rather than read from the frontend's
+# public/ folder: the two are separate stages of the image and public/ is not
+# present alongside the Python code at runtime. Stored pre-scaled and with its
+# transparent edges trimmed, so the drawn box is the visible artwork and the
+# logo sits exactly on the margin instead of floating inside its own padding.
+_MADOR_LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "madorlogoWhiteDarkTitle.png"
 
 _PLATFORM_LABELS = {"fixedWing": "כוכב", "rotary": "שובל", "jet": "זיק"}
 
@@ -239,27 +254,53 @@ def _draw_classification_banner(canvas_obj) -> None:
     canvas_obj.restoreState()
 
 
-def _draw_logo(canvas_obj) -> None:
-    """Top-right corner, first page only — sized to fit inside the reserved
-    top-margin strip without overlapping the classification banner (centered)
-    or the title block (which starts below topMargin, in the flowable area)."""
-    if not _LOGO_PATH.exists():
+# Logos hang from a shared TOP edge rather than sharing a height. The two
+# artworks are built differently — the right-hand one is a wide lockup, the
+# left-hand one stacks its emblem above its title — so forcing both to one
+# height shrinks the stacked one's title to the point of being unreadable in
+# print. Aligning the tops lets each take the height it needs and still look
+# deliberately placed.
+_LOGO_TOP = PAGE_SIZE[1] - _MARGIN + 4 * mm
+_LOGO_HEIGHT = 16 * mm
+# Taller so the "מדור הנדסת מערכות מידע" line under the emblem stays legible:
+# the title occupies the bottom 8% of the artwork, so this puts it at ~1.6mm
+# against ~1.3mm at the right logo's 16mm. Even at this size the pair takes
+# ~25mm on the left and ~37mm on the right, leaving over 140mm clear in the
+# middle for the centered classification banner.
+_MADOR_LOGO_HEIGHT = 20 * mm
+
+
+def _draw_corner_logo(canvas_obj, path: Path, align: str, height: float) -> None:
+    """One logo in a top corner. `align` is "left" or "right".
+
+    Width follows the aspect ratio, and the image hangs from `_LOGO_TOP`, so
+    logos of different proportions still share a top edge.
+
+    A missing or unreadable file is skipped rather than raised: an absent
+    decoration must not be able to fail a report that is otherwise complete.
+    """
+    if not path.exists():
         return
-    iw, ih = ImageReader(str(_LOGO_PATH)).getSize()
+    try:
+        iw, ih = ImageReader(str(path)).getSize()
+    except Exception:
+        return
     if not iw or not ih:
         return
-    target_h = 16 * mm
-    target_w = target_h * iw / ih
-    x = PAGE_SIZE[0] - _MARGIN - target_w
-    y = PAGE_SIZE[1] - _MARGIN - target_h + 4 * mm
+
+    target_w = height * iw / ih
+    x = _MARGIN if align == "left" else PAGE_SIZE[0] - _MARGIN - target_w
     canvas_obj.saveState()
-    canvas_obj.drawImage(str(_LOGO_PATH), x, y, width=target_w, height=target_h, mask="auto", preserveAspectRatio=True)
+    canvas_obj.drawImage(
+        str(path), x, _LOGO_TOP - height, width=target_w, height=height, mask="auto", preserveAspectRatio=True
+    )
     canvas_obj.restoreState()
 
 
 def _draw_first_page(canvas_obj, doc) -> None:
     _draw_classification_banner(canvas_obj)
-    _draw_logo(canvas_obj)
+    _draw_corner_logo(canvas_obj, _LOGO_PATH, "right", _LOGO_HEIGHT)
+    _draw_corner_logo(canvas_obj, _MADOR_LOGO_PATH, "left", _MADOR_LOGO_HEIGHT)
     _draw_footer(canvas_obj, doc)
 
 
@@ -281,7 +322,11 @@ def _draw_later_page(canvas_obj, doc, flight_meta: dict) -> None:
     _draw_footer(canvas_obj, doc)
 
 
-def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
+def build_report_pdf(
+    flight: dict,
+    images: dict[str, str | None],
+    dashboard: list | None = None,
+) -> bytes:
     _ensure_fonts()
     meta = flight.get("meta", {})
     stats = flight.get("stats", {})
@@ -341,23 +386,41 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
     story.append(Spacer(1, 10))
 
     # --- Section 1: Flight Data --------------------------------------------
+    # The report carries the three tabs that hold real flight data. The
+    # personal dashboard is deliberately absent: its cards are whatever the
+    # viewer happened to assemble, not part of the flight record.
     story += _section_heading(1, "נתוני גיחה")
     story.append(
         _stat_table(
             [
+                # Same values, same order as the Flight Info tiles on screen.
                 ("משך גיחה", _fmt_hms(overview.get("durationSec"))),
+                ("גובה מקסימלי", _num(overview.get("maxAltitudeFt"), 0, " ft")),
+                ("מהירות קרקעית ממוצעת", _num(overview.get("avgGroundSpeedKmh"), 0, ' קמ"ש')),
+                ("צריכת דלק בגיחה", _num(overview.get("fuelUsedL"), 1, " L")),
+                ("צריכת דלק ממוצעת", _num(overview.get("avgFuelConsumptionLph"), 1, " L/h")),
+                ("כמות דלק בנחיתה", _num(overview.get("fuelAtLandingL"), 1, " L")),
                 ("מרחק גיחה", _num(overview.get("distanceKm"), 1, ' ק"מ')),
-                ("גובה מרבי", _num(overview.get("maxAltitudeFt"), 0, " ft")),
+                ("מתח מטוס ממוצע", _num(overview.get("avgBatteryV"), 2, " V")),
+                ("משך המראה (ריצת קרקע)", _fmt_hms(overview.get("takeoffDurationSec"))),
                 ("מהירות מרבית", _num(overview.get("maxSpeedKmh"), 0, ' קמ"ש')),
                 ("מס ניתוקי תקשורת", _num(overview.get("disconnectCount"), 0)),
-                ("כמות דלק בהמראה", _num(overview.get("fuelAtTakeoffL"), 0, " L")),
-                ("כמות דלק בנחיתה", _num(overview.get("fuelAtLandingL"), 0, " L")),
             ]
         )
     )
+    # Stated plainly when the airborne window could not be derived, so the
+    # figures above are never mistaken for flight-only measurements.
+    if overview.get("windowFromWow") is False:
+        story.append(Spacer(1, 6))
+        story.append(_p('לא שויכה עמודת "משקל על גלגלים" — הנתונים מחושבים על כל הקובץ.', "caption"))
+
     story += _chart_block(next_fig(), images.get("map"), "מסלול טיסה", max_height=90 * mm)
+    # One graph per tile that opens one on screen, in the same order.
     story += _chart_block(next_fig(), images.get("altitude"), "גובה לאורך זמן")
-    story += _chart_block(next_fig(), images.get("speed"), "מהירות לאורך זמן")
+    story += _chart_block(next_fig(), images.get("speed"), "מהירות קרקעית לאורך זמן")
+    story += _chart_block(next_fig(), images.get("fuelLevel"), "מפלס דלק לאורך זמן")
+    story += _chart_block(next_fig(), images.get("fuelRate"), "קצב צריכת דלק לאורך זמן")
+    story += _chart_block(next_fig(), images.get("battery"), "מתח מטוס לאורך זמן")
     story.append(PageBreak())
 
     # --- Section 2: Event Log ----------------------------------------------
@@ -370,7 +433,7 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
                 label = f"* {label}"
             dur = ev.get("durationSec")
             rows.append([_p(_fmt_clock(ev.get("timeSec"))), _p(_fmt_hms(dur) if dur is not None else "—"), _p(label)])
-        t = Table(rows, colWidths=[_CONTENT_W * 0.25, _CONTENT_W * 0.25, _CONTENT_W * 0.5])
+        t = Table(rows, colWidths=[_CONTENT_W * 0.25, _CONTENT_W * 0.25, _CONTENT_W * 0.5], repeatRows=1)
         t.setStyle(
             TableStyle(
                 [
@@ -394,24 +457,34 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
     # --- Section 3: Communications ------------------------------------------
     story += _section_heading(3, "תקשורת")
     ch_avg = comms.get("channelAvgQuality", [0, 0, 0])
-    comms_rows = [
-        ("מספר ניתוקי תקשורת", _num(comms.get("disconnectCount"), 0)),
-        ("זמן ניתוק כולל", _fmt_hms(comms.get("disconnectTotalSec"))),
-        ("מספר ניתוקים מעל 10 שניות", _num(comms.get("sustainedDisconnectCount"), 0)),
-        ("מספר חסימות GPS", _num(comms.get("gpsBlockedCount"), 0)),
-        ("מספר לוויינים ממוצע", _num(comms.get("avgSatellites"), 0)),
-        ("איכות ערוץ 1 ממוצעת", _num(ch_avg[0] if len(ch_avg) > 0 else None, 0, "%")),
-        ("איכות ערוץ 2 ממוצעת", _num(ch_avg[1] if len(ch_avg) > 1 else None, 0, "%")),
-        ("איכות ערוץ 3 ממוצעת", _num(ch_avg[2] if len(ch_avg) > 2 else None, 0, "%")),
-    ]
-    story.append(_stat_table(comms_rows))
+    story.append(
+        _stat_table(
+            [
+                ("מספר ניתוקי תקשורת", _num(comms.get("disconnectCount"), 0)),
+                ("זמן ניתוק כולל", _fmt_hms(comms.get("disconnectTotalSec"))),
+                ("מספר ניתוקים מעל 10 שניות", _num(comms.get("sustainedDisconnectCount"), 0)),
+                ("מספר חסימות GPS", _num(comms.get("gpsBlockedCount"), 0)),
+                ("מספר לוויינים ממוצע", _num(comms.get("avgSatellites"), 0)),
+                ("איכות ערוץ 1 ממוצעת", _num(ch_avg[0] if len(ch_avg) > 0 else None, 0, "%")),
+                ("איכות ערוץ 2 ממוצעת", _num(ch_avg[1] if len(ch_avg) > 1 else None, 0, "%")),
+                ("איכות ערוץ 3 ממוצעת", _num(ch_avg[2] if len(ch_avg) > 2 else None, 0, "%")),
+            ]
+        )
+    )
+
     link_stats = comms.get("linkStats") or []
     if link_stats:
         story.append(Spacer(1, 8))
         story.append(_p("קישורים בוליאניים", "note"))
         link_rows = [[_p("קישור", "note"), _p("אחוז זמן לא זמין", "note"), _p("מספר ניתוקים", "note")]]
-        for l in link_stats:
-            link_rows.append([_p(l.get("label", l.get("id", "—"))), _p(_num(l.get("downPct"), 1, "%")), _p(_num(l.get("disconnectCount"), 0))])
+        for link in link_stats:
+            link_rows.append(
+                [
+                    _p(link.get("label", link.get("id", "—"))),
+                    _p(_num(link.get("downPct"), 1, "%")),
+                    _p(_num(link.get("disconnectCount"), 0)),
+                ]
+            )
         lt = Table(link_rows, colWidths=[_CONTENT_W / 3] * 3)
         lt.setStyle(
             TableStyle(
@@ -427,67 +500,81 @@ def build_report_pdf(flight: dict, images: dict[str, str | None]) -> bytes:
             )
         )
         story.append(lt)
+
     story += _chart_block(next_fig(), images.get("comms"), "איכות ערוצי תקשורת לאורך זמן")
-    story.append(PageBreak())
 
-    # --- Section 4: Components ----------------------------------------------
-    story += _section_heading(4, "רכיבים")
-    if components:
-        rows = [[_p("סטטוס", "note"), _p("רכיב", "note")]]
-        for c in components:
-            status = "תקין" if c.get("ok") else "לא תקין"
-            rows.append([_p(status), _p(c.get("label", "—"))])
-        t = Table(rows, colWidths=[_CONTENT_W * 0.5, _CONTENT_W * 0.5])
-        t.setStyle(
-            TableStyle(
-                [
-                    ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
-                    ("LINEBELOW", (0, 0), (-1, 0), 1, colors.black),
-                    ("LINEBELOW", (0, 1), (-1, -1), 0.3, _LINE_GRAY),
-                    ("TOPPADDING", (0, 0), (-1, -1), 5),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                ]
-            )
-        )
-        story.append(t)
-    else:
-        story.append(_not_available("אין נתוני רכיבים בקובץ זה."))
-    story.append(PageBreak())
-
-    # --- Section 5: Battery ---------------------------------------------------
-    story += _section_heading(5, "סוללה")
-    if battery is not None:
-        story.append(
-            _stat_table(
-                [
-                    ("מתח התחלתי", _num(battery.get("initialV"), 1, " V")),
-                    ("מתח סופי", _num(battery.get("finalV"), 1, " V")),
-                    ("מתח מינימלי", _num(battery.get("minV"), 1, " V")),
-                    ("ירידה במתח", f"{_num(battery.get('dropV'), 1, ' V')} ({_num(battery.get('dropPct'), 0, '%')})"),
-                ]
-            )
-        )
-        story += _chart_block(next_fig(), images.get("battery"), "מתח סוללה לאורך זמן")
-    else:
-        story.append(_not_available("אין נתוני סוללה בקובץ זה — בקרוב."))
-    story.append(PageBreak())
-
-    # --- Section 6: Fuel & Engine ----------------------------------------------
-    story += _section_heading(6, "דלק ומנוע")
-    fe_rows = [
-        ("קיבולת מיכל", _num(fuel_engine.get("capacityL"), 0, " L")),
-        ("כמות דלק בהמראה", _num(fuel_engine.get("fuelAtTakeoffL"), 0, " L")),
-        ("כמות דלק בנחיתה", _num(fuel_engine.get("fuelAtLandingL"), 0, " L")),
+    # One connectivity trail per communication method: the same route each
+    # time, with that method's own outages drawn heavy. A single combined map
+    # could only ever speak for one of the three.
+    comms_maps = [
+        ("commsMapMain", "ראשי"),
+        ("commsMapSecondary", "משני"),
+        ("commsMapSat", "לוויני"),
     ]
-    if fuel_engine.get("avgEngineLoad") is not None:
-        fe_rows.append(("עומס מנוע ממוצע", _num(fuel_engine.get("avgEngineLoad"), 0, "%")))
-    if fuel_engine.get("avgFuelTemp") is not None:
-        fe_rows.append(("טמפרטורת דלק ממוצעת", _num(fuel_engine.get("avgFuelTemp"), 1, "°C")))
-    story.append(_stat_table(fe_rows))
-    story += _chart_block(next_fig(), images.get("engineTemp"), "חום מנוע לאורך זמן")
-    story += _chart_block(next_fig(), images.get("fuelConsumption"), "צריכת דלק לאורך זמן")
+    drawn_any = False
+    for key, label in comms_maps:
+        if images.get(key):
+            story += _chart_block(
+                next_fig(), images.get(key), f"מסלול קישוריות — {label}", max_height=80 * mm
+            )
+            drawn_any = True
+    if drawn_any:
+        story.append(_p("קו עבה מסמן קטעים שבהם הקישור היה מנותק.", "caption"))
+
+    # --- Section 4: Personal dashboard ---------------------------------------
+    # The viewer's own cards, rebuilt from their configuration rather than
+    # screenshotted — KPIs and tables arrive as values so they print as crisp,
+    # selectable text, and only graphs are images.
+    cards = dashboard or []
+    if cards:
+        story.append(PageBreak())
+        story += _section_heading(4, "דאשבורד אישי")
+
+        kpis = [c for c in cards if c.get("kind") == "kpi"]
+        if kpis:
+            story.append(_stat_table([(c.get("title") or c.get("subLabel") or "—",
+                                       f'{c.get("value", "—")}') for c in kpis]))
+            story.append(Spacer(1, 4))
+            for c in kpis:
+                story.append(_p(f'{c.get("title", "")} — {c.get("subLabel", "")}', "caption"))
+
+        for card in cards:
+            kind = card.get("kind")
+            if kind == "graph" and card.get("image"):
+                story += _chart_block(next_fig(), card.get("image"), card.get("title") or "גרף")
+            elif kind == "table":
+                columns = card.get("columns") or []
+                rows = card.get("rows") or []
+                if not columns:
+                    continue
+                story.append(Spacer(1, 6))
+                story.append(_p(card.get("title") or "טבלה", "figure_title"))
+                data = [[_p(str(c), "note") for c in columns]]
+                for row in rows:
+                    data.append([_p(str(v)) for v in row])
+                width = _CONTENT_W / max(1, len(columns))
+                t_card = Table(data, colWidths=[width] * len(columns), repeatRows=1)
+                t_card.setStyle(
+                    TableStyle(
+                        [
+                            ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
+                            ("LINEBELOW", (0, 0), (-1, 0), 1, colors.black),
+                            ("LINEBELOW", (0, 1), (-1, -1), 0.3, _LINE_GRAY),
+                            ("TOPPADDING", (0, 0), (-1, -1), 3),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                        ]
+                    )
+                )
+                story.append(t_card)
+                total = card.get("totalRows")
+                if isinstance(total, int) and total > len(rows):
+                    story.append(_p(f"מדגם של {len(rows)} שורות מתוך {total:,}", "caption"))
+            elif kind == "missing":
+                story.append(Spacer(1, 6))
+                story.append(_p(card.get("title") or "—", "figure_title"))
+                story.append(_not_available(f'העמודה אינה קיימת בגיחה זו: {card.get("note", "—")}'))
 
     doc.build(story, onFirstPage=_draw_first_page, onLaterPages=lambda c, d: _draw_later_page(c, d, meta))
     return buf.getvalue()

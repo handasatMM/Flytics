@@ -1,0 +1,222 @@
+import { useMemo, useState } from 'react';
+import { StaticChart, downsamplePairs } from '../../../components/charts/base';
+import { ColumnPickerMulti } from './personalDashboard/cards/ColumnPicker';
+import {
+  avgMarkLine, axisBoundsFor, chartGrid, lineSeries, meanOf, multiSeriesTooltip,
+  seriesColor, timeAxis, TIME_SCALE, valueAxis, AXIS_LABEL_COLOR,
+} from '../../lib/chartTheme';
+import type { FlightDebriefBundle } from '../../lib/apiTypes';
+import type { ChartMetric } from './chartKinds';
+
+/**
+ * A metric that has its own stat tile, plus the series behind it.
+ *
+ * Most series are value arrays aligned to `raw.timeSec`. The consumption rate
+ * is different — the backend derives it over a sliding window and hands back
+ * ready-made `[timeMs, value]` pairs, which can be shorter than timeSec — so
+ * a spec carries either `values` or `pairs`, never both.
+ */
+type BuiltInSeries = {
+  metric: ChartMetric;
+  name: string;
+  unit: string;
+  values?: number[];
+  pairs?: [number, number][];
+};
+
+type Props = {
+  flight: FlightDebriefBundle;
+  /** Which tile-backed metrics are toggled on. */
+  metrics: Set<ChartMetric>;
+  onToggleMetric: (metric: ChartMetric) => void;
+  /** Extra raw columns the user added on top of the tile metrics. */
+  extraColumns: string[];
+  onChangeExtraColumns: (columns: string[]) => void;
+  altitudeSourceId?: string;
+  onSelectAltitudeSource: (id: string) => void;
+};
+
+/**
+ * The pop-out graph opened from the Flight Info tiles.
+ *
+ * Beyond the tile metrics it can plot any numeric column from the source file,
+ * so a question the fixed tiles don't answer ("what was oil temperature doing
+ * at that moment?") doesn't require rebuilding the flight in the personal
+ * dashboard. Every series shares one time axis but gets its own value axis —
+ * they're in unrelated units, and a shared axis would flatten whichever has
+ * the smaller range into a straight line.
+ */
+export function ProfileChartPanel({
+  flight, metrics, onToggleMetric, extraColumns, onChangeExtraColumns,
+  altitudeSourceId, onSelectAltitudeSource,
+}: Props) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const altitudeValues = flight.raw.altitudeSeries.find((s) => s.id === altitudeSourceId)?.values
+    ?? flight.raw.altitude;
+
+  const builtIns: BuiltInSeries[] = [
+    { metric: 'altitude', name: 'גובה', unit: 'ft', values: altitudeValues },
+    { metric: 'speed', name: 'מהירות', unit: 'קמ"ש', values: flight.raw.speedKmh },
+    { metric: 'battery', name: 'מתח', unit: 'V', values: flight.raw.batteryVoltage },
+    { metric: 'fuel', name: 'מפלס דלק', unit: 'L', values: flight.raw.fuelLiters },
+    {
+      metric: 'fuelRate',
+      name: 'קצב צריכת דלק',
+      unit: 'L/h',
+      pairs: flight.stats.fuelConsumptionSeries,
+    },
+  ];
+
+  const active = builtIns.filter((s) => metrics.has(s.metric));
+
+  // Only numeric columns can be plotted; the picker filters to those, and this
+  // guard keeps a stale saved selection from producing an empty series.
+  const plottableExtras = extraColumns.filter(
+    (col) => flight.raw.columnsByName[col]?.kind === 'numeric',
+  );
+
+  const option = useMemo(() => {
+    const times = Float64Array.from(flight.raw.timeSec, (t) => t * TIME_SCALE);
+
+    // Normalized to [timeMs, value] pairs here so everything downstream —
+    // axes, tooltip, average line — treats every series identically regardless
+    // of which form it arrived in.
+    const specs: { name: string; unit?: string; data: [number, number][]; values?: number[] }[] = [
+      ...active.map((s) => ({
+        name: s.name,
+        unit: s.unit,
+        data: s.pairs ?? downsamplePairs(times, s.values ?? []),
+        values: s.values,
+      })),
+      ...plottableExtras.map((col) => {
+        const values = flight.raw.columnsByName[col].values as number[];
+        return { name: col, unit: undefined, data: downsamplePairs(times, values), values };
+      }),
+    ];
+
+    const unitByName: Record<string, string | undefined> = {};
+    for (const s of specs) unitByName[s.name] = s.unit;
+
+    const yAxis = specs.map((s, i) => valueAxis({
+      name: s.unit,
+      nameTextStyle: { color: AXIS_LABEL_COLOR, fontSize: 9 },
+      position: i % 2 === 0 ? 'left' : 'right',
+      offset: Math.floor(i / 2) * 46,
+      // Voltage and most engine readings never approach zero; a zero-based
+      // axis would compress the whole trace into a flat line at the top.
+      scale: true,
+      // ...except where that zoom would magnify float noise on a series that
+      // barely moves — then take explicit padded bounds instead.
+      ...axisBoundsFor(s.values ?? s.data.map(([, y]) => y)),
+    }));
+
+    const series = specs.map((s, i) => ({
+      ...lineSeries({
+        name: s.name,
+        color: seriesColor(i),
+        data: s.data,
+        yAxisIndex: i,
+      }),
+      // Only meaningful with one series on screen — with several, a stack of
+      // dashed lines is noise rather than a reference. Averaged over the
+      // plotted points when the raw values aren't separately available.
+      ...(specs.length === 1
+        ? { markLine: avgMarkLine(meanOf(s.values ?? s.data.map(([, y]) => y))) }
+        : {}),
+    }));
+
+    const legendRows = specs.length > 1 ? 1 : 0;
+    return {
+      grid: chartGrid(legendRows),
+      xAxis: timeAxis(),
+      yAxis: yAxis.length ? yAxis : [valueAxis()],
+      tooltip: multiSeriesTooltip(unitByName),
+      ...(legendRows
+        ? { legend: { data: specs.map((s) => s.name), bottom: 2, textStyle: { color: AXIS_LABEL_COLOR, fontSize: 10 } } }
+        : {}),
+      series,
+    };
+  }, [flight, active, plottableExtras]);
+
+  const title = [...active.map((s) => s.name), ...plottableExtras].join(' · ') || 'גרף';
+  const totalSeries = active.length + plottableExtras.length;
+
+  return (
+    <div className="debrief-chart-popout">
+      <div className="debrief-chart-popout-head">
+        <span className="debrief-chart-popout-title">{title}</span>
+        <button
+          type="button"
+          className={`debrief-chart-add-btn ${pickerOpen ? 'active' : ''}`}
+          onClick={() => setPickerOpen((v) => !v)}
+        >
+          {pickerOpen ? 'סגור' : '+ הוסף עמודה'}
+        </button>
+      </div>
+
+      {pickerOpen && (
+        <div className="debrief-chart-picker">
+          <ColumnPickerMulti
+            columnsByName={flight.raw.columnsByName}
+            values={extraColumns}
+            onChange={onChangeExtraColumns}
+            kindFilter="numeric"
+          />
+        </div>
+      )}
+
+      {/* One chip per plotted series, so anything on the chart can be removed
+          from the chart — including the tile-driven metrics, which otherwise
+          could only be turned off by finding their tile again. */}
+      {totalSeries > 0 && (
+        <div className="debrief-chart-chips">
+          {active.map((s, i) => (
+            <button
+              key={s.metric}
+              type="button"
+              className="debrief-chart-chip"
+              onClick={() => onToggleMetric(s.metric)}
+              title="הסר מהגרף"
+            >
+              <span className="debrief-chart-chip-dot" style={{ background: seriesColor(i) }} />
+              {s.name} ×
+            </button>
+          ))}
+          {plottableExtras.map((col, i) => (
+            <button
+              key={col}
+              type="button"
+              className="debrief-chart-chip"
+              onClick={() => onChangeExtraColumns(extraColumns.filter((c) => c !== col))}
+              title="הסר מהגרף"
+            >
+              <span
+                className="debrief-chart-chip-dot"
+                style={{ background: seriesColor(active.length + i) }}
+              />
+              {col} ×
+            </button>
+          ))}
+        </div>
+      )}
+
+      {metrics.has('altitude') && flight.raw.altitudeSeries.length > 1 && (
+        <div className="debrief-channel-tiles" style={{ marginBottom: 6 }}>
+          {flight.raw.altitudeSeries.map((s) => (
+            <div
+              key={s.id}
+              className={`debrief-channel-tile ${altitudeSourceId === s.id ? 'active' : ''}`}
+              onClick={() => onSelectAltitudeSource(s.id)}
+              role="button"
+            >
+              <div className="debrief-channel-label">{s.label}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <StaticChart height={320} option={option} notMerge />
+    </div>
+  );
+}

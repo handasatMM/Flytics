@@ -8,7 +8,7 @@ from datetime import datetime
 
 import numpy as np
 
-from app.lib.fd_types import ExtraColumn, FlightDebriefRawColumns, PlatformType
+from app.lib.fd_types import ExtraColumn, FlightDebriefRawColumns, PlatformType, column_field_names
 
 CORE_ROLE_STORAGE: dict[str, str] = {
     "date": "string",
@@ -47,6 +47,24 @@ CORE_ROLE_STORAGE: dict[str, str] = {
     "component3Fault": "string",
     "component4Fault": "string",
     "fuelCapacityLiters": "Float32",
+    # Real-world DB schema — see fd_types._OPTIONAL_COLUMN_KINDS (kinds must
+    # agree) and fd_roles.FLIGHTDEBRIEF_ROLES (ids must agree).
+    "weightOnWheels": "string",
+    "takshalConnection": "string",
+    "uhfLink": "string",
+    "gps1Jam": "string",
+    "gps2Jam": "string",
+    "insGpsJam": "string",
+    "satLinkLossOver3m": "string",
+    "mainCommLossOver3m": "string",
+    "secondaryCommLossOver3m": "string",
+    "insGpsFailOver3m": "string",
+    "gps1FailOver3m": "string",
+    "gps2FailOver3m": "string",
+    "threeGpsFailOver3m": "string",
+    "flightDistanceReported": "Float64",
+    "antennaAngleUpper": "Float32",
+    "antennaAngleLower": "Float32",
 }
 
 _DATE_RE = re.compile(r"^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})$")
@@ -164,43 +182,29 @@ def assemble_raw_columns(
         elif bool(np.any(np.isfinite(altitude_reported))):
             altitude = altitude_reported
 
-    return FlightDebriefRawColumns(
-        timeSec=time_sec,
-        lat=_as_f64(core.get("lat"), n),
-        lon=_as_f64(core.get("lon"), n),
-        altitude=altitude,
-        speedKmh=_as_f32(core.get("speedKmh"), n),
-        fuelPercent=_as_f32(core.get("fuelPercent"), n),
-        batteryVoltage=_as_f32(core.get("batteryVoltage"), n),
-        engineTempC=_as_f32(core.get("engineTempC"), n),
-        channel1Quality=_as_f32(core.get("channel1Quality"), n),
-        channel2Quality=_as_f32(core.get("channel2Quality"), n),
-        channel3Quality=_as_f32(core.get("channel3Quality"), n),
-        gpsBlocked=_as_str_arr(core.get("gpsBlocked"), n),
-        gpsSatellites=_as_f32(core.get("gpsSatellites"), n),
-        tailNumber=_as_str_arr(core.get("tailNumber"), n),
-        sortieId=_as_str_arr(core.get("sortieId"), n),
-        platformType=_as_str_arr(core.get("platformType"), n),
-        component1Fault=_as_str_arr(core.get("component1Fault"), n),
-        component2Fault=_as_str_arr(core.get("component2Fault"), n),
-        component3Fault=_as_str_arr(core.get("component3Fault"), n),
-        component4Fault=_as_str_arr(core.get("component4Fault"), n),
-        fuelCapacityLiters=_as_f32(core.get("fuelCapacityLiters"), n),
-        altitudeGps=altitude_gps,
-        altitudeReported=altitude_reported,
-        fuelLevelAbs=_as_f32(core.get("fuelLevelAbs"), n),
-        fuelTemp=_as_f32(core.get("fuelTemp"), n),
-        engineLoad=_as_f32(core.get("engineLoad"), n),
-        flightMode=_as_f32(core.get("flightMode"), n),
-        link1Loss=_as_str_arr(core.get("link1Loss"), n),
-        link2Loss=_as_str_arr(core.get("link2Loss"), n),
-        satLinkLoss=_as_str_arr(core.get("satLinkLoss"), n),
-        gps1Fail=_as_str_arr(core.get("gps1Fail"), n),
-        gps2Fail=_as_str_arr(core.get("gps2Fail"), n),
-        insGpsFail=_as_str_arr(core.get("insGpsFail"), n),
-        gpsJammingAlert=_as_str_arr(core.get("gpsJammingAlert"), n),
-        extras=extras_typed,
-    )
+    # Every remaining column is copied across generically, driven by
+    # CORE_ROLE_STORAGE, so adding a role never means editing this function.
+    # `timeSec` is derived above, and `altitude*` were resolved above (the
+    # legacy-altitude backfill), so all three are pre-seeded here.
+    kwargs: dict[str, object] = {
+        "timeSec": time_sec,
+        "altitude": altitude,
+        "altitudeGps": altitude_gps,
+        "altitudeReported": altitude_reported,
+    }
+    for name in column_field_names():
+        if name in kwargs:
+            continue
+        storage = CORE_ROLE_STORAGE.get(name)
+        value = core.get(name)
+        if storage == "string":
+            kwargs[name] = _as_str_arr(value, n)
+        elif storage == "Float32":
+            kwargs[name] = _as_f32(value, n)
+        else:
+            kwargs[name] = _as_f64(value, n)
+
+    return FlightDebriefRawColumns(extras=extras_typed, **kwargs)  # type: ignore[arg-type]
 
 
 def split_by_tail_number(raw: FlightDebriefRawColumns) -> list[dict[str, object]]:
@@ -225,53 +229,49 @@ def slice_raw_columns(raw: FlightDebriefRawColumns, indices: list[int]) -> Fligh
     def pick_list(arr: list[str]) -> list[str]:
         return [arr[i] for i in indices]
 
-    def pick_f64(arr: np.ndarray) -> np.ndarray:
-        return np.array([arr[i] for i in indices], dtype=np.float64)
+    def pick_num(arr: np.ndarray) -> np.ndarray:
+        return np.array([arr[i] for i in indices], dtype=arr.dtype)
 
-    def pick_f32(arr: np.ndarray) -> np.ndarray:
-        return np.array([arr[i] for i in indices], dtype=np.float32)
+    def pick_any(value: object) -> object:
+        return pick_num(value) if isinstance(value, np.ndarray) else pick_list(value)  # type: ignore[arg-type]
 
     extras: dict[str, ExtraColumn] = {}
     for col, ex in raw.extras.items():
         if ex.kind == "numeric":
-            extras[col] = ExtraColumn(kind="numeric", label=ex.label, values=pick_f64(ex.values), unit=ex.unit)
+            extras[col] = ExtraColumn(kind="numeric", label=ex.label, values=pick_num(ex.values), unit=ex.unit)
         else:
             extras[col] = ExtraColumn(kind="string", label=ex.label, values=pick_list(ex.values))
 
-    return FlightDebriefRawColumns(
-        timeSec=pick_f64(raw.timeSec),
-        lat=pick_f64(raw.lat),
-        lon=pick_f64(raw.lon),
-        altitude=pick_f64(raw.altitude),
-        speedKmh=pick_f32(raw.speedKmh),
-        fuelPercent=pick_f32(raw.fuelPercent),
-        batteryVoltage=pick_f32(raw.batteryVoltage),
-        engineTempC=pick_f32(raw.engineTempC),
-        channel1Quality=pick_f32(raw.channel1Quality),
-        channel2Quality=pick_f32(raw.channel2Quality),
-        channel3Quality=pick_f32(raw.channel3Quality),
-        gpsBlocked=pick_list(raw.gpsBlocked),
-        gpsSatellites=pick_f32(raw.gpsSatellites),
-        tailNumber=pick_list(raw.tailNumber),
-        sortieId=pick_list(raw.sortieId),
-        platformType=pick_list(raw.platformType),
-        component1Fault=pick_list(raw.component1Fault),
-        component2Fault=pick_list(raw.component2Fault),
-        component3Fault=pick_list(raw.component3Fault),
-        component4Fault=pick_list(raw.component4Fault),
-        fuelCapacityLiters=pick_f32(raw.fuelCapacityLiters),
-        altitudeGps=pick_f64(raw.altitudeGps),
-        altitudeReported=pick_f64(raw.altitudeReported),
-        fuelLevelAbs=pick_f32(raw.fuelLevelAbs),
-        fuelTemp=pick_f32(raw.fuelTemp),
-        engineLoad=pick_f32(raw.engineLoad),
-        flightMode=pick_f32(raw.flightMode),
-        link1Loss=pick_list(raw.link1Loss),
-        link2Loss=pick_list(raw.link2Loss),
-        satLinkLoss=pick_list(raw.satLinkLoss),
-        gps1Fail=pick_list(raw.gps1Fail),
-        gps2Fail=pick_list(raw.gps2Fail),
-        insGpsFail=pick_list(raw.insGpsFail),
-        gpsJammingAlert=pick_list(raw.gpsJammingAlert),
-        extras=extras,
-    )
+    # Driven off the dataclass's own field list (and each column's actual
+    # dtype) rather than a hand-written copy of it: the previous explicit
+    # version had to be edited for every new role, and silently dropped any
+    # column whose line was forgotten.
+    sliced = {name: pick_any(getattr(raw, name)) for name in column_field_names()}
+    return FlightDebriefRawColumns(extras=extras, **sliced)  # type: ignore[arg-type]
+
+
+# Preference order for "the" altitude of a flight. Matches the order
+# build_flight_bundle offers the sources to the chart, which is the point: the
+# maximum-altitude tile and the chart must read the SAME series.
+_ALTITUDE_PREFERENCE = ("altitudeGps", "altitudeReported", "altitude")
+
+
+def primary_altitude(raw: FlightDebriefRawColumns) -> np.ndarray:
+    """The altitude series the app treats as authoritative.
+
+    Every altitude figure — the maximum-height tile, the moment of maximum
+    height in the event log, the climb/cruise/descent split — must come from
+    this, because it is the series the chart plots by default.
+
+    Reading `raw.altitude` directly is what broke that. A source mapping BOTH a
+    barometric column and a GPS column put the barometer in `raw.altitude` and
+    GPS first in the chart's list, so the chart showed 4,000 ft while the tile
+    reported the barometer's 1 ft and the event log timestamped the peak of a
+    flat, meaningless column. The legacy backfill only filled `raw.altitude`
+    when it was entirely empty, so a mapped-but-useless column silently won.
+    """
+    for name in _ALTITUDE_PREFERENCE:
+        values = getattr(raw, name, None)
+        if isinstance(values, np.ndarray) and bool(np.any(np.isfinite(values))):
+            return values
+    return raw.altitude

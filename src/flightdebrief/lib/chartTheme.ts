@@ -1,0 +1,203 @@
+/**
+ * Shared chart styling for every Flight Debrief graph.
+ *
+ * Deliberately mirrors the telemetry module's `SingleParamChart` so the two
+ * apps read as one product: same axis greys and 9px labels, same faint
+ * gridlines, same 1.5px lttb-sampled lines, same tooltip line, and the same
+ * dashed yellow average marker. Previously each debrief chart hand-rolled its
+ * own grid/axis/series values, so no two of them matched each other or the
+ * telemetry strips.
+ *
+ * Keep this file as the single source for those values — a chart that needs a
+ * tweak should extend what it gets from here rather than re-declaring the
+ * whole axis.
+ */
+
+import { formatClockTime, formatTimestamp } from '../../lib/geo/time';
+
+/** Matches telemetry's palette exactly. */
+export const AXIS_LABEL_COLOR = '#94a3b8';
+export const GRIDLINE_COLOR = '#1f2937';
+export const AVG_LINE_COLOR = '#f1c40f';
+export const AXIS_FONT_SIZE = 9;
+
+/**
+ * Series colors, in fixed slot order.
+ *
+ * The fixed order is the colour-vision-deficiency safety mechanism (see the
+ * dataviz skill's palette notes) — slots are assigned by series position and
+ * never re-sorted by value, so the same series keeps its colour as data
+ * changes.
+ */
+export const SERIES_COLORS = [
+  '#3987e5', '#008300', '#d55181', '#c98500',
+  '#199e70', '#d95926', '#9085e9', '#e66767',
+];
+
+export function seriesColor(index: number): string {
+  return SERIES_COLORS[index % SERIES_COLORS.length];
+}
+
+/** Debrief timestamps are always absolute epoch seconds, so the x-axis is a
+ * `time` axis in MILLISECONDS — hence every series multiplies its x values by
+ * 1000, matching telemetry's `timeScale` handling. */
+export const TIME_SCALE = 1000;
+
+/**
+ * The x-axis. `hideOverlap` is what keeps a short flight's axis legible:
+ * ECharts otherwise draws a tick per "nice" interval regardless of chart
+ * width, which mashes the labels into an unreadable blur.
+ */
+export const timeAxis = () => ({
+  type: 'time' as const,
+  axisLabel: {
+    color: AXIS_LABEL_COLOR,
+    fontSize: AXIS_FONT_SIZE,
+    hideOverlap: true,
+    formatter: (v: number) => formatClockTime(v / TIME_SCALE),
+  },
+  axisLine: { lineStyle: { color: GRIDLINE_COLOR } },
+  splitLine: { lineStyle: { color: GRIDLINE_COLOR } },
+});
+
+export const valueAxis = (overrides: Record<string, unknown> = {}) => ({
+  type: 'value' as const,
+  axisLabel: { color: AXIS_LABEL_COLOR, fontSize: AXIS_FONT_SIZE },
+  axisLine: { show: false },
+  splitLine: { lineStyle: { color: GRIDLINE_COLOR } },
+  ...overrides,
+});
+
+/** One plotted line, styled like a telemetry strip. */
+export function lineSeries(spec: {
+  name: string;
+  color: string;
+  data: [number, number][];
+  yAxisIndex?: number;
+}) {
+  return {
+    name: spec.name,
+    type: 'line' as const,
+    showSymbol: false,
+    // Largest-triangle-three-buckets keeps peaks visible when a long flight is
+    // squeezed into a narrow strip; plain stride sampling drops them.
+    sampling: 'lttb' as const,
+    lineStyle: { color: spec.color, width: 1.5 },
+    itemStyle: { color: spec.color },
+    emphasis: { focus: 'series' as const },
+    yAxisIndex: spec.yAxisIndex ?? 0,
+    data: spec.data,
+  };
+}
+
+/** Tooltip showing the full timestamp and every series at that instant. */
+export function multiSeriesTooltip(unitByName: Record<string, string | undefined>) {
+  return {
+    trigger: 'axis' as const,
+    confine: true,
+    axisPointer: { type: 'line' as const, lineStyle: { color: AXIS_LABEL_COLOR } },
+    formatter: (params: unknown) => {
+      const list = (Array.isArray(params) ? params : [params]) as {
+        value?: [number, number]; seriesName?: string; color?: string;
+      }[];
+      if (!list.length || !list[0]?.value) return '';
+      const header = formatTimestamp(Number(list[0].value[0]) / TIME_SCALE);
+      const rows = list
+        .filter((p) => p.value && Number.isFinite(p.value[1]))
+        .map((p) => {
+          const unit = unitByName[p.seriesName ?? ''];
+          const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;`
+            + `background:${p.color};margin-inline-end:6px"></span>`;
+          return `${dot}${p.seriesName}: <b>${Number(p.value![1]).toFixed(2)}</b>${unit ? ' ' + unit : ''}`;
+        });
+      return [header, ...rows].join('<br/>');
+    },
+  };
+}
+
+/**
+ * Dashed reference line at a series' mean, matching telemetry's avg marker.
+ * Attach to the series it describes; returns undefined for a non-finite mean
+ * so a series with no data doesn't get a line at zero.
+ */
+export function avgMarkLine(value: number, label = 'ממוצע') {
+  if (!Number.isFinite(value)) return undefined;
+  return {
+    silent: true,
+    symbol: ['none', 'none'] as [string, string],
+    animation: false,
+    data: [{
+      yAxis: value,
+      lineStyle: { color: AVG_LINE_COLOR, width: 1, type: 'dashed' as const, opacity: 0.65 },
+      label: {
+        show: true,
+        formatter: `${label} ${value.toFixed(2)}`,
+        color: AVG_LINE_COLOR,
+        fontSize: AXIS_FONT_SIZE,
+        position: 'insideEndTop' as const,
+      },
+    }],
+  };
+}
+
+/** Below this relative spread a series counts as effectively constant. */
+const FLAT_SERIES_RATIO = 0.01;
+
+/**
+ * Explicit y-axis bounds for a series that barely varies, or `{}` to let
+ * ECharts' own `scale` handle a normal one.
+ *
+ * `scale: true` asks ECharts to fit the axis to the data, which is right until
+ * the data is nearly constant: a fuel-rate series sitting at 74.58 got an axis
+ * spanning 74.580–74.581, and the last digits of floating-point noise were
+ * stretched across the full chart height. It read as violent oscillation when
+ * the real story was "this barely moved". Padding the axis around the value
+ * instead renders it as what it is — a flat line.
+ */
+export function axisBoundsFor(values: ArrayLike<number>): { min?: number; max?: number } {
+  let min = Infinity;
+  let max = -Infinity;
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (!Number.isFinite(v)) continue;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  if (!Number.isFinite(min)) return {};
+
+  const magnitude = Math.max(Math.abs(min), Math.abs(max));
+  if (magnitude === 0) return { min: -1, max: 1 };
+  if ((max - min) / magnitude >= FLAT_SERIES_RATIO) return {};
+
+  const mid = (min + max) / 2;
+  const pad = Math.max(magnitude * 0.05, Number.EPSILON);
+  // Snapped outward to a round step, so the axis reads "71 … 79" rather than
+  // printing the raw padded float ("78.30957336082781") as a tick label.
+  const step = Math.pow(10, Math.floor(Math.log10(pad)));
+  if (!Number.isFinite(step) || step <= 0) return { min: mid - pad, max: mid + pad };
+  return {
+    min: Math.floor((mid - pad) / step) * step,
+    max: Math.ceil((mid + pad) / step) * step,
+  };
+}
+
+export function meanOf(values: ArrayLike<number>): number {
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (Number.isFinite(v)) { sum += v; count++; }
+  }
+  return count > 0 ? sum / count : NaN;
+}
+
+/** Grid insets. `legendRows` reserves room under the plot for a wrapped legend. */
+export function chartGrid(legendRows = 0) {
+  return {
+    left: 44,
+    right: 14,
+    top: 12,
+    bottom: 22 + legendRows * 18,
+    containLabel: true,
+  };
+}

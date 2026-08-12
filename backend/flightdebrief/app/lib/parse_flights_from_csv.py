@@ -16,7 +16,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from app.lib.csv_encoding import decode_csv_to_string
+from app.lib.column_mapping_store import SavedMapping
+from app.lib.csv_encoding import decode_csv_to_string, detect_binary_upload
 from app.lib.csv_parse_dsv import parse_dsv_to_columns
 from app.lib.csv_parse_number import parse_numeric_cell
 from app.lib.fd_roles import FLIGHTDEBRIEF_ROLES
@@ -47,6 +48,85 @@ _EXT_RE = re.compile(r"\.[^.]+$")
 class ParseFlightsResult:
     flights: list[FlightDebriefDataset]
     encodingUsed: str
+
+
+@dataclass
+class CsvProfileResult:
+    """What the mapping screen needs in order to let a human wire columns to
+    roles, without paying the cost of parsing the whole file."""
+
+    headers: list[str]
+    profiles: list
+    proposals: list
+    row_count: int
+    encodingUsed: str
+
+
+def _read_table(data: bytes, encoding: str):
+    """Decode + delimiter-sniff + column-split, shared by the profile endpoint
+    and the full import so both see exactly the same headers."""
+    binary_kind = detect_binary_upload(data)
+    if binary_kind is not None:
+        raise HttpError(
+            400,
+            "BINARY_FILE",
+            f"This looks like {binary_kind}, not a delimited text file. "
+            "Export the sheet as CSV and upload that.",
+            {"detected": binary_kind},
+        )
+
+    text, used_encoding = decode_csv_to_string(data, encoding)
+    delim = _pick_delimiter(_first_content_line(text))
+    table = parse_dsv_to_columns(text, delim)
+
+    if len(table.columns) == 0:
+        raise HttpError(400, "NO_HEADERS", "No headers found — is this a CSV file?")
+    if table.row_count == 0:
+        raise HttpError(400, "EMPTY_FILE", "No data rows found in the file (file may be header-only).")
+
+    return table, used_encoding
+
+
+def profile_csv(data: bytes, encoding: str) -> CsvProfileResult:
+    """Profiles a CSV's columns and auto-proposes roles — the data behind the
+    mapping screen's pre-filled dropdowns."""
+    table, used_encoding = _read_table(data, encoding)
+    sample_columns = {col: values[:_SAMPLE_ROWS] for col, values in table.data.items()}
+    profiles = profile_dataset(sample_columns, table.columns)
+    return CsvProfileResult(
+        headers=list(table.columns),
+        profiles=profiles,
+        proposals=propose_mapping(profiles, FLIGHTDEBRIEF_ROLES),
+        row_count=table.row_count,
+        encodingUsed=used_encoding,
+    )
+
+
+def _resolve_mapping(
+    saved: SavedMapping,
+    headers: list[str],
+    profiles: list,
+) -> tuple[dict[str, str], list[ExtraMapping], set[str]]:
+    """Applies an explicit saved mapping to this file's actual headers.
+
+    Columns the mapping doesn't mention fall through to extras (so a source
+    that gains a column still imports, and the new column still shows up in the
+    dashboard); columns it explicitly ignores are dropped entirely.
+    """
+    header_set = set(headers)
+    role_by_column = {col: rid for col, rid in saved.role_by_column.items() if col in header_set}
+    ignored = {col for col in saved.ignored_columns if col in header_set}
+
+    profiles_by_name = {p.name: p for p in profiles}
+    extras: list[ExtraMapping] = []
+    for col in headers:
+        if col in role_by_column or col in ignored:
+            continue
+        profile = profiles_by_name.get(col)
+        storage = "Float64" if profile and profile.inferred_type in ("numeric", "angle_deg") else "string"
+        extras.append(ExtraMapping(column=col, storage=storage, label=col))
+
+    return role_by_column, extras, ignored
 
 
 def _first_content_line(s: str) -> str:
@@ -82,56 +162,96 @@ def parse_flights_from_csv(
     file_name: str,
     encoding: str,
     platform_type_override: str | None = None,
+    saved_mapping: SavedMapping | None = None,
 ) -> ParseFlightsResult:
-    text, used_encoding = decode_csv_to_string(data, encoding)
+    """Parses a CSV upload into one flight per tail number."""
+    table, used_encoding = _read_table(data, encoding)
+    flights = build_flights_from_columns(
+        headers=table.columns,
+        data=table.data,
+        row_count=table.row_count,
+        file_name=file_name,
+        platform_type_override=platform_type_override,
+        saved_mapping=saved_mapping,
+    )
+    return ParseFlightsResult(flights=flights, encodingUsed=used_encoding)
 
-    delim = _pick_delimiter(_first_content_line(text))
-    table = parse_dsv_to_columns(text, delim)
-    headers = table.columns
 
-    if len(headers) == 0:
-        raise HttpError(400, "NO_HEADERS", "No headers found — is this a CSV file?")
-    if table.row_count == 0:
-        raise HttpError(400, "EMPTY_FILE", "No data rows found in the file (file may be header-only).")
+def build_flights_from_columns(
+    headers: list[str],
+    data: dict[str, list[str]],
+    row_count: int,
+    file_name: str,
+    platform_type_override: str | None = None,
+    saved_mapping: SavedMapping | None = None,
+) -> list[FlightDebriefDataset]:
+    """Turns a table of raw string columns into finished flight datasets.
 
-    sample_columns = {col: values[:_SAMPLE_ROWS] for col, values in table.data.items()}
+    The whole pipeline downstream of "where did these columns come from" —
+    profiling, role mapping, typed-array assembly, tail splitting — lives here,
+    so a CSV upload and a database query are the same thing from this point on.
+    A DataFrame is just a dict of columns (see db_source.columns_from_frame),
+    which is why adding the database source needed no new parsing code.
+
+    `saved_mapping`, when given, is authoritative: columns are wired to roles
+    exactly as it says and auto-matching is not consulted at all. Once an
+    operator has wired a source, a later load must never quietly re-guess and
+    land a different column in a role.
+
+    NOTE: consumes `data` — mapped columns are freed as they are absorbed, so
+    callers must not reuse the dict afterwards.
+    """
+    sample_columns = {col: values[:_SAMPLE_ROWS] for col, values in data.items()}
     profiles = profile_dataset(sample_columns, headers)
-    proposals = propose_mapping(profiles, FLIGHTDEBRIEF_ROLES)
 
-    missing = missing_required(proposals, FLIGHTDEBRIEF_ROLES)
-    if missing:
-        raise HttpError(
-            400,
-            "MISSING_REQUIRED_ROLES",
-            f"Could not confidently match required columns: {', '.join(r.label for r in missing)}",
-            {"missingRoles": [{"id": r.id, "label": r.label} for r in missing]},
-        )
+    ignored_columns: set[str] = set()
+    if saved_mapping is not None:
+        role_by_column, extras_mapping, ignored_columns = _resolve_mapping(saved_mapping, headers, profiles)
+        mapped_role_ids = set(role_by_column.values())
+        missing = [r for r in FLIGHTDEBRIEF_ROLES if r.required and r.id not in mapped_role_ids]
+        if missing:
+            raise HttpError(
+                400,
+                "MISSING_REQUIRED_ROLES",
+                "The saved column mapping doesn't cover these required columns for this file: "
+                f"{', '.join(r.label for r in missing)}. Re-open the mapping screen to wire them.",
+                {"missingRoles": [{"id": r.id, "label": r.label} for r in missing]},
+            )
+    else:
+        proposals = propose_mapping(profiles, FLIGHTDEBRIEF_ROLES)
+        missing = missing_required(proposals, FLIGHTDEBRIEF_ROLES)
+        if missing:
+            raise HttpError(
+                400,
+                "MISSING_REQUIRED_ROLES",
+                f"Could not confidently match required columns: {', '.join(r.label for r in missing)}",
+                {"missingRoles": [{"id": r.id, "label": r.label} for r in missing]},
+            )
+        # Auto-accept the proposal as-is: mapped columns become roles,
+        # everything else falls through to extras.
+        role_by_column = {}
+        extras_mapping = []
+        profiles_by_name = {p.name: p for p in profiles}
+        for p in proposals:
+            if p.role_id:
+                role_by_column[p.column] = p.role_id
+                continue
+            profile = profiles_by_name.get(p.column)
+            storage = "Float64" if profile and profile.inferred_type in ("numeric", "angle_deg") else "string"
+            extras_mapping.append(ExtraMapping(column=p.column, storage=storage, label=p.column))
+        mapped_role_ids = set(role_by_column.values())
 
     # `date`+`time` and `timestamp` are each individually optional (so either
     # schema works), but at least one complete temporal source is required.
-    mapped_role_ids = {p.role_id for p in proposals if p.role_id}
     has_timestamp = "timestamp" in mapped_role_ids
     has_date_and_time = "date" in mapped_role_ids and "time" in mapped_role_ids
     if not has_timestamp and not has_date_and_time:
         raise HttpError(
             400,
             "MISSING_REQUIRED_ROLES",
-            "Could not confidently match a Timestamp column, or both Date and Time columns.",
+            "No Timestamp column, and no Date + Time pair, is mapped.",
             {"missingRoles": [{"id": "timestamp", "label": "Timestamp (or Date + Time)"}]},
         )
-
-    # Auto-accept the proposal as-is (no human confirmation step server-side):
-    # mapped columns become roles, everything else falls through to extras.
-    role_by_column: dict[str, str] = {}
-    extras_mapping: list[ExtraMapping] = []
-    profiles_by_name = {p.name: p for p in profiles}
-    for p in proposals:
-        if p.role_id:
-            role_by_column[p.column] = p.role_id
-            continue
-        profile = profiles_by_name.get(p.column)
-        storage = "Float64" if profile and profile.inferred_type in ("numeric", "angle_deg") else "string"
-        extras_mapping.append(ExtraMapping(column=p.column, storage=storage, label=p.column))
 
     mapping = ConfirmedMapping(role_by_column=role_by_column, extras=extras_mapping)
     validation = validate_mapping(mapping, FLIGHTDEBRIEF_ROLES)
@@ -152,10 +272,15 @@ def parse_flights_from_csv(
     extras_by_column = {e.column: e for e in extras_mapping}
     extras_data: dict[str, dict[str, object]] = {}
     mapped_columns = set(role_by_column)
-    for col in list(table.data):
+    for col in list(data):
         if col in mapped_columns:
             continue
-        values = table.data[col]
+        # Explicitly ignored in the saved mapping: freed without being captured,
+        # so it never reaches the bundle or the dashboard's column picker.
+        if col in ignored_columns:
+            del data[col]
+            continue
+        values = data[col]
         ex = extras_by_column[col]
         if ex.storage == "Float64":
             extras_data[col] = {
@@ -169,9 +294,9 @@ def parse_flights_from_csv(
                 "label": ex.label or col,
                 "values": list(values),
             }
-        del table.data[col]
+        del data[col]
 
-    # Built column-by-column straight from table.data rather than iterating
+    # Built column-by-column straight from data rather than iterating
     # row-by-row — the old approach required a Python dict per CSV row for
     # the whole file, which for a wide, many-row upload multiplied memory far
     # past the raw file size and was OOM-killing the backend on real-world
@@ -181,13 +306,13 @@ def parse_flights_from_csv(
         col = core_by_role[role_id]
         if col is None:
             if storage == "TimeSec":
-                core_grow[role_id] = [parse_ts_to_seconds("")] * table.row_count
+                core_grow[role_id] = [parse_ts_to_seconds("")] * row_count
             elif storage == "string":
-                core_grow[role_id] = [""] * table.row_count
+                core_grow[role_id] = [""] * row_count
             else:
-                core_grow[role_id] = [math.nan] * table.row_count
+                core_grow[role_id] = [math.nan] * row_count
             continue
-        values = table.data.get(col, [])
+        values = data.get(col, [])
         if storage == "TimeSec":
             core_grow[role_id] = [parse_ts_to_seconds(v) for v in values]
         elif storage == "string":
@@ -208,13 +333,32 @@ def parse_flights_from_csv(
     raw = assemble_raw_columns(core_columns, extras_data)
     if len(raw.timeSec) == 0:
         raise HttpError(400, "INVALID_TIME", "No rows parsed.")
-    sanitize_monotonic_time_sec(raw.timeSec)
-    if not math.isfinite(raw.timeSec[0]):
+
+    # Checked BEFORE sanitizing, because sanitizing is what hides the problem:
+    # it forward-fills NaN from a seed of 0.0, so a file whose timestamps all
+    # failed to parse came out as a valid-looking flight sitting at epoch 0
+    # with a duration of zero. The old guard ran after the fill and tested
+    # timeSec[0], which by then was always the finite 0.0 — it could never fire.
+    finite_count = int(np.count_nonzero(np.isfinite(raw.timeSec)))
+    if finite_count == 0:
+        time_column = next(
+            (col for col, rid in role_by_column.items() if rid in ("timestamp", "time")), None
+        )
+        example = ""
+        if time_column:
+            example = next((str(v) for v in data.get(time_column, [])[:20] if str(v).strip()), "")
         raise HttpError(
             400,
             "INVALID_TIME",
-            "Invalid Date/Time — check those column mappings and the dd/mm/yyyy + hh:mm:ss format.",
+            "No timestamp in the file could be parsed"
+            + (f' from column "{time_column}"' if time_column else "")
+            + (f' (e.g. "{example}")' if example else "")
+            + ". Expected a full date+time such as 'yyyy-mm-dd hh:mm:ss', or a Date column as "
+            "dd/mm/yyyy with a separate hh:mm:ss Time column.",
+            {"timeColumn": time_column, "exampleValue": example},
         )
+
+    sanitize_monotonic_time_sec(raw.timeSec)
 
     parts = split_by_tail_number(raw)
     base_label = _EXT_RE.sub("", file_name)
@@ -255,12 +399,17 @@ def parse_flights_from_csv(
                     mapping={
                         "roleByColumn": role_by_column,
                         "extraColumns": [e.column for e in extras_mapping],
+                        "ignoredColumns": sorted(ignored_columns),
+                        # Whether these wirings came from the operator's saved
+                        # mapping or from auto-matching — surfaced in the UI so
+                        # a report is never ambiguous about where its data came from.
+                        "source": "saved" if saved_mapping is not None else "auto",
                     },
                 ),
             )
         )
 
-    return ParseFlightsResult(flights=flights, encodingUsed=used_encoding)
+    return flights
 
 
 def _now_ms() -> int:

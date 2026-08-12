@@ -1,5 +1,5 @@
 import type { FlightDebriefBundle } from '../../lib/apiTypes';
-import { findColumn } from '../../lib/columnLookup';
+import { columnForRole } from '../../lib/columnLookup';
 
 export type CommsSubTab = 'main' | 'secondary' | 'sat';
 
@@ -9,12 +9,18 @@ const SUB_TABS: { id: CommsSubTab; label: string }[] = [
   { id: 'sat', label: 'לוויני' },
 ];
 
-// Which raw columns feed each sub-tab's stats — literal names from the
-// customer's schema, looked up tolerant of whitespace/case via findColumn.
-const SUB_TAB_COLUMNS: Record<CommsSubTab, { disconnect3m: string; rawConn: string; lossInc: string }> = {
-  main: { disconnect3m: 'main comm loss more than 3m', rawConn: 'main communication', lossInc: 'main comm loss inc' },
-  secondary: { disconnect3m: 'secondary comm loss more than 3m', rawConn: 'secondary communication', lossInc: 'secondary comm loss inc' },
-  sat: { disconnect3m: 'sat link loss more than 3m', rawConn: 'satelite communication', lossInc: 'sat link loss inc' },
+// Which mapped ROLE feeds each sub-tab, not which literal column name.
+//
+// These were previously the customer's own header strings ('main
+// communication', 'sat link loss more than 3m', ...). Against a source whose
+// columns are named anything else every lookup missed and the whole tab
+// rendered blank — even though the mapping screen showed the fields wired,
+// because none of this consulted the mapping. Going through roles is what
+// makes the tab honour the configured wiring.
+const SUB_TAB_ROLES: Record<CommsSubTab, { disconnect3m: string; rawConn: string }> = {
+  main: { disconnect3m: 'mainCommLossOver3m', rawConn: 'link1Loss' },
+  secondary: { disconnect3m: 'secondaryCommLossOver3m', rawConn: 'link2Loss' },
+  sat: { disconnect3m: 'satLinkLossOver3m', rawConn: 'satLinkLoss' },
 };
 
 type Props = {
@@ -62,12 +68,6 @@ function avgFinite(values: (number | string | null)[] | undefined): number | nul
 
 /** `X loss inc` columns are a running counter that increments once per
  * failure event - the total count by end of flight is just its max value. */
-function maxFinite(values: (number | string | null)[] | undefined): number | null {
-  if (!values) return null;
-  const finite = values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  if (finite.length === 0) return null;
-  return Math.max(...finite);
-}
 
 /** Red (0%) -> green (100%) gradient, matching the map's own signal coloring
  * in spirit: a fully-connected flight reads unambiguously good, a fully-down
@@ -79,22 +79,23 @@ function gradientColor(pct: number): string {
 }
 
 export function CommsTab({ flight, commsSubTab, onSelectCommsSubTab }: Props) {
-  const columnsByName = flight.raw.columnsByName;
-  const cfg = SUB_TAB_COLUMNS[commsSubTab];
+  const cfg = SUB_TAB_ROLES[commsSubTab];
 
-  const disconnectCol = findColumn(columnsByName, cfg.disconnect3m);
-  const rawConnCol = findColumn(columnsByName, cfg.rawConn);
-  const lossIncCol = findColumn(columnsByName, cfg.lossInc);
+  const disconnectCol = columnForRole(flight, cfg.disconnect3m);
+  const rawConnCol = columnForRole(flight, cfg.rawConn);
 
   const longDisconnectCount = disconnectCol ? countTrueChunks(disconnectCol.values) : null;
-  const connectionQualityPct = rawConnCol ? percentPositive(rawConnCol.values) : null;
-  const totalLossEvents = maxFinite(lossIncCol?.values);
+  // `link*Loss` is a DOWN flag, so availability is the share of samples that
+  // are NOT positive — the inverse of what the old "connection" column meant.
+  const downPct = rawConnCol ? percentPositive(rawConnCol.values) : null;
+  const connectionQualityPct = downPct === null ? null : 100 - downPct;
+  const totalLossEvents = rawConnCol ? countTrueChunks(rawConnCol.values) : null;
 
   const avgStrength = commsSubTab === 'main'
-    ? avgFinite(findColumn(columnsByName, 'main communication reception strength')?.values)
+    ? avgFinite(columnForRole(flight, 'channel1Quality')?.values)
     : null;
   const avgSatsStrong = commsSubTab === 'sat'
-    ? avgFinite(findColumn(columnsByName, 'num of sat in strong connection')?.values)
+    ? avgFinite(columnForRole(flight, 'gpsSatellites')?.values)
     : null;
 
   return (

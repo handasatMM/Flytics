@@ -22,6 +22,27 @@ _PYTHON_CODEC = {
 
 _NON_PRINTABLE_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
+# Leading bytes of binary spreadsheet containers, mapped to what they are.
+# This backend only reads delimited text; handed a workbook it used to decode
+# the container bytes as text and report a plausible-looking one-column file
+# (a ZIP's local-file header becomes a "column name"), which is far worse than
+# refusing. The browser converts Excel to CSV before upload — see
+# src/flightdebrief/lib/excelToCsv.ts — so reaching this check means something
+# posted a workbook directly.
+_BINARY_SIGNATURES: list[tuple[bytes, str]] = [
+    (b"PK\x03\x04", "an Excel .xlsx/.xlsm workbook (or another zip archive)"),
+    (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "a legacy Excel .xls workbook"),
+    (b"%PDF-", "a PDF"),
+]
+
+
+def detect_binary_upload(data: bytes) -> str | None:
+    """What kind of binary file this is, or None if it looks like text."""
+    for signature, description in _BINARY_SIGNATURES:
+        if data.startswith(signature):
+            return description
+    return None
+
 
 def _count_replacement(s: str) -> int:
     return s.count("�")

@@ -1,16 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useFlightDebriefStore } from '../../features/aircraft/store';
-import { fetchDemoFlights } from '../../lib/api';
+import { loadFlightFromDb, searchFlights } from '../../lib/api';
 import { StaticMapCanvas } from '../map/StaticMapCanvas';
 import { FlightUploadCard } from './FlightUploadCard';
-import type { FlightDebriefBundle } from '../../lib/apiTypes';
-import { PLATFORM_LABELS, platformLabel, type PlatformType } from '../../lib/types';
+import type { FlightSearchRow } from '../../lib/apiTypes';
+import { PLATFORM_LABELS, type PlatformType } from '../../lib/types';
 
 const PLATFORM_IMAGES: Record<PlatformType, string> = {
   fixedWing: '/cokhav.png',
   rotary: '/shoval.png',
   jet: '/zeek.png',
 };
+
+/** Only שובל has data behind it today. The others render disabled rather than
+ * disappearing, so it's visible that they exist and are coming — and the
+ * backend rejects them too, so the screen isn't the only thing enforcing it. */
+const AVAILABLE_PLATFORMS: PlatformType[] = ['rotary'];
+
+/** Matches the backend's cap. Kept in both places deliberately: this one gives
+ * an instant, specific message, the server-side one is the guarantee. */
+const MAX_RANGE_DAYS = 366;
+
+const DAY_MS = 86_400_000;
 
 type Props = {
   onSelectFlight: (id: string) => void;
@@ -21,62 +32,75 @@ type Props = {
 };
 
 export function FlightSearchScreen({
-  onSelectFlight, onBack, onUploadStart, onUploadSuccess, onUploadError,
+  onBack, onUploadStart, onUploadSuccess, onUploadError,
 }: Props) {
-  const flights = useFlightDebriefStore((s) => s.flights);
-  const order = useFlightDebriefStore((s) => s.order);
   const addFlight = useFlightDebriefStore((s) => s.addFlight);
 
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [platformType, setPlatformType] = useState<PlatformType | null>(null);
   const [tailNumber, setTailNumber] = useState('');
-  const [sortieId, setSortieId] = useState('');
-  const [hasSearched, setHasSearched] = useState(false);
 
-  // Seed demo flights once so the search screen has real content to filter over.
-  useEffect(() => {
-    if (order.length > 0) return;
-    let cancelled = false;
-    fetchDemoFlights()
-      .then(({ flights }) => {
-        if (cancelled) return;
-        for (const f of flights) addFlight(f);
-      })
-      .catch((e) => {
-        // Seed data is a nice-to-have, not critical path — log and let the
-        // (empty) search screen render regardless.
-        console.error('Failed to load demo flights:', e);
+  const [rows, setRows] = useState<FlightSearchRow[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const rangeDays = fromDate && toDate
+    ? Math.round((Date.parse(toDate) - Date.parse(fromDate)) / DAY_MS)
+    : null;
+
+  // Every reason the search can't run, resolved to one message so the button
+  // can explain itself instead of just sitting disabled.
+  const blocker = (() => {
+    if (!fromDate || !toDate) return 'יש לבחור תאריך התחלה ותאריך סיום';
+    if (!tailNumber.trim()) return 'יש להזין מספר זנב';
+    if (!platformType) return 'יש לבחור פלטפורמה';
+    if (rangeDays !== null && rangeDays < 0) return 'תאריך הסיום מוקדם מתאריך ההתחלה';
+    if (rangeDays !== null && rangeDays > MAX_RANGE_DAYS) {
+      return `טווח החיפוש מוגבל לשנה אחת (נבחרו ${rangeDays} ימים)`;
+    }
+    return null;
+  })();
+
+  const handleSearch = useCallback(async () => {
+    if (blocker || !platformType) return;
+    setSearching(true);
+    setError(null);
+    setRows(null);
+    try {
+      const response = await searchFlights({
+        fromDate, toDate, tailNumber: tailNumber.trim(), platformType,
       });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+      setRows(response.rows);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSearching(false);
+    }
+  }, [blocker, fromDate, toDate, tailNumber, platformType]);
 
-  const results = useMemo(() => {
-    if (!hasSearched) return [];
-    return order
-      .map((id) => flights[id])
-      .filter((f): f is FlightDebriefBundle => !!f)
-      .filter((f) => {
-        if (fromDate && f.meta.date < fromDate) return false;
-        if (toDate && f.meta.date > toDate) return false;
-        if (platformType && f.meta.platformType !== platformType) return false;
-        if (tailNumber.trim() && !f.meta.tailNumber.toLowerCase().includes(tailNumber.trim().toLowerCase())) return false;
-        if (sortieId.trim() && !f.meta.sortieId.toLowerCase().includes(sortieId.trim().toLowerCase())) return false;
-        return true;
-      })
-      .sort((a, b) => b.meta.date.localeCompare(a.meta.date));
-  }, [hasSearched, order, flights, fromDate, toDate, platformType, tailNumber, sortieId]);
-
-  const hasAnyFilter = fromDate || toDate || platformType || tailNumber.trim() || sortieId.trim();
+  /** Clicking a row runs the second query. Reuses the upload flow's own
+   * loading screen and navigation, so a database-loaded flight arrives exactly
+   * the way an uploaded one does. */
+  const handleOpenRow = useCallback(async (row: FlightSearchRow) => {
+    onUploadStart();
+    try {
+      // The platform selection is mandatory to search at all, so it is always
+      // known here — and it is the only place the platform of a database
+      // flight is recorded, since the telemetry itself carries no such column.
+      const flights = await loadFlightFromDb(row.tailNumber, row.sessionNumber, platformType ?? undefined);
+      if (flights.length === 0) throw new Error('לא הוחזרו נתונים עבור הגיחה הזו.');
+      for (const flight of flights) addFlight(flight);
+      onUploadSuccess(flights.map((f) => f.id));
+    } catch (e) {
+      onUploadError(e instanceof Error ? e.message : String(e));
+    }
+  }, [addFlight, onUploadStart, onUploadSuccess, onUploadError, platformType]);
 
   return (
     <div className="debrief-root" dir="rtl">
       <div className="debrief-topbar">
         <button type="button" className="back-btn" onClick={onBack}>חזרה למסך הבחירה</button>
-        <div className="debrief-topbar-icon" aria-hidden="true">◐</div>
         <div className="spacer" />
         <div className="brand">
           <img src="/top-logo.jpg" alt="" className="brand-logo-img" width={60} height={60} />
@@ -87,30 +111,34 @@ export function FlightSearchScreen({
       <div className="debrief-map-area">
         <StaticMapCanvas />
 
-        {hasSearched && (
+        {rows !== null && (
           <div className="debrief-results-panel">
-            <div className="debrief-results-title">תוצאות חיפוש ({results.length})</div>
-            {results.length === 0 ? (
+            <div className="debrief-results-title">תוצאות חיפוש ({rows.length})</div>
+            {rows.length === 0 ? (
               <div className="debrief-results-empty">לא נמצאו גיחות התואמות את החיפוש</div>
             ) : (
               <table className="debrief-results-table">
                 <thead>
                   <tr>
-                    <th>תאריך</th>
                     <th>מספר זנב</th>
                     <th>מזהה גיחה</th>
-                    <th>פלטפורמה</th>
-                    <th>משך</th>
+                    <th>שעת המראה</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {results.map((f) => (
-                    <tr key={f.id} className="debrief-results-row" onClick={() => onSelectFlight(f.id)}>
-                      <td>{f.meta.date}</td>
-                      <td>{f.meta.tailNumber}</td>
-                      <td>{f.meta.sortieId}</td>
-                      <td>{platformLabel(f.meta.platformType)}</td>
-                      <td>{formatDuration(f.meta.durationSec)}</td>
+                  {rows.map((row) => (
+                    <tr
+                      key={`${row.tailNumber}|${row.sessionNumber}`}
+                      className="debrief-results-row"
+                      onClick={() => handleOpenRow(row)}
+                    >
+                      <td>{row.tailNumber}</td>
+                      <td>{row.sessionNumber}</td>
+                      {/* Left-to-right so the time and date keep the order the
+                          backend produced. Inheriting the page's RTL makes the
+                          space between them a neutral, and the bidi algorithm
+                          then swaps the two number runs. */}
+                      <td className="debrief-results-time">{row.takeoffTime}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -123,8 +151,8 @@ export function FlightSearchScreen({
           <div className="debrief-search-panel">
             <div className="debrief-search-accent" />
             <div className="debrief-search-header">
-              <span className="debrief-search-title">🔍 חיפוש גיחה</span>
-              <span className="debrief-search-subtitle">סנן גיחה לפי פרמטרים</span>
+              <span className="debrief-search-title">חיפוש גיחה</span>
+              <span className="debrief-search-subtitle">כל השדות נדרשים · טווח עד שנה</span>
             </div>
 
             <div className="debrief-search-fields">
@@ -147,32 +175,47 @@ export function FlightSearchScreen({
                       type="date"
                       className="debrief-date-input"
                       value={toDate}
+                      // Pins the picker to the legal window, so the one-year
+                      // rule is visible while choosing rather than only after.
+                      min={fromDate || undefined}
+                      max={fromDate
+                        ? new Date(Date.parse(fromDate) + MAX_RANGE_DAYS * DAY_MS).toISOString().slice(0, 10)
+                        : undefined}
                       onChange={(e) => setToDate(e.target.value)}
                     />
                   </div>
                 </div>
+                {rangeDays !== null && rangeDays >= 0 && (
+                  <div className={`debrief-range-note ${rangeDays > MAX_RANGE_DAYS ? 'bad' : ''}`}>
+                    {rangeDays} ימים נבחרו
+                  </div>
+                )}
               </div>
 
               <div>
                 <span className="debrief-field-label">בחר פלטפורמה</span>
                 <div className="debrief-platform-row">
-                  {(Object.keys(PLATFORM_IMAGES) as PlatformType[]).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      className={`debrief-platform-btn ${platformType === p ? 'active' : ''}`}
-                      title={PLATFORM_LABELS[p]}
-                      onClick={() => setPlatformType(platformType === p ? null : p)}
-                    >
-                      <img src={PLATFORM_IMAGES[p]} alt={PLATFORM_LABELS[p]} className="debrief-platform-btn-img" />
-                      <span className="debrief-platform-btn-label">{PLATFORM_LABELS[p]}</span>
-                    </button>
-                  ))}
+                  {(Object.keys(PLATFORM_IMAGES) as PlatformType[]).map((p) => {
+                    const available = AVAILABLE_PLATFORMS.includes(p);
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        className={`debrief-platform-btn ${platformType === p ? 'active' : ''} ${available ? '' : 'unavailable'}`}
+                        title={available ? PLATFORM_LABELS[p] : `${PLATFORM_LABELS[p]} — אין נתונים זמינים`}
+                        disabled={!available}
+                        onClick={() => setPlatformType(platformType === p ? null : p)}
+                      >
+                        <img src={PLATFORM_IMAGES[p]} alt={PLATFORM_LABELS[p]} className="debrief-platform-btn-img" />
+                        <span className="debrief-platform-btn-label">{PLATFORM_LABELS[p]}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               <div>
-                <span className="debrief-field-label">סנן לפי מספר זנב</span>
+                <span className="debrief-field-label">מספר זנב</span>
                 <div className="debrief-number-input-wrap">
                   <span className="debrief-number-icon">#</span>
                   <input
@@ -184,24 +227,17 @@ export function FlightSearchScreen({
                 </div>
               </div>
 
-              <div>
-                <span className="debrief-field-label">סנן לפי מזהה גיחה</span>
-                <div className="debrief-number-input-wrap">
-                  <span className="debrief-number-icon">#</span>
-                  <input
-                    type="text"
-                    className="debrief-number-input"
-                    value={sortieId}
-                    onChange={(e) => setSortieId(e.target.value)}
-                  />
-                </div>
-              </div>
+              {blocker && <div className="debrief-search-blocker">{blocker}</div>}
+              {error && <div className="debrief-search-error">{error}</div>}
 
-              {hasAnyFilter && (
-                <button type="button" className="debrief-search-btn" onClick={() => setHasSearched(true)}>
-                  סנן
-                </button>
-              )}
+              <button
+                type="button"
+                className="debrief-search-btn"
+                onClick={handleSearch}
+                disabled={!!blocker || searching}
+              >
+                {searching ? 'מחפש…' : 'חפש'}
+              </button>
             </div>
           </div>
 
@@ -220,10 +256,4 @@ export function FlightSearchScreen({
       </div>
     </div>
   );
-}
-
-function formatDuration(sec: number): string {
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
-  return h > 0 ? `${h}ש ${m}ד` : `${m}ד`;
 }

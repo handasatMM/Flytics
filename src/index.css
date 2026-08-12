@@ -2645,9 +2645,16 @@ select {
 
 .landing-root {
   position: relative;
-  min-height: 100vh;
+  /* Fills the viewport and scrolls if the content needs more. Previously
+     `overflow: hidden` on a `min-height: 100vh` column inside an already
+     overflow-hidden #root meant a short display simply CLIPPED the modules and
+     footer — not pushed them down, made them unreachable. Horizontal stays
+     hidden so the decorative glow can overhang without a sideways scrollbar. */
+  height: 100%;
+  min-height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: #0a0e14;
-  overflow: hidden;
   display: flex;
   flex-direction: column
 }
@@ -2680,16 +2687,18 @@ select {
 }
 
 .landing-header {
+  /* Full-bleed by request: the previous `max-width: 80rem` capped the page at
+     roughly 1440px and centred it, which on a wide monitor left large empty
+     margins either side. Padding scales with the viewport instead, so the
+     content reaches the edges at any size without touching them. */
   position: relative;
   z-index: 1;
-  max-width: 80rem;
   width: 100%;
-  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 1.5rem 3rem 0
+  padding: clamp(0.75rem, 2vh, 1.5rem) clamp(1.5rem, 4vw, 5rem) 0
 }
 
 .landing-header-brand {
@@ -2709,6 +2718,18 @@ select {
 }
 
 .landing-header-tag {
+  /* Pulled back out through the header's own inline padding so the logo sits
+     hard in the corner. Only its trailing edge (the physical left, in RTL) is
+     cancelled, so the Flytics brand on the other side keeps its normal inset.
+     The artwork carries ~10% transparent margin of its own, which supplies the
+     small optical gap from the very edge. */
+  /* Pulls back through the header's inline padding but stops 1.25rem short of
+     the edge. Cancelling it entirely put the emblem flush at x=0, where the
+     circle read as clipped by the viewport rather than placed in the corner —
+     the artwork's own transparent margin used to supply that gap, and framing
+     the emblem removed it. The subtraction keeps the inset identical at every
+     width, since it cancels exactly as much padding as the padding grows. */
+  margin-inline-end: calc(1.25rem - clamp(1.5rem, 4vw, 5rem));
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -2716,18 +2737,40 @@ select {
   color: #64748b
 }
 
-.landing-header-tag-badge {
-  width: 1.75rem;
-  height: 1.75rem;
-  object-fit: cover;
-  border-radius: 50%
+/* The mador emblem, framed to match the Flytics mark on the other side —
+   same 2.5rem square, same optical weight, so the two corners balance.
+
+   Shown as a background rather than an <img> so the emblem can be framed
+   without its lockup text: the artwork bakes "מדור הנדסת מערכות מידע" under
+   the emblem, which at this size is an illegible smudge. The numbers come from
+   the artwork's own geometry — the emblem occupies x 216..710 and y 0..483 of
+   the 960x659 canvas — so scaling the canvas to 4.86rem wide makes that region
+   exactly 2.5rem, and the offset brings it to the box origin. Every value is in
+   rem, so the crop holds as the fluid root font-size changes. Re-export the
+   logo and these three numbers need recomputing. */
+.landing-header-tag-logo {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex-shrink: 0;
+  background-image: url('/madorlogoWhite.png');
+  /* `contain`, not a hand-tuned crop. The previous rule zoomed the artwork to
+     1.94x the box and shifted it left, which was there to cut the old emblem's
+     baked-in lockup text out of a 1.457-aspect image. The current artwork is
+     square (488x503) and already just the emblem, so that same crop enlarged it
+     and sliced off its edges. `contain` fits whatever is dropped in at this
+     name without needing the numbers retuned again. */
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat
 }
 
 .landing-hero {
+  /* Full-bleed by request: the previous `max-width: 80rem` capped the page at
+     roughly 1440px and centred it, which on a wide monitor left large empty
+     margins either side. Padding scales with the viewport instead, so the
+     content reaches the edges at any size without touching them. */
   position: relative;
   z-index: 1;
-  max-width: 80rem;
-  margin: 0 auto;
   width: 100%;
   flex: 1;
   min-height: 0;
@@ -2735,7 +2778,7 @@ select {
   grid-template-columns: 1.05fr .95fr;
   gap: 3.5rem;
   align-items: center;
-  padding: 3.5rem 3rem
+  padding: clamp(1.25rem, 4vh, 3.5rem) clamp(1.5rem, 4vw, 5rem)
 }
 
 .landing-text-col {
@@ -2896,12 +2939,14 @@ select {
 }
 
 .landing-modules {
+  /* Full-bleed by request: the previous `max-width: 80rem` capped the page at
+     roughly 1440px and centred it, which on a wide monitor left large empty
+     margins either side. Padding scales with the viewport instead, so the
+     content reaches the edges at any size without touching them. */
   position: relative;
   z-index: 1;
-  max-width: 80rem;
-  margin: 0 auto;
   width: 100%;
-  padding: 2rem 3rem 5rem;
+  padding: clamp(1rem, 2.5vh, 2rem) clamp(1.5rem, 4vw, 5rem) clamp(1.5rem, 4vh, 3.5rem);
   border-top: 1px solid rgba(148, 163, 184, .12)
 }
 
@@ -3002,13 +3047,22 @@ select {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  padding: 1.25rem 1.5rem 1.75rem;
+  padding: clamp(0.6rem, 1.5vh, 1.25rem) 1.5rem clamp(0.75rem, 2vh, 1.75rem);
   font-size: 0.75rem;
   color: #475569
 }
 
 .landing-footer-sep {
   color: #334155
+}
+
+/* The build the SERVER is running, so a deploy can be confirmed at a glance
+   without opening the settings screen. Tabular figures keep the digits from
+   shifting as the value loads. */
+.landing-build {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: #64748b
 }
 
 @keyframes landing-fade-up {
@@ -3544,6 +3598,18 @@ select {
   color: #cbd5e1
 }
 
+/* The takeoff cell. `direction: ltr` stops the bidi algorithm reordering the
+   time and date around the neutral space between them, which is what showed
+   the date after the time. `text-align: right` is then required to put it back
+   where the surrounding RTL column sits — without it the cell would inherit
+   `start`, which under ltr means flush left, and this one column would hang
+   away from its own header. */
+.debrief-results-time {
+  direction: ltr;
+  text-align: right;
+  font-variant-numeric: tabular-nums
+}
+
 .debrief-results-row {
   cursor: pointer;
   transition: background .12s
@@ -4013,16 +4079,36 @@ select {
   border: 1px solid #2c3a4d;
   border-radius: 0.375rem;
   padding: 0.5rem 0.625rem;
-  min-width: 0
+  min-width: 0;
+  /* The clickable variant renders as a <button>; these keep it laid out like
+     the plain <div> variant instead of inheriting UA button styling. */
+  width: 100%;
+  text-align: inherit;
+  font: inherit;
+  color: inherit;
+  display: block
+}
+
+/* Read-only tiles: recessed and desaturated, so the grid reads at a glance as
+   "these open a graph, these are just numbers". */
+.debrief-stat-tile.static {
+  background: #101822;
+  border-color: #222e3d
 }
 
 .debrief-stat-tile.clickable {
   cursor: pointer;
-  transition: border-color .15s
+  transition: border-color .15s, background-color .15s
 }
 
 .debrief-stat-tile.clickable:hover {
-  border-color: #3d5166
+  border-color: #3d5166;
+  background: #16212f
+}
+
+.debrief-stat-tile.clickable:focus-visible {
+  outline: 2px solid #3498db;
+  outline-offset: 2px
 }
 
 .debrief-stat-tile.active {
@@ -4030,13 +4116,42 @@ select {
   box-shadow: 0 0 0 1px #3498db inset
 }
 
+/* Marks the tile as opening a graph — the affordance the accent-blue hint
+   used to imply on every tile, interactive or not.
+
+   Drawn as three CSS bars rather than set as a 📈 character: an emoji glyph
+   depends on a colour-emoji font being present (it renders as an empty box
+   where one isn't) and injects a colour the panel's palette never chose. */
+.debrief-stat-glyph {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.5rem;
+  margin-inline-start: 0.3125rem;
+  vertical-align: -0.0625rem;
+  opacity: 0.5;
+  transition: opacity .15s, background-color .15s;
+  background:
+    linear-gradient(currentColor 0 0) 0    100% / 0.125rem 0.25rem  no-repeat,
+    linear-gradient(currentColor 0 0) 50%  100% / 0.125rem 0.5rem   no-repeat,
+    linear-gradient(currentColor 0 0) 100% 100% / 0.125rem 0.375rem no-repeat
+}
+
+.debrief-stat-tile.clickable:hover .debrief-stat-glyph { opacity: 0.8 }
+
+.debrief-stat-tile.active .debrief-stat-glyph {
+  opacity: 1;
+  color: #3498db
+}
+
+/* Wraps to a second line rather than truncating: the Flight Info labels are
+   full phrases ("מהירות קרקעית ממוצעת"), and an ellipsised metric name is
+   indistinguishable from a different metric. */
 .debrief-stat-label {
   font-size: 0.625rem;
   color: #94a3b8;
   display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis
+  line-height: 1.25;
+  min-height: 1.55em
 }
 
 .debrief-stat-value {
@@ -4047,10 +4162,15 @@ select {
   font-variant-numeric: tabular-nums
 }
 
+/* Accent blue is reserved for tiles that actually do something when clicked. */
 .debrief-stat-hint {
   font-size: 0.5625rem;
   color: #3498db;
   margin-top: 0.1875rem
+}
+
+.debrief-stat-hint.muted {
+  color: #64748b
 }
 
 .debrief-quality-card {
@@ -4064,13 +4184,18 @@ select {
   margin-top: 0.625rem
 }
 
+/* Drawn, not typed: a status bar whose colour carries the state. Replaces a
+   ✓/⚠ character, which rendered as a colour emoji on some platforms. */
 .debrief-quality-icon {
-  font-size: 1.125rem;
-  flex-shrink: 0
+  flex-shrink: 0;
+  width: 0.1875rem;
+  align-self: stretch;
+  min-height: 1.75rem;
+  border-radius: 999px
 }
 
-.debrief-quality-icon.ok { color: #2ecc71 }
-.debrief-quality-icon.warn { color: #f39c12 }
+.debrief-quality-icon.ok { background: #2ecc71 }
+.debrief-quality-icon.warn { background: #f39c12 }
 
 .debrief-quality-text {
   display: flex;
@@ -4156,11 +4281,86 @@ select {
   padding: 0.625rem 0.75rem
 }
 
+.debrief-chart-popout-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.375rem
+}
+
 .debrief-chart-popout-title {
   font-size: 0.75rem;
   font-weight: 600;
   color: #cbd5e1;
-  margin-bottom: 0.25rem
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.debrief-chart-add-btn {
+  margin-inline-start: auto;
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.3125rem;
+  color: #94a3b8;
+  font-size: 0.6875rem;
+  padding: 0.1875rem 0.5rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s, color .15s
+}
+
+.debrief-chart-add-btn:hover { border-color: #3d5166; color: #e2e8f0 }
+
+.debrief-chart-add-btn.active {
+  border-color: #3498db;
+  color: #7cc4f2
+}
+
+.debrief-chart-picker {
+  margin-bottom: 0.5rem;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.375rem;
+  padding: 0.375rem;
+  background: #101822;
+  max-height: 13rem;
+  overflow: hidden
+}
+
+/* One chip per plotted line — the only way to remove a series that was added
+   from the picker, and a second way to switch off a tile-driven one. */
+.debrief-chart-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 0.375rem
+}
+
+.debrief-chart-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-radius: 999px;
+  color: #cbd5e1;
+  font-size: 0.625rem;
+  padding: 0.125rem 0.5rem;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color .15s
+}
+
+.debrief-chart-chip:hover { border-color: #5c2027; color: #f28b93 }
+
+.debrief-chart-chip-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  flex-shrink: 0
 }
 
 .debrief-view-meta {
@@ -4356,4 +4556,962 @@ select {
   border-radius: 50%;
   flex-shrink: 0;
   display: inline-block
+}
+
+/* ==========================================================================
+   Column mapping dialog — the one-time wiring between the app's fields and a
+   source file's real column names. Palette matches the debrief panels.
+   ========================================================================== */
+
+.debrief-window-note {
+  margin-top: 0.5rem;
+  padding: 0.4375rem 0.625rem;
+  background: #1a2333;
+  border: 1px solid #2c3a4d;
+  border-right: 3px solid #d99a2b;
+  border-radius: 0.375rem;
+  font-size: 0.6875rem;
+  color: #cbd5e1;
+  line-height: 1.5
+}
+
+.cm-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 11, 18, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  z-index: 1000
+}
+
+.cm-dialog {
+  background: #0f1620;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.625rem;
+  width: min(1100px, 100%);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  color: #e2e8f0
+}
+
+.cm-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.875rem 1rem;
+  border-bottom: 1px solid #2c3a4d
+}
+
+.cm-title {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #f1f5f9
+}
+
+.cm-subtitle {
+  font-size: 0.6875rem;
+  color: #94a3b8;
+  margin-top: 0.1875rem
+}
+
+.cm-close {
+  margin-inline-start: auto;
+  background: none;
+  border: none;
+  color: #94a3b8;
+  font-size: 1.375rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.25rem
+}
+
+.cm-close:hover:not(:disabled) { color: #f1f5f9 }
+.cm-close:disabled { opacity: 0.4; cursor: default }
+
+.cm-intro {
+  padding: 0.625rem 1rem;
+  font-size: 0.6875rem;
+  color: #94a3b8;
+  line-height: 1.6;
+  border-bottom: 1px solid #1e2937
+}
+
+.cm-warning,
+.cm-error {
+  margin: 0.5rem 1rem 0;
+  padding: 0.4375rem 0.625rem;
+  border-radius: 0.375rem;
+  font-size: 0.6875rem;
+  line-height: 1.5
+}
+
+.cm-warning {
+  background: #2a2113;
+  border: 1px solid #5c4620;
+  color: #f0c674
+}
+
+.cm-error {
+  background: #2a1518;
+  border: 1px solid #5c2027;
+  color: #f28b93
+}
+
+.cm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.6875rem;
+  color: #94a3b8
+}
+
+.cm-toolbar-spacer { flex: 1 }
+.cm-count { font-variant-numeric: tabular-nums }
+
+.cm-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  cursor: pointer;
+  user-select: none
+}
+
+/* --- the wiring table --------------------------------------------------- */
+
+.cm-body {
+  overflow-y: auto;
+  padding: 0 1rem 1rem;
+  flex: 1
+}
+
+.cm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem
+}
+
+.cm-table thead th {
+  position: sticky;
+  top: 0;
+  background: #0f1620;
+  text-align: start;
+  font-size: 0.625rem;
+  font-weight: 600;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 0.5rem 0.5rem 0.375rem;
+  border-bottom: 1px solid #2c3a4d;
+  z-index: 1
+}
+
+.cm-th-role { width: 38% }
+.cm-th-col  { width: 34% }
+.cm-th-sample { width: 28% }
+
+.cm-table tbody tr {
+  border-bottom: 1px solid #1a2333
+}
+
+/* A required-but-unwired row is the one thing blocking the import, so it gets
+   a persistent marker rather than only a message at the top of the dialog. */
+.cm-row-missing { background: rgba(92, 32, 39, 0.22) }
+.cm-row-mapped .cm-role-label { color: #f1f5f9 }
+
+.cm-table td {
+  padding: 0.4375rem 0.5rem;
+  vertical-align: top
+}
+
+.cm-role-label {
+  font-weight: 600;
+  color: #cbd5e1;
+  line-height: 1.3
+}
+
+.cm-required {
+  color: #f0c674;
+  margin-inline-end: 0.25rem
+}
+
+.cm-role-unit {
+  font-weight: 400;
+  color: #64748b
+}
+
+.cm-role-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.625rem;
+  color: #52627a;
+  margin-top: 0.125rem;
+  direction: ltr;
+  text-align: start
+}
+
+.cm-role-desc {
+  font-size: 0.625rem;
+  color: #7c8ba1;
+  line-height: 1.45;
+  margin-top: 0.1875rem
+}
+
+.cm-select {
+  width: 100%;
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.3125rem;
+  color: #94a3b8;
+  font-size: 0.75rem;
+  padding: 0.3125rem 0.4375rem;
+  cursor: pointer
+}
+
+.cm-select.has-value {
+  color: #f1f5f9;
+  border-color: #3d5166
+}
+
+.cm-select:focus {
+  outline: none;
+  border-color: #3498db;
+  box-shadow: 0 0 0 1px #3498db inset
+}
+
+.cm-sample-type {
+  font-size: 0.625rem;
+  color: #64748b
+}
+
+.cm-sample-values {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.625rem;
+  color: #94a3b8;
+  margin-top: 0.125rem;
+  direction: ltr;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.cm-sample-none { color: #475569 }
+
+/* --- unclaimed columns -------------------------------------------------- */
+
+.cm-unclaimed {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #2c3a4d
+}
+
+.cm-unclaimed-title {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: #cbd5e1
+}
+
+.cm-unclaimed-note {
+  font-size: 0.625rem;
+  color: #7c8ba1;
+  margin-top: 0.1875rem;
+  line-height: 1.5
+}
+
+.cm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3125rem;
+  margin-top: 0.5rem
+}
+
+.cm-chip {
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-radius: 999px;
+  color: #94a3b8;
+  font-size: 0.625rem;
+  padding: 0.1875rem 0.5rem;
+  cursor: pointer;
+  direction: ltr;
+  transition: border-color .15s, color .15s
+}
+
+.cm-chip:hover:not(:disabled) {
+  border-color: #3d5166;
+  color: #cbd5e1
+}
+
+.cm-chip.ignored {
+  background: #1c1418;
+  border-color: #5c2027;
+  color: #a8626a;
+  text-decoration: line-through
+}
+
+.cm-chip:disabled { opacity: 0.5; cursor: default }
+
+/* --- footer ------------------------------------------------------------- */
+
+.cm-footer {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid #2c3a4d;
+  font-size: 0.6875rem;
+  color: #94a3b8
+}
+
+.cm-actions {
+  margin-inline-start: auto;
+  display: flex;
+  gap: 0.5rem
+}
+
+.cm-btn {
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.4375rem 1rem;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color .15s, border-color .15s
+}
+
+.cm-btn-ghost {
+  background: transparent;
+  border-color: #2c3a4d;
+  color: #94a3b8
+}
+
+.cm-btn-ghost:hover:not(:disabled) {
+  border-color: #3d5166;
+  color: #e2e8f0
+}
+
+.cm-btn-primary {
+  background: #2563eb;
+  color: #fff
+}
+
+.cm-btn-primary:hover:not(:disabled) { background: #1d4ed8 }
+
+.cm-btn:disabled {
+  opacity: 0.45;
+  cursor: default
+}
+
+
+/* ==========================================================================
+   Data connection card — the standing entry point for wiring the app to a
+   source, alongside the upload card on the search screen.
+   ========================================================================== */
+
+.dc-card {
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.5rem;
+  padding: 0.75rem 0.875rem;
+  margin-top: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem
+}
+
+.dc-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem
+}
+
+
+/* Connection state reads as a chip, not only as a word, so it registers
+   without being read. */
+.dc-status {
+  font-size: 0.625rem;
+  font-weight: 700;
+  padding: 0.125rem 0.4375rem;
+  border-radius: 999px;
+  white-space: nowrap
+}
+
+.dc-status.on {
+  background: #10281f;
+  color: #5cbf9a;
+  border: 1px solid #2c7d5e
+}
+
+.dc-status.off {
+  background: #2c2212;
+  color: #e0aa53;
+  border: 1px solid #7a5a1c
+}
+
+.dc-body-note {
+  font-size: 0.6875rem;
+  color: #94a3b8;
+  line-height: 1.6
+}
+
+.dc-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem
+}
+
+.dc-summary-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3125rem
+}
+
+.dc-summary-n {
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: #f1f5f9;
+  font-variant-numeric: tabular-nums
+}
+
+.dc-summary-k {
+  font-size: 0.625rem;
+  color: #94a3b8
+}
+
+.dc-updated {
+  flex-basis: 100%;
+  font-size: 0.5625rem;
+  color: #64748b
+}
+
+.dc-error {
+  background: #2a1518;
+  border: 1px solid #5c2027;
+  border-radius: 0.375rem;
+  padding: 0.375rem 0.5rem;
+  font-size: 0.625rem;
+  color: #f28b93;
+  line-height: 1.5
+}
+
+.dc-actions {
+  display: flex;
+  gap: 0.375rem
+}
+
+.dc-btn {
+  flex: 1;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.4375rem 0.75rem;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color .15s, border-color .15s
+}
+
+.dc-btn-primary {
+  background: #2563eb;
+  color: #fff
+}
+
+.dc-btn-primary:hover:not(:disabled) { background: #1d4ed8 }
+
+.dc-btn-ghost {
+  flex: 0 0 auto;
+  background: transparent;
+  border-color: #2c3a4d;
+  color: #94a3b8
+}
+
+.dc-btn-ghost:hover:not(:disabled) {
+  border-color: #5c2027;
+  color: #f28b93
+}
+
+.dc-btn:disabled { opacity: 0.45; cursor: default }
+
+.dc-hint {
+  font-size: 0.5625rem;
+  color: #64748b;
+  line-height: 1.5
+}
+
+.cm-footer-note {
+  font-size: 0.6875rem;
+  color: #94a3b8
+}
+
+
+/* ==========================================================================
+   Admin page (/admin) — operator settings, reached by URL only. Shares the
+   debrief panels' palette so it reads as the same product.
+   ========================================================================== */
+
+/* `#root` is overflow:hidden so the full-screen map views don't bounce. This
+   page is a document, not a viewport-locked view, so it scrolls itself
+   instead — without that it was simply clipped at the fold. */
+.admin-root {
+  height: 100%;
+  overflow-y: auto;
+  background: #0b1119;
+  color: #e2e8f0
+}
+
+.admin-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.625rem 1.25rem;
+  border-bottom: 1px solid #1f2937;
+  background: #0f1620
+}
+
+.admin-topbar .spacer { flex: 1 }
+
+.admin-main {
+  flex: 1;
+  width: 100%;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem
+}
+
+.admin-head {
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid #1f2937;
+  margin-bottom: 1.5rem
+}
+
+.admin-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #f1f5f9;
+  margin: 0
+}
+
+.admin-subtitle {
+  font-size: 0.75rem;
+  color: #94a3b8;
+  line-height: 1.6;
+  margin: 0.375rem 0 0;
+  max-width: 42rem
+}
+
+/* Grid rather than a stack, so later panels sit side by side on a wide screen
+   without this file changing again. */
+.admin-sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: 1.25rem;
+  align-items: start
+}
+
+.admin-section {
+  background: #0f1620;
+  border: 1px solid #1f2937;
+  border-radius: 0.625rem;
+  overflow: hidden
+}
+
+.admin-section-head {
+  padding: 0.875rem 1rem;
+  border-bottom: 1px solid #1f2937
+}
+
+.admin-section-title {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #f1f5f9;
+  margin: 0
+}
+
+.admin-section-desc {
+  font-size: 0.6875rem;
+  color: #94a3b8;
+  line-height: 1.6;
+  margin: 0.25rem 0 0
+}
+
+.admin-section-body { padding: 0.875rem 1rem }
+
+/* The connection card was sized for the search sidebar; inside an admin
+   section it supplies its own padding, so drop the duplicated chrome. */
+.admin-section-body .dc-card {
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  margin-top: 0
+}
+
+
+/* ---- Search screen: DB filter states ---- */
+
+.debrief-platform-btn.unavailable {
+  opacity: 0.35;
+  cursor: not-allowed;
+  filter: grayscale(1)
+}
+
+.debrief-range-note { font-size: 0.5625rem; color: #64748b; margin-top: 0.25rem }
+.debrief-range-note.bad { color: #f28b93 }
+
+.debrief-search-blocker {
+  font-size: 0.625rem;
+  color: #e0aa53;
+  background: #2c2212;
+  border: 1px solid #7a5a1c;
+  border-radius: 0.375rem;
+  padding: 0.375rem 0.5rem;
+  line-height: 1.5
+}
+
+.debrief-search-error {
+  font-size: 0.625rem;
+  color: #f28b93;
+  background: #2a1518;
+  border: 1px solid #5c2027;
+  border-radius: 0.375rem;
+  padding: 0.375rem 0.5rem;
+  line-height: 1.5
+}
+
+.debrief-search-btn:disabled { opacity: 0.45; cursor: default }
+
+/* ---- Admin: database settings ---- */
+
+.db-card { display: flex; flex-direction: column; gap: 0.75rem }
+
+.db-status-row { display: flex; align-items: center; gap: 0.625rem }
+
+.db-field { display: flex; flex-direction: column; gap: 0.3125rem }
+
+.db-label { font-size: 0.625rem; color: #94a3b8; line-height: 1.5 }
+
+.db-input {
+  background: #0d141d;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.3125rem;
+  color: #e2e8f0;
+  font-size: 0.75rem;
+  padding: 0.3125rem 0.4375rem;
+  min-width: 0;
+  width: 100%
+}
+
+.db-input:focus, .db-sql:focus {
+  outline: none;
+  border-color: #3498db;
+  box-shadow: 0 0 0 1px #3498db inset
+}
+
+.db-sql {
+  background: #0d141d;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.3125rem;
+  color: #e2e8f0;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 0.6875rem;
+  line-height: 1.55;
+  padding: 0.4375rem;
+  resize: vertical;
+  width: 100%
+}
+
+.db-pair { display: flex; align-items: center; gap: 0.375rem }
+
+.db-result-key {
+  font-size: 0.6875rem;
+  color: #cbd5e1;
+  flex: 0 0 11rem
+}
+
+.db-pair-remove {
+  background: none;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.3125rem;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 0.875rem;
+  line-height: 1;
+  padding: 0.125rem 0.375rem;
+  flex-shrink: 0
+}
+
+.db-pair-remove:hover { border-color: #5c2027; color: #f28b93 }
+
+.db-add-pair {
+  align-self: flex-start;
+  background: none;
+  border: 1px dashed #2c3a4d;
+  border-radius: 0.3125rem;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 0.625rem;
+  padding: 0.25rem 0.5rem
+}
+
+.db-add-pair:hover { border-color: #3d5166; color: #e2e8f0 }
+
+.db-ok {
+  background: #10281f;
+  border: 1px solid #2c7d5e;
+  border-radius: 0.375rem;
+  color: #5cbf9a;
+  font-size: 0.625rem;
+  line-height: 1.55;
+  padding: 0.375rem 0.5rem
+}
+
+.db-ok.warn {
+  background: #2c2212;
+  border-color: #7a5a1c;
+  color: #e0aa53
+}
+
+/* Checkbox rows in the settings cards. `align-items: start` rather than
+   center, because several of these carry a hint on a second line and a
+   centred box drifts away from its first line of text. */
+.db-check {
+  display: flex;
+  align-items: start;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  color: #cbd5e1;
+  cursor: pointer;
+  font-size: 0.6875rem;
+  line-height: 1.5
+}
+
+.db-check input {
+  margin-top: 0.15rem;
+  accent-color: #2563eb;
+  flex: 0 0 auto
+}
+
+.db-check input:disabled { cursor: default }
+
+.db-check .db-hint { display: block }
+
+.db-group-title {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  border-bottom: 1px solid #1f2937;
+  padding-bottom: 0.25rem;
+  margin-top: 0.375rem
+}
+
+.db-hint { color: #64748b; font-weight: 400 }
+
+.db-sql-legend { line-height: 1.7 }
+.db-sql-legend code {
+  background: #0d141d;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.1875rem;
+  padding: 0 0.25rem;
+  font-size: 0.625rem;
+  color: #7cc4f2;
+  direction: ltr;
+  display: inline-block
+}
+
+.db-test-tail { flex: 0 0 8rem }
+
+.db-details { margin-top: 0.375rem }
+.db-details summary { cursor: pointer; color: #94a3b8; font-size: 0.625rem }
+.db-details pre {
+  background: #0d141d;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.3125rem;
+  padding: 0.4375rem;
+  margin: 0.3125rem 0 0;
+  font-size: 0.625rem;
+  line-height: 1.5;
+  color: #cbd5e1;
+  overflow-x: auto;
+  white-space: pre
+}
+
+.dc-actions { flex-wrap: wrap; align-items: center }
+
+
+/* ---- Searchable column picker (replaces the native <select>) ---- */
+
+.cmb { position: relative; width: 100% }
+
+.cmb-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.3125rem;
+  color: #94a3b8;
+  font-size: 0.75rem;
+  padding: 0.3125rem 0.4375rem;
+  cursor: pointer;
+  text-align: start
+}
+
+.cmb-trigger.has-value { color: #f1f5f9; border-color: #3d5166 }
+.cmb-trigger:hover:not(:disabled) { border-color: #3d5166 }
+.cmb-trigger:disabled { opacity: 0.5; cursor: default }
+
+.cmb-trigger-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: ltr;
+  text-align: start
+}
+
+.cmb-caret {
+  flex-shrink: 0;
+  width: 0;
+  height: 0;
+  border-inline-start: 0.25rem solid transparent;
+  border-inline-end: 0.25rem solid transparent;
+  border-top: 0.3125rem solid #64748b
+}
+
+.cmb-search {
+  width: 100%;
+  background: #0d141d;
+  border: 1px solid #3498db;
+  border-radius: 0.3125rem;
+  color: #f1f5f9;
+  font-size: 0.75rem;
+  padding: 0.3125rem 0.4375rem
+}
+
+.cmb-search:focus { outline: none }
+
+/* Floats above the row rather than pushing the table around. */
+.cmb-list {
+  position: absolute;
+  z-index: 40;
+  top: 100%;
+  inset-inline-start: 0;
+  width: max(100%, 18rem);
+  max-height: 15rem;
+  overflow-y: auto;
+  margin-top: 0.1875rem;
+  background: #0f1620;
+  border: 1px solid #3d5166;
+  border-radius: 0.375rem;
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, .55)
+}
+
+.cmb-option {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.3125rem 0.5rem;
+  font-size: 0.6875rem;
+  color: #cbd5e1;
+  cursor: pointer;
+  border-bottom: 1px solid #1a2333
+}
+
+.cmb-option:last-child { border-bottom: none }
+.cmb-option.active { background: #16212f }
+.cmb-option.selected { color: #7cc4f2; font-weight: 600 }
+
+.cmb-option-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.cmb-option-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  flex-shrink: 0;
+  max-width: 55%
+}
+
+.cmb-option-sample {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 0.5625rem;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+/* A column already wired elsewhere is still selectable — picking it releases
+   the other role — so this is a warning, not a disabled state. */
+.cmb-option-used {
+  font-size: 0.5625rem;
+  color: #e0aa53;
+  background: #2c2212;
+  border-radius: 999px;
+  padding: 0 0.3125rem;
+  white-space: nowrap
+}
+
+.cmb-clear { color: #94a3b8; font-style: italic }
+
+.cmb-empty {
+  padding: 0.5rem;
+  font-size: 0.625rem;
+  color: #64748b;
+  text-align: center
+}
+
+.dc-db-sample {
+  border-top: 1px solid #1f2937;
+  padding-top: 0.625rem;
+  margin-top: 0.125rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem
+}
+
+.dc-db-sample-title { font-size: 0.6875rem; font-weight: 600; color: #cbd5e1 }
+
+.dc-db-sample-row { display: flex; gap: 0.375rem; align-items: center }
+.dc-db-sample-row .db-input { flex: 1 1 6rem; min-width: 0 }
+.dc-db-sample-row .dc-btn { flex: 0 0 auto }
+
+/* Certificate drop zone in the database settings. */
+.db-cert-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 2.75rem;
+  padding: 0.5rem;
+  border: 1px dashed #2c3a4d;
+  border-radius: 0.375rem;
+  background: #0d141d;
+  color: #94a3b8;
+  font-size: 0.6875rem;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background-color .15s
+}
+
+.db-cert-drop:hover { border-color: #3d5166; color: #cbd5e1 }
+.db-cert-drop.drag-over { border-color: #3498db; color: #7cc4f2; background: #14283a }
+.db-cert-drop.loaded { border-style: solid; border-color: #2c7d5e; color: #5cbf9a }
+
+.admin-build {
+  font-size: 0.625rem;
+  color: #64748b;
+  margin: 0.5rem 0 0;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace
 }

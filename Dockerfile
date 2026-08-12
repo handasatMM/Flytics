@@ -61,10 +61,32 @@ COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 
 # --- process supervisor: starts all 3, brings the container down (so
 # Kubernetes/OpenShift restarts the pod) if any one of them dies ---
+# Build stamp, so a running pod can state which image it is. Passed in by the
+# packaging script; defaults to "unknown" for a bare `docker build`.
+ARG FLYTICS_BUILD=unknown
+ENV FLYTICS_BUILD=${FLYTICS_BUILD}
+
 COPY deploy/entrypoint.sh /entrypoint.sh
+# The settings directory is CREATED HERE, not left to the app to mkdir at
+# runtime. Only `backend/app` is copied in above, so `data/` does not otherwise
+# exist in the image, and the first attempt to save any settings had to create
+# it inside /app/backend — which the runtime user cannot write to. Every save
+# (database connection, column mapping, Matomo) failed with a 500 that read as
+# an application fault rather than a permissions one.
+#
+# Ownership covers BOTH ways this image gets run:
+#   - OpenShift assigns an arbitrary UID but always GID 0, so group 0 needs write.
+#   - A plain `docker run` uses the image's own USER 101, so 101 needs write.
+# Owner 101 + group 0 + rwx for both satisfies each without a writable-by-world
+# directory. Mounting a volume over this path replaces it, which is fine: the
+# PVC in openshift/app.yaml is the supported way to make settings survive a
+# redeploy, and this only has to work when there is no volume.
 RUN chmod +x /entrypoint.sh \
+ && mkdir -p /app/backend/data \
  && chgrp -R 0 /app /usr/share/nginx/html \
- && chmod -R g=u /app /usr/share/nginx/html
+ && chmod -R g=u /app /usr/share/nginx/html \
+ && chown 101:0 /app/backend/data \
+ && chmod 0775 /app/backend/data
 
 EXPOSE 8080
 USER 101

@@ -144,6 +144,24 @@ def parse_numeric_cell(raw: str) -> float:
     if s0 == "" or s0.startswith("#"):
         return math.nan
 
+    # Fast path for cells that are already plain numbers — which is nearly all
+    # of them in a real export. The locale/DMS/hemisphere handling below runs
+    # around nine regex passes per cell, and profiling a 15k-row import showed
+    # it accounting for 93% of the entire parse (24.4s of 26.7s across 1.27M
+    # calls), which is what made a large flight look like the app had frozen.
+    #
+    # `float()` accepts exactly the unambiguous forms — "3.14", "-2", "1e5" —
+    # and rejects everything the slow path exists for ("1.234,56", "32,5N",
+    # "12,3deg"), so those still fall through to it. Non-finite results are
+    # excluded too, matching the `_is_finite` guards below: "inf" is not a
+    # reading, and letting it through here would change behaviour.
+    try:
+        fast = float(s0)
+        if math.isfinite(fast):
+            return fast
+    except ValueError:
+        pass
+
     dms = _try_parse_dms_to_decimal(s0)
     if dms is not None and _is_finite(dms):
         return dms

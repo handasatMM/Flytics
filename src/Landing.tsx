@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react';
+import { fetchBuildInfo } from './flightdebrief/lib/api';
+
 export type LandingChoice = 'supernova' | 'satcom' | 'groundcom' | 'flightdebrief';
 
 type Props = {
@@ -59,6 +62,13 @@ const OPTIONS: {
 ];
 
 export default function Landing({ onChoose }: Props) {
+  // Read from the RUNNING BACKEND, not from the bundle. A version baked into
+  // the frontend would be served from whatever nginx has cached and could
+  // report a successful update that never happened; this value comes from the
+  // pod itself, so it can only say the build that is actually answering.
+  const [build, setBuild] = useState('…');
+  useEffect(() => { fetchBuildInfo().then(setBuild); }, []);
+
   return (
     <div className="landing-root" dir="rtl">
       <div className="landing-grid-texture" aria-hidden="true" />
@@ -70,8 +80,11 @@ export default function Landing({ onChoose }: Props) {
           <span>Flytics</span>
         </div>
         <div className="landing-header-tag">
-          <img src="/bottom-logo.jpg" alt="" className="landing-header-tag-badge" />
-          <span>פיתוח ותפעול - מדור הנדסת מערכות מידע</span>
+          {/* Logo last so RTL lays it out furthest left — hard against the
+              corner. The emblem is framed without its baked-in lockup text
+              (illegible at this size), so the caption carries the words. */}
+          <span>מדור הנדסת מערכות מידע</span>
+          <span className="landing-header-tag-logo" aria-hidden="true" />
         </div>
       </header>
 
@@ -161,6 +174,10 @@ export default function Landing({ onChoose }: Props) {
         <span>Flytics</span>
         <span className="landing-footer-sep">·</span>
         <span>כלי תפעול פנימי</span>
+        <span className="landing-footer-sep">·</span>
+        <span className="landing-build" title="גרסת הבילד שרצה כעת בשרת">
+          גרסה <span dir="ltr">{build}</span>
+        </span>
       </footer>
     </div>
   );

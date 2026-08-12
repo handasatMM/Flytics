@@ -21,6 +21,34 @@ _ISO_DASH_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:\s+|T)(.+)$")
 _ISO_SLASH_RE = re.compile(r"^(\d{4}/\d{2}/\d{2})(?:\s+|T)(.+)$")
 _DMY_SLASH_RE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})(?:\s+|T)(.+)$")
 
+# Whitespace between the time and a trailing UTC offset ("...:00 +00:00").
+_SPACE_BEFORE_OFFSET_RE = re.compile(r"\s+(?=(?:[+-]\d{2}:?\d{2}|Z)$)")
+# Fractional seconds. Safe to match anywhere in the string: a date uses `-` or
+# `/` as separators, so a dot followed by digits is only ever the fraction.
+_FRACTIONAL_SECONDS_RE = re.compile(r"\.(\d+)")
+
+
+def _normalize_fraction_and_offset(s: str) -> str:
+    """Makes a datetime string digestible by `datetime.fromisoformat`.
+
+    Two real-world variations broke it before, and both failed *silently* —
+    the row parsed as NaN and got forward-filled into a flat timestamp series:
+
+      * Fractional seconds with anything other than exactly 6 digits.
+        `...06:00:00.000 +00:00` (milliseconds — what Excel and most DB
+        exports emit) parsed as NaN while the same value with 6 digits
+        parsed fine.
+      * A space between the time and the offset, which only survived when
+        the fraction happened to be 6 digits long.
+
+    Both are normalized here rather than in the caller so every entry point
+    (Timestamp role, Date+Time roles, event parsing) benefits identically.
+    """
+    out = _SPACE_BEFORE_OFFSET_RE.sub("", s)
+    # Pad/truncate to the 6 digits fromisoformat wants. Truncating rather than
+    # rounding keeps this monotonic, which the sanitizer downstream relies on.
+    return _FRACTIONAL_SECONDS_RE.sub(lambda m: "." + m.group(1)[:6].ljust(6, "0"), out)
+
 
 def _part_seconds(p: str) -> float:
     return parse_numeric_cell(p)
@@ -47,6 +75,8 @@ def _try_parse_absolute_datetime_unix_seconds(s: str) -> float:
     if m:
         day, month, year, rest = m.group(1), m.group(2), m.group(3), m.group(4)
         normalized = f"{year}-{month}-{day}T{rest}"
+
+    normalized = _normalize_fraction_and_offset(normalized)
 
     try:
         iso = normalized[:-1] + "+00:00" if normalized.endswith("Z") else normalized

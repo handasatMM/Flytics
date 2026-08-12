@@ -1,17 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { StaticChart, downsamplePairs } from '../../../../../components/charts/base';
-import { TIME_AXIS } from '../../../../lib/chartAxis';
+import {
+  avgMarkLine, chartGrid, lineSeries, meanOf, multiSeriesTooltip,
+  seriesColor, timeAxis, TIME_SCALE, valueAxis, AXIS_LABEL_COLOR,
+} from '../../../../lib/chartTheme';
 import type { FlightDebriefColumnEntry } from '../../../../lib/apiTypes';
 import type { GraphCardConfig } from '../dashboardTypes';
 import { MissingColumn } from './MissingColumn';
 
-// Validated dark-mode categorical order (see dataviz skill palette.md) - fixed
-// slot order is the CVD-safety mechanism, never cycled/reassigned by rank.
-const SERIES_COLORS = ['#3987e5', '#008300', '#d55181', '#c98500', '#199e70', '#d95926', '#9085e9', '#e66767'];
-
-const GRIDLINE = '#243040';
-const AXIS_LINE = '#334155';
-const AXIS_LABEL = '#7c8ba1';
 const MIN_HEIGHT = 140;
 
 function useMeasuredHeight() {
@@ -30,44 +26,34 @@ function useMeasuredHeight() {
   return [ref, height] as const;
 }
 
+/** Styled through the shared chartTheme so a dashboard card, the Flight Info
+ * pop-out, and a telemetry strip all read as the same chart. */
 function buildOption(config: GraphCardConfig, timeSec: number[], columnsByName: Record<string, FlightDebriefColumnEntry>) {
   const isSingle = config.columns.length === 1;
-  const times = Float64Array.from(timeSec, (t) => t * 1000);
+  const times = Float64Array.from(timeSec, (t) => t * TIME_SCALE);
+
   const series = config.columns.map((col, i) => {
-    const color = SERIES_COLORS[i % SERIES_COLORS.length];
+    const values = columnsByName[col].values as number[];
+    const color = seriesColor(i);
     return {
-      name: col,
-      type: 'line' as const,
-      showSymbol: false,
-      smooth: true,
-      lineStyle: { color, width: 2 },
-      // A single series reads as a wash under its own line; multiple series
-      // skip the fill so overlapping washes don't muddy the comparison.
-      ...(isSingle ? { areaStyle: { color, opacity: 0.1 } } : {}),
-      emphasis: { focus: 'series' as const },
-      data: downsamplePairs(times, columnsByName[col].values as number[]),
+      ...lineSeries({ name: col, color, data: downsamplePairs(times, values) }),
+      // A lone series reads well as a wash under its own line; several series
+      // skip the fill so overlapping washes don't muddy the comparison. The
+      // average marker is likewise only legible when there's one line.
+      ...(isSingle
+        ? { areaStyle: { color, opacity: 0.1 }, markLine: avgMarkLine(meanOf(values)) }
+        : {}),
     };
   });
 
   return {
-    grid: { top: 12, left: 8, right: 12, bottom: isSingle ? 28 : 52, containLabel: true },
-    xAxis: {
-      ...TIME_AXIS,
-      axisLine: { lineStyle: { color: AXIS_LINE } },
-      axisLabel: { ...TIME_AXIS.axisLabel, color: AXIS_LABEL },
-      splitLine: { show: false },
-    },
-    yAxis: {
-      type: 'value' as const,
-      axisLine: { show: false },
-      axisLabel: { color: AXIS_LABEL },
-      splitLine: { lineStyle: { color: GRIDLINE } },
-    },
-    tooltip: {
-      trigger: 'axis' as const,
-      axisPointer: { type: 'cross' as const, label: { backgroundColor: '#334155' } },
-    },
-    ...(isSingle ? {} : { legend: { data: config.columns, bottom: 4, textStyle: { color: AXIS_LABEL, fontSize: 10 } } }),
+    grid: chartGrid(isSingle ? 0 : 1),
+    xAxis: timeAxis(),
+    yAxis: valueAxis(),
+    tooltip: multiSeriesTooltip({}),
+    ...(isSingle
+      ? {}
+      : { legend: { data: config.columns, bottom: 2, textStyle: { color: AXIS_LABEL_COLOR, fontSize: 10 } } }),
     series,
   };
 }

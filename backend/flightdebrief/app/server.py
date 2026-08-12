@@ -9,8 +9,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import ORJSONResponse
 
 from app.lib.http_error import HttpError
+from app.routes.analytics_route import router as analytics_router
+from app.routes.db_route import router as db_router
 from app.routes.demo_route import router as demo_router
 from app.routes.import_route import router as import_router
+from app.routes.mapping_route import router as mapping_router
 from app.routes.report_route import router as report_router
 
 PORT = int(os.environ.get("PORT", "8787"))
@@ -21,12 +24,26 @@ PORT = int(os.environ.get("PORT", "8787"))
 app = FastAPI(default_response_class=ORJSONResponse)
 
 
+# Stamped into the image at build time (see the Dockerfile). Without it there
+# is no way to tell which build a running pod is, which turned "is that fix
+# deployed?" into guesswork more than once.
+BUILD_VERSION = os.environ.get("FLYTICS_BUILD", "dev")
+
+
 @app.get("/health")
-async def health() -> dict[str, bool]:
-    return {"ok": True}
+async def health() -> dict[str, object]:
+    return {"ok": True, "build": BUILD_VERSION}
+
+
+@app.get("/api/flightdebrief/build")
+async def build_info() -> dict[str, object]:
+    return {"build": BUILD_VERSION}
 
 
 app.include_router(import_router)
+app.include_router(mapping_router)
+app.include_router(db_router)
+app.include_router(analytics_router)
 app.include_router(demo_router)
 app.include_router(report_router)
 

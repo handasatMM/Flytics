@@ -26,7 +26,14 @@ async def report_pdf(body: dict[str, Any] = Body(...)) -> Response:
     if not isinstance(images, dict):
         raise HttpError(400, "INVALID_BODY", '"images" must be an object of base64 data-URI strings.')
 
-    pdf_bytes = build_report_pdf(flight, images)
+    # Rebuilt dashboard cards (KPIs and tables as values, graphs as images).
+    # Optional: a report for a flight whose dashboard is empty simply omits
+    # the section rather than failing.
+    dashboard = body.get("dashboard") or []
+    if not isinstance(dashboard, list):
+        raise HttpError(400, "INVALID_BODY", '"dashboard" must be a list of card objects.')
+
+    pdf_bytes = build_report_pdf(flight, images, dashboard)
 
     tail = (flight.get("meta") or {}).get("tailNumber", "flight")
     date = (flight.get("meta") or {}).get("date", "")

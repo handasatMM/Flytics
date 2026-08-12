@@ -6,3 +6,4 @@ orjson==3.10.14
 reportlab==5.0.0
 pillow==12.3.0
 python-bidi==0.6.11
+trino==0.334.0

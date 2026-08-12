@@ -19,14 +19,18 @@ from app.lib.event_log import compute_event_log
 from app.lib.fd_types import FlightDebriefDataset, FlightDebriefDatasetMeta, FlightDebriefRawColumns
 from app.lib.flight_mode_segments import compute_flight_mode_segments
 from app.lib.flight_phases import compute_flight_phase_segments
-from app.lib.fuel_engine_stats import compute_fuel_consumption_series, compute_fuel_engine_stats
+from app.lib.fuel_engine_stats import compute_fuel_consumption_series, compute_fuel_engine_stats, fuel_liters
 from app.lib.overview_stats import compute_overview_stats
+from app.lib.raw_columns_assembly import primary_altitude
 from app.lib.stats_utils import has_any_finite
 
 # Every FlightDebriefRawColumns field except `extras` itself — used to re-key
 # already-parsed role values back onto their original CSV column name (or, for
 # demo flights with no mapping, to expose them keyed by role name directly).
 _RAW_FIELD_NAMES = {f.name for f in dataclasses.fields(FlightDebriefRawColumns) if f.name != "extras"}
+
+# Roles that are consumed into `timeSec` rather than kept as a field of their own.
+_TEMPORAL_ROLE_IDS = {"date", "time", "timestamp"}
 
 
 def _meta_to_dict(meta: FlightDebriefDatasetMeta) -> dict[str, object]:
@@ -90,11 +94,17 @@ def _columns_by_name(flight: FlightDebriefDataset) -> dict[str, dict[str, object
     out: dict[str, dict[str, object]] = {}
     if role_by_column:
         # Real CSV import: re-key each already-parsed role field back to its
-        # ORIGINAL CSV column name. `date`/`time`/`timestamp` role ids have no
-        # matching field on FlightDebriefRawColumns (they only ever fed
-        # timeSec), so they're silently skipped here via the _RAW_FIELD_NAMES
-        # check — intentional, not a bug.
+        # ORIGINAL CSV column name.
         for original_col, role_id in role_by_column.items():
+            if role_id in _TEMPORAL_ROLE_IDS:
+                # `date`/`time`/`timestamp` have no field of their own on
+                # FlightDebriefRawColumns — they were consumed to build
+                # `timeSec`. They used to be skipped entirely, which left the
+                # dashboard unable to plot against the file's own time column;
+                # exposing timeSec under the original header closes that hole
+                # so the tab really does see every raw column.
+                out[original_col] = _column_entry(role_id, raw.timeSec)
+                continue
             if role_id not in _RAW_FIELD_NAMES:
                 continue
             out[original_col] = _column_entry(role_id, getattr(raw, role_id))
@@ -122,6 +132,9 @@ def build_flight_bundle(flight: FlightDebriefDataset) -> dict[str, object]:
         "altitude": raw.altitude.tolist(),
         "altitudeSeries": _altitude_series(raw),
         "speedKmh": raw.speedKmh.tolist(),
+        # Fuel remaining in liters, normalized from whichever form the source
+        # file used — the series behind the Flight Info fuel tiles' graph.
+        "fuelLiters": fuel_liters(raw).tolist(),
         "batteryVoltage": raw.batteryVoltage.tolist(),
         "engineTempC": raw.engineTempC.tolist(),
         "channel1Quality": raw.channel1Quality.tolist(),
@@ -142,7 +155,7 @@ def build_flight_bundle(flight: FlightDebriefDataset) -> dict[str, object]:
         "raw": raw_series,
         "stats": {
             "overview": compute_overview_stats(flight),
-            "flightPhases": compute_flight_phase_segments(raw.altitude, raw.timeSec),
+            "flightPhases": compute_flight_phase_segments(primary_altitude(raw), raw.timeSec),
             "flightModeSegments": compute_flight_mode_segments(raw.flightMode, raw.timeSec),
             "eventLog": compute_event_log(flight),
             "comms": compute_comms_stats(flight),
