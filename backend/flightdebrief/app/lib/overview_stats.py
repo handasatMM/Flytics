@@ -175,10 +175,15 @@ def compute_overview_stats(flight: FlightDebriefDataset) -> dict[str, object]:
         )
     )
 
+    # משך גיחה is deliberately the file's own first-to-last timestamp span, NOT
+    # the WOW-derived airborne window above — those two are different numbers
+    # by design now. `window`/`lo`/`hi` still drive every other stat below
+    # (distance, avg speed, max altitude, fuel-at-landing/takeoff) exactly as
+    # before; only this one field stopped being window-derived.
+    whole_file_duration_sec = float(time_sec[-1] - time_sec[0]) if n > 0 else 0.0
+
     stats: dict[str, object] = {
-        # Airborne duration: touchdown minus wheels-up. Falls back to the whole
-        # file's span when no WOW column is mapped (windowFromWow tells the UI which).
-        "durationSec": window.duration_sec,
+        "durationSec": whole_file_duration_sec,
         "windowFromWow": window.from_wow,
         "takeoffTimeSec": window.start_time_sec,
         "landingTimeSec": window.end_time_sec,

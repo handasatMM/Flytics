@@ -1,79 +1,90 @@
-"""Ported from src/flightdebrief/lib/commsStats.ts, extended with per-link
-boolean pass/fail stats for the real-world schema (link1/link2/sat-link)."""
+"""
+Every per-channel (main/secondary/sat) communication stat, computed ONE way,
+server-side — the single source of truth both CommsTab.tsx (on screen) and
+pdf_report.py (the PDF) read from. These used to be two independent,
+disagreeing implementations (this module fed only the PDF; the on-screen tab
+recomputed everything itself from raw columns) — consolidated here so they
+can't drift apart again, and because the on-screen version had a real bug
+(see qualityPct below).
+"""
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
-from app.lib.comms_config import DISCONNECT_COMPARISON, DISCONNECT_THRESHOLD, SUSTAINED_DISCONNECT_SEC
-from app.lib.disconnections import compute_disconnection_events
 from app.lib.fd_types import FlightDebriefDataset
 from app.lib.stats_utils import avg_finite, is_truthy_flag
 
 
-def _bool_channel_stats(flags: list[str]) -> tuple[float, int]:
-    """Percentage of samples the flag was true, and how many separate true-runs
-    occurred (rising-edge count) — same style as the existing gpsBlockedCount
-    logic. Assumes roughly uniform sampling, so "percent of samples" stands in
-    directly for "percent of flight time" (the source data is ~1Hz)."""
-    n = len(flags)
-    if n == 0:
-        return 0.0, 0
-    true_count = 0
-    run_count = 0
+def _chunk_count(flags: list[str]) -> int:
+    """Rising-edge count of a boolean-ish column — one per contiguous TRUE
+    run, so a link that's down for 4 straight minutes counts as ONE event,
+    not one per sample."""
+    count = 0
     was_true = False
     for flag in flags:
         is_true = is_truthy_flag(flag)
-        if is_true:
-            true_count += 1
-            if not was_true:
-                run_count += 1
+        if is_true and not was_true:
+            count += 1
         was_true = is_true
-    return (true_count / n) * 100, run_count
+    return count
 
 
-def _link_stat(id_: str, label: str, flags: list[str]) -> dict[str, object] | None:
-    if not any((f or "").strip() for f in flags):
+def _percent_true(flags: list[str]) -> float | None:
+    valid = [f for f in flags if (f or "").strip() != ""]
+    if not valid:
         return None
-    down_pct, disconnect_count = _bool_channel_stats(flags)
-    return {"id": id_, "label": label, "downPct": down_pct, "disconnectCount": disconnect_count}
+    true_count = sum(1 for f in valid if is_truthy_flag(f))
+    return (true_count / len(valid)) * 100
+
+
+def _last_finite(arr: np.ndarray) -> float | None:
+    """Walks backward from the end — these are running/cumulative counters
+    (increment once per event, never reset), so the last valid reading IS
+    the flight's total, not something to average or sum."""
+    for i in range(len(arr) - 1, -1, -1):
+        if math.isfinite(arr[i]):
+            return float(arr[i])
+    return None
+
+
+def _channel_stats(
+    loss_flag: list[str], over3m_flag: list[str], strength: np.ndarray, event_count: np.ndarray,
+) -> dict[str, object]:
+    percent_down = _percent_true(loss_flag)
+    return {
+        # "ניתוקים ממושכים" — a disconnect sustained past 3 minutes; the
+        # *Over3m column only turns TRUE once already down that long, so
+        # each TRUE-run is one such event regardless of how much longer it
+        # continues.
+        "sustainedDisconnectCount": _chunk_count(over3m_flag),
+        # "איכות הקשר" — percentage of samples the link was actually up,
+        # computed directly (100 - percent-down) rather than through an
+        # intermediate "downPct"-named variable that then got inverted a
+        # second time — that double negation was a real bug in the
+        # previous on-screen implementation (an 80%-healthy link displayed
+        # as 20%, colored red).
+        "qualityPct": None if percent_down is None else 100 - percent_down,
+        # "סה״כ אירועי ניתוק תקשורת" — the source's own running counter,
+        # last value only (see _last_finite) — not derived from anything
+        # else here.
+        "totalDisconnectEvents": _last_finite(event_count),
+        # "עוצמת תקשורת ממוצעת" — plain average of the channel's own
+        # strength/quality reading.
+        "avgStrength": avg_finite(strength),
+    }
 
 
 def compute_comms_stats(flight: FlightDebriefDataset) -> dict[str, object]:
     raw = flight.raw
-    lat, lon, time_sec = raw.lat, raw.lon, raw.timeSec
-    ch1, ch2, ch3 = raw.channel1Quality, raw.channel2Quality, raw.channel3Quality
-    gps_blocked, gps_satellites = raw.gpsBlocked, raw.gpsSatellites
+    main = _channel_stats(raw.link1Loss, raw.mainCommLossOver3m, raw.channel1Quality, raw.mainCommEventCount)
+    secondary = _channel_stats(
+        raw.link2Loss, raw.secondaryCommLossOver3m, raw.channel2Quality, raw.secondaryCommEventCount
+    )
+    sat = _channel_stats(raw.satLinkLoss, raw.satLinkLossOver3m, raw.channel3Quality, raw.satCommEventCount)
+    # sat-only extra: average satellite count.
+    sat["avgSatellites"] = avg_finite(raw.gpsSatellites)
 
-    disconnects = compute_disconnection_events(ch1, lat, lon, time_sec, DISCONNECT_COMPARISON, DISCONNECT_THRESHOLD)
-    durations = [e.endTimeSec - e.timeSec for e in disconnects]
-    sustained = [d for d in durations if d >= SUSTAINED_DISCONNECT_SEC]
-
-    gps_blocked_count = 0
-    was_blocked = False
-    for flag in gps_blocked:
-        is_blocked = is_truthy_flag(flag)
-        if is_blocked and not was_blocked:
-            gps_blocked_count += 1
-        was_blocked = is_blocked
-
-    link_stats = [
-        s
-        for s in (
-            _link_stat("link1", "קישור 1", raw.link1Loss),
-            _link_stat("link2", "קישור 2", raw.link2Loss),
-            _link_stat("satLink", "קישור לוויין", raw.satLinkLoss),
-        )
-        if s is not None
-    ]
-
-    return {
-        "disconnectCount": len(disconnects),
-        "disconnectTotalSec": sum(durations),
-        "sustainedDisconnectCount": len(sustained),
-        "sustainedDisconnectTotalSec": sum(sustained),
-        "gpsBlockedCount": gps_blocked_count,
-        "avgSatellites": avg_finite(gps_satellites),
-        "channelAvgQuality": [avg_finite(ch1), avg_finite(ch2), avg_finite(ch3)],
-        "linkStats": link_stats,
-    }
+    return {"main": main, "secondary": secondary, "sat": sat}

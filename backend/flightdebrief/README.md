@@ -56,7 +56,11 @@ demo flights (same shape as `flights` below), computed by `app/lib/demo_flights.
         "overview": { "durationSec": 55, "distanceKm": 1.7, "maxAltitudeFt": 1000, "maxSpeedKmh": 200, "fuelAtLandingL": 120, "fuelAtTakeoffL": 160, "disconnectCount": 2 },
         "flightPhases": [ ... ],
         "eventLog": [ ... ],
-        "comms": { "disconnectCount": 2, "sustainedDisconnectCount": 1, "gpsBlockedCount": 1, "avgSatellites": 8.6, "channelAvgQuality": [65, 87, 94] },
+        "comms": {
+          "main": { "sustainedDisconnectCount": 1, "qualityPct": 92.3, "totalDisconnectEvents": 2, "avgStrength": 87.4 },
+          "secondary": { "sustainedDisconnectCount": 0, "qualityPct": 99.1, "totalDisconnectEvents": 0, "avgStrength": 94.0 },
+          "sat": { "sustainedDisconnectCount": 0, "qualityPct": 97.6, "totalDisconnectEvents": 1, "avgStrength": 90.2, "avgSatellites": 8.6 }
+        },
         "components": [ { "label": "רכיב 2", "ok": false }, ... ],
         "battery": { "initialV": 28.0, "finalV": 26.0, "minV": 26.0, "dropV": 2.0, "dropPct": 7.1 },
         "fuelEngine": { "capacityL": 200, "fuelAtTakeoffL": 160, "fuelAtLandingL": 120 },

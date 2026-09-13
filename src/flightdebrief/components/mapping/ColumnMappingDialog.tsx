@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
-import type { FlightDebriefRole, ProfileCsvResponse, ProfiledColumn } from '../../lib/apiTypes';
+import { useEffect, useMemo, useState } from 'react';
+import type { FlightDebriefRole, ProfileCsvResponse, ProfiledColumn, RoleBounds } from '../../lib/apiTypes';
 import { ColumnCombobox } from './ColumnCombobox';
+import { displayName, fetchColumnDisplayNames, type ColumnDisplayNames } from '../../lib/columnDisplayNames';
+import { fetchColumnThresholds, saveColumnThresholds } from '../../lib/api';
 
 /** Sentinel for "this role has no column in this file". */
 const UNMAPPED = '';
@@ -12,23 +14,17 @@ export type ColumnMappingResult = {
 
 type Props = {
   profile: ProfileCsvResponse;
-  /** Called with the finished wiring. `remember` asks the caller to persist it
-   * server-side so it doesn't have to be redone next time. */
-  onConfirm: (mapping: ColumnMappingResult, remember: boolean) => void;
-  onCancel: () => void;
+  /** Called with the finished wiring — saves it server-side. */
+  onConfirm: (mapping: ColumnMappingResult) => void;
   busy?: boolean;
   error?: string | null;
-  /**
-   * `import` (the default) wires a file that's on its way in — confirming
-   * loads it. `configure` is the standalone data-connection flow: the file was
-   * only supplied as a column sample, so confirming saves the wiring and
-   * imports nothing.
-   */
-  mode?: 'import' | 'configure';
 };
 
 /**
- * The column-wiring screen, shown once per source schema.
+ * The column-wiring screen — rendered inline in the admin page's "מיפוי
+ * עמודות" tab (the only place this is used now; there is no upload-time flow
+ * to wire mid-import anymore, so this has no overlay/modal chrome of its
+ * own).
  *
  * Laid out role-first — one row per thing the app needs, each with a dropdown
  * of the file's real columns — rather than column-first. That direction is
@@ -42,10 +38,50 @@ type Props = {
  * list is for columns that should be dropped entirely.
  */
 export function ColumnMappingDialog({
-  profile, onConfirm, onCancel, busy, error, mode = 'import',
+  profile, onConfirm, busy, error,
 }: Props) {
   const { roles, columns, savedMapping } = profile;
-  const configuring = mode === 'configure';
+
+  const [names, setNames] = useState<ColumnDisplayNames>({});
+  useEffect(() => { fetchColumnDisplayNames().then(setNames); }, []);
+
+  // Min/max limits (see "חריגות בגיחה") are an admin-only concept, edited
+  // right here alongside the mapping since both are keyed by role — kept in
+  // its own store (a live CSV import shouldn't ever touch them), but saved
+  // together with the mapping by the SAME button below: a separate "שמור
+  // טווחים" action here used to be easy to miss (the mapping looked saved,
+  // the thresholds silently weren't), which is exactly why entered limits
+  // could look like they were never applied — the exceedance card had
+  // nothing to work from because the values never reached the server.
+  const [thresholds, setThresholds] = useState<Record<string, RoleBounds>>({});
+  const [thresholdsBusy, setThresholdsBusy] = useState(false);
+  const [thresholdsSaved, setThresholdsSaved] = useState(false);
+  const [thresholdsError, setThresholdsError] = useState<string | null>(null);
+  useEffect(() => {
+    fetchColumnThresholds().then((t) => setThresholds(t.thresholdsByRole));
+  }, []);
+
+  const setBound = (roleId: string, key: 'min' | 'max', raw: string) => {
+    const value = raw.trim() === '' ? null : Number(raw);
+    setThresholds((prev) => {
+      const next = { ...prev, [roleId]: { ...(prev[roleId] ?? { min: null, max: null }), [key]: value } };
+      return next;
+    });
+    setThresholdsSaved(false);
+  };
+
+  const saveThresholds = async () => {
+    setThresholdsBusy(true); setThresholdsError(null); setThresholdsSaved(false);
+    try {
+      const saved = await saveColumnThresholds(thresholds);
+      setThresholds(saved.thresholdsByRole);
+      setThresholdsSaved(true);
+    } catch (e) {
+      setThresholdsError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setThresholdsBusy(false);
+    }
+  };
 
   const columnByName = useMemo(() => {
     const m = new Map<string, ProfiledColumn>();
@@ -73,8 +109,6 @@ export function ColumnMappingDialog({
   const [ignored, setIgnored] = useState<Set<string>>(
     () => new Set(savedMapping?.ignoredColumns?.filter((c) => columnByName.has(c)) ?? []),
   );
-  // Saving IS the action when configuring, so there's nothing to opt out of.
-  const [remember, setRemember] = useState(true);
   const [showOnlyMapped, setShowOnlyMapped] = useState(false);
 
   /** column name -> role id currently claiming it, for the "already used" hint. */
@@ -139,7 +173,8 @@ export function ColumnMappingDialog({
   // time pair; the backend accepts either, so the dialog has to check the same
   // condition rather than marking any single one of the three "required".
   const hasTime = Boolean(columnByRole.timestamp) || Boolean(columnByRole.date && columnByRole.time);
-  const canConfirm = missingRequired.length === 0 && hasTime && !busy;
+  const combinedBusy = Boolean(busy) || thresholdsBusy;
+  const canConfirm = missingRequired.length === 0 && hasTime && !combinedBusy;
 
   const unclaimed = columns.filter((c) => !roleByColumn[c.name] && !ignored.has(c.name));
   const visibleRoles = showOnlyMapped ? roles.filter((r) => columnByRole[r.id]) : roles;
@@ -150,175 +185,176 @@ export function ColumnMappingDialog({
     for (const [roleId, column] of Object.entries(columnByRole)) {
       if (column) out[column] = roleId;
     }
-    onConfirm({ roleByColumn: out, ignoredColumns: [...ignored] }, remember);
+    onConfirm({ roleByColumn: out, ignoredColumns: [...ignored] });
+    void saveThresholds();
   };
 
   return (
-    <div className="cm-overlay" dir="rtl">
-      <div className="cm-dialog">
-        <div className="cm-header">
-          <div>
-            <div className="cm-title">
-              {configuring ? 'הגדרת חיבור נתונים' : 'חיבור עמודות הקובץ לשדות המערכת'}
-            </div>
-            <div className="cm-subtitle">
-              {profile.fileName} · {profile.headers.length} עמודות · {profile.rowCount.toLocaleString('he-IL')} שורות
-              {savedMapping ? ' · נטען חיבור שמור' : ''}
-            </div>
+    <div className="cm-dialog cm-inline" dir="rtl">
+      <div className="cm-header">
+        <div>
+          <div className="cm-title">הגדרת חיבור נתונים</div>
+          <div className="cm-subtitle">
+            {profile.fileName} · {profile.headers.length} עמודות · {profile.rowCount.toLocaleString('he-IL')} שורות
+            {savedMapping ? ' · נטען חיבור שמור' : ''}
           </div>
-          <button type="button" className="cm-close" onClick={onCancel} disabled={busy}>×</button>
         </div>
+      </div>
 
-        <div className="cm-intro">
-          {configuring
-            ? 'הקובץ הזה משמש רק כדוגמה לשמות העמודות — הוא לא ייטען. '
-            : ''}
-          לכל שדה שהמערכת צריכה, בחר את העמודה המתאימה מהקובץ. החיבור הוא אחד-לאחד:
-          עמודה שכבר משויכת לשדה אחר תשוחרר ממנו אוטומטית.
-          שדות עם ★ הם חובה. עמודות שלא שויכו לאף שדה עדיין נטענות וזמינות בלשונית הדאשבורד האישי.
+      <div className="cm-intro">
+        הקובץ הזה משמש רק כדוגמה לשמות העמודות — הוא לא ייטען.
+        לכל שדה שהמערכת צריכה, בחר את העמודה המתאימה מהקובץ. החיבור הוא אחד-לאחד:
+        עמודה שכבר משויכת לשדה אחר תשוחרר ממנו אוטומטית.
+        שדות עם ★ הם חובה. עמודות שלא שויכו לאף שדה עדיין נטענות וזמינות בלשונית הדאשבורד האישי.
+      </div>
+
+      {missingRequired.length > 0 && (
+        <div className="cm-warning">
+          חסרים שדות חובה: {missingRequired.map((r) => r.label).join(', ')}
         </div>
-
-        {missingRequired.length > 0 && (
-          <div className="cm-warning">
-            חסרים שדות חובה: {missingRequired.map((r) => r.label).join(', ')}
-          </div>
-        )}
-        {!hasTime && (
-          <div className="cm-warning">
-            חובה לשייך עמודת חותמת זמן (Timestamp), או את שתי העמודות תאריך + שעה.
-          </div>
-        )}
-        {error && <div className="cm-error">{error}</div>}
-
-        <div className="cm-toolbar">
-          <label className="cm-check">
-            <input
-              type="checkbox"
-              checked={showOnlyMapped}
-              onChange={(e) => setShowOnlyMapped(e.target.checked)}
-            />
-            הצג רק שדות משויכים ({mappedCount})
-          </label>
-          <span className="cm-toolbar-spacer" />
-          <span className="cm-count">{unclaimed.length} עמודות לא משויכות · {ignored.size} מוסתרות</span>
+      )}
+      {!hasTime && (
+        <div className="cm-warning">
+          חובה לשייך עמודת חותמת זמן (Timestamp), או את שתי העמודות תאריך + שעה.
         </div>
+      )}
+      {error && <div className="cm-error">{error}</div>}
+      {thresholdsError && <div className="cm-error">טווחים: {thresholdsError}</div>}
 
-        <div className="cm-body">
-          <table className="cm-table">
-            <thead>
-              <tr>
-                <th className="cm-th-role">שדה במערכת</th>
-                <th className="cm-th-col">עמודה בקובץ</th>
-                <th className="cm-th-sample">דוגמה מהנתונים</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleRoles.map((role) => {
-                const picked = columnByRole[role.id] ?? UNMAPPED;
-                const profileForPicked = picked ? columnByName.get(picked) : undefined;
-                return (
-                  <tr
-                    key={role.id}
-                    className={`${role.required && !picked ? 'cm-row-missing' : ''} ${picked ? 'cm-row-mapped' : ''}`}
-                  >
-                    <td className="cm-cell-role">
-                      <div className="cm-role-label">
-                        {role.required && <span className="cm-required">★</span>}
-                        {role.label}
-                        {role.unit && <span className="cm-role-unit"> ({role.unit})</span>}
-                      </div>
-                      <div className="cm-role-id">{role.id}</div>
-                      {role.description && <div className="cm-role-desc">{role.description}</div>}
-                    </td>
-                    <td className="cm-cell-col">
-                      <ColumnCombobox
-                        columns={columns}
-                        value={picked}
-                        disabled={busy}
-                        onChange={(column) => handlePick(role.id, column)}
-                        usedByLabel={(column) => {
-                          const usedBy = roleByColumn[column];
-                          if (!usedBy || usedBy === role.id) return null;
-                          return roleLabelById.get(usedBy) ?? usedBy;
-                        }}
+      <div className="cm-toolbar">
+        <label className="cm-check">
+          <input
+            type="checkbox"
+            checked={showOnlyMapped}
+            onChange={(e) => setShowOnlyMapped(e.target.checked)}
+          />
+          הצג רק שדות משויכים ({mappedCount})
+        </label>
+        <span className="cm-toolbar-spacer" />
+        <span className="cm-count">{unclaimed.length} עמודות לא משויכות · {ignored.size} מוסתרות</span>
+      </div>
+
+      <div className="cm-body">
+        <table className="cm-table">
+          <thead>
+            <tr>
+              <th className="cm-th-role">שדה במערכת</th>
+              <th className="cm-th-col">עמודה בקובץ</th>
+              <th className="cm-th-sample">דוגמה מהנתונים</th>
+              <th className="cm-th-min">מינימום</th>
+              <th className="cm-th-max">מקסימום</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visibleRoles.map((role) => {
+              const picked = columnByRole[role.id] ?? UNMAPPED;
+              const profileForPicked = picked ? columnByName.get(picked) : undefined;
+              return (
+                <tr
+                  key={role.id}
+                  className={`${role.required && !picked ? 'cm-row-missing' : ''} ${picked ? 'cm-row-mapped' : ''}`}
+                >
+                  <td className="cm-cell-role">
+                    <div className="cm-role-label">
+                      {role.required && <span className="cm-required">★</span>}
+                      {role.label}
+                      {role.unit && <span className="cm-role-unit"> ({role.unit})</span>}
+                    </div>
+                    <div className="cm-role-id">{role.id}</div>
+                    {role.description && <div className="cm-role-desc">{role.description}</div>}
+                  </td>
+                  <td className="cm-cell-col">
+                    <ColumnCombobox
+                      columns={columns}
+                      value={picked}
+                      disabled={busy}
+                      onChange={(column) => handlePick(role.id, column)}
+                      displayNames={names}
+                      usedByLabel={(column) => {
+                        const usedBy = roleByColumn[column];
+                        if (!usedBy || usedBy === role.id) return null;
+                        return roleLabelById.get(usedBy) ?? usedBy;
+                      }}
+                    />
+                  </td>
+                  <td className="cm-cell-sample">
+                    {profileForPicked ? (
+                      <>
+                        <div className="cm-sample-type">{profileForPicked.inferredType}</div>
+                        <div className="cm-sample-values" title={profileForPicked.examples.join(', ')}>
+                          {profileForPicked.examples.slice(0, 3).join(' · ') || '—'}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="cm-sample-none">—</span>
+                    )}
+                  </td>
+                  <td className="cm-cell-min">
+                    {role.dataType === 'numeric' ? (
+                      <input
+                        type="number" className="db-input" dir="ltr"
+                        value={thresholds[role.id]?.min ?? ''}
+                        onChange={(e) => setBound(role.id, 'min', e.target.value)}
                       />
-                    </td>
-                    <td className="cm-cell-sample">
-                      {profileForPicked ? (
-                        <>
-                          <div className="cm-sample-type">{profileForPicked.inferredType}</div>
-                          <div className="cm-sample-values" title={profileForPicked.examples.join(', ')}>
-                            {profileForPicked.examples.slice(0, 3).join(' · ') || '—'}
-                          </div>
-                        </>
-                      ) : (
-                        <span className="cm-sample-none">—</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    ) : <span className="cm-sample-none">—</span>}
+                  </td>
+                  <td className="cm-cell-max">
+                    {role.dataType === 'numeric' ? (
+                      <input
+                        type="number" className="db-input" dir="ltr"
+                        value={thresholds[role.id]?.max ?? ''}
+                        onChange={(e) => setBound(role.id, 'max', e.target.value)}
+                      />
+                    ) : <span className="cm-sample-none">—</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
 
-          <div className="cm-unclaimed">
-            <div className="cm-unclaimed-title">
-              עמודות שלא שויכו לשדה ({unclaimed.length})
-            </div>
-            <div className="cm-unclaimed-note">
-              אלו נטענות כמו שהן וזמינות בדאשבורד האישי. סמן עמודה כדי להסתיר אותה לגמרי.
-            </div>
-            <div className="cm-chips">
-              {columns
-                .filter((c) => !roleByColumn[c.name])
-                .map((c) => (
-                  <button
-                    key={c.name}
-                    type="button"
-                    className={`cm-chip ${ignored.has(c.name) ? 'ignored' : ''}`}
-                    onClick={() => toggleIgnored(c.name)}
-                    disabled={busy}
-                    title={c.examples.slice(0, 3).join(', ')}
-                  >
-                    {c.name}
-                  </button>
-                ))}
-            </div>
+        <div className="cm-unclaimed">
+          <div className="cm-unclaimed-title">
+            עמודות שלא שויכו לשדה ({unclaimed.length})
+          </div>
+          <div className="cm-unclaimed-note">
+            אלו נטענות כמו שהן וזמינות בדאשבורד האישי. סמן עמודה כדי להסתיר אותה לגמרי.
+          </div>
+          <div className="cm-chips">
+            {columns
+              .filter((c) => !roleByColumn[c.name])
+              .map((c) => (
+                <button
+                  key={c.name}
+                  type="button"
+                  className={`cm-chip ${ignored.has(c.name) ? 'ignored' : ''}`}
+                  onClick={() => toggleIgnored(c.name)}
+                  disabled={busy}
+                  title={c.examples.slice(0, 3).join(', ')}
+                >
+                  {displayName(names, c.name)}
+                </button>
+              ))}
           </div>
         </div>
+      </div>
 
-        <div className="cm-footer">
-          {configuring ? (
-            <span className="cm-footer-note">החיבור יישמר בשרת וישמש לכל העלאה הבאה.</span>
-          ) : (
-            <label className="cm-check">
-              <input
-                type="checkbox"
-                checked={remember}
-                onChange={(e) => setRemember(e.target.checked)}
-                disabled={busy}
-              />
-              שמור את החיבור הזה לפעמים הבאות
-            </label>
-          )}
-          <div className="cm-actions">
-            <button type="button" className="cm-btn cm-btn-ghost" onClick={onCancel} disabled={busy}>
-              ביטול
-            </button>
-            <button
-              type="button"
-              className="cm-btn cm-btn-primary"
-              onClick={handleConfirm}
-              disabled={!canConfirm}
-              title={canConfirm
-                ? (configuring ? 'שמור את החיבור' : 'טען את הקובץ עם החיבור הזה')
-                : 'יש להשלים את שדות החובה'}
-            >
-              {busy
-                ? (configuring ? 'שומר…' : 'טוען…')
-                : (configuring ? 'שמור חיבור' : 'טען קובץ')}
-            </button>
-          </div>
+      <div className="cm-footer">
+        <span className="cm-footer-note">
+          {thresholdsSaved && !thresholdsError
+            ? 'החיבור והטווחים נשמרו — ישמשו לכל טעינת גיחה הבאה.'
+            : 'החיבור והטווחים (מינ׳/מקס׳) יישמרו יחד וישמשו לכל טעינת גיחה הבאה.'}
+        </span>
+        <div className="cm-actions">
+          <button
+            type="button"
+            className="cm-btn cm-btn-primary"
+            onClick={handleConfirm}
+            disabled={!canConfirm}
+            title={canConfirm ? 'שמור את החיבור והטווחים' : 'יש להשלים את שדות החובה'}
+          >
+            {combinedBusy ? 'שומר…' : 'שמור חיבור וטווחים'}
+          </button>
         </div>
       </div>
     </div>

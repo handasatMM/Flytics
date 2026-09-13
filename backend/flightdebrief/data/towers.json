@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "updatedAt": 1787478495,
+  "towers": [
+    {
+      "number": 1,
+      "name": "Tower Alpha",
+      "lat": 31.5,
+      "lon": 34.9
+    },
+    {
+      "number": 2,
+      "name": "Tower Bravo",
+      "lat": 31.2,
+      "lon": 34.8
+    }
+  ]
+}

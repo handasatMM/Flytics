@@ -1,8 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useFlightDebriefStore } from '../../features/aircraft/store';
 import { loadFlightFromDb, searchFlights } from '../../lib/api';
 import { StaticMapCanvas } from '../map/StaticMapCanvas';
-import { FlightUploadCard } from './FlightUploadCard';
+import { AiExploreButton } from '../AiExploreButton';
 import type { FlightSearchRow } from '../../lib/apiTypes';
 import { PLATFORM_LABELS, type PlatformType } from '../../lib/types';
 
@@ -23,25 +23,41 @@ const MAX_RANGE_DAYS = 366;
 
 const DAY_MS = 86_400_000;
 
+/** Today, as a yyyy-mm-dd string — matches the <input type="date"> value
+ * format directly, no Date round-trip needed. Computed once per module load
+ * rather than per render; a debrief session never spans a real calendar day. */
+const TODAY = new Date().toISOString().slice(0, 10);
+
 type Props = {
+  // Filters and results are owned by the parent (FlightDebriefApp), not this
+  // screen: this screen unmounts when a result is opened and remounts on the
+  // way back, which would otherwise lose everything kept in local state.
+  fromDate: string;
+  setFromDate: (v: string) => void;
+  toDate: string;
+  setToDate: (v: string) => void;
+  platformType: PlatformType | null;
+  setPlatformType: (v: PlatformType | null) => void;
+  tailNumber: string;
+  setTailNumber: (v: string) => void;
+  rows: FlightSearchRow[] | null;
+  setRows: (v: FlightSearchRow[] | null) => void;
   onSelectFlight: (id: string) => void;
   onBack: () => void;
-  onUploadStart: () => void;
-  onUploadSuccess: (flightIds: string[]) => void;
-  onUploadError: (message: string) => void;
+  /** Shared loading-screen plumbing — was also used by the CSV upload flow,
+   * now DB-only, so named for what it actually does today. */
+  onLoadStart: () => void;
+  onLoadSuccess: (flightIds: string[]) => void;
+  onLoadError: (message: string) => void;
 };
 
 export function FlightSearchScreen({
-  onBack, onUploadStart, onUploadSuccess, onUploadError,
+  fromDate, setFromDate, toDate, setToDate, platformType, setPlatformType,
+  tailNumber, setTailNumber, rows, setRows,
+  onBack, onLoadStart, onLoadSuccess, onLoadError,
 }: Props) {
   const addFlight = useFlightDebriefStore((s) => s.addFlight);
 
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
-  const [platformType, setPlatformType] = useState<PlatformType | null>(null);
-  const [tailNumber, setTailNumber] = useState('');
-
-  const [rows, setRows] = useState<FlightSearchRow[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,11 +78,14 @@ export function FlightSearchScreen({
     return null;
   })();
 
-  const handleSearch = useCallback(async () => {
+  const handleSearch = useCallback(async (opts?: { keepRows?: boolean }) => {
     if (blocker || !platformType) return;
     setSearching(true);
     setError(null);
-    setRows(null);
+    // Skipped on the auto-rerun-on-mount path below, so the previous results
+    // stay on screen (and in the left panel) while the fresh ones load,
+    // instead of the panel blanking out and then popping back in.
+    if (!opts?.keepRows) setRows(null);
     try {
       const response = await searchFlights({
         fromDate, toDate, tailNumber: tailNumber.trim(), platformType,
@@ -77,13 +96,24 @@ export function FlightSearchScreen({
     } finally {
       setSearching(false);
     }
-  }, [blocker, fromDate, toDate, tailNumber, platformType]);
+  }, [blocker, fromDate, toDate, tailNumber, platformType, setRows]);
 
-  /** Clicking a row runs the second query. Reuses the upload flow's own
-   * loading screen and navigation, so a database-loaded flight arrives exactly
-   * the way an uploaded one does. */
+  // Reruns the search automatically when this screen mounts with filters
+  // already filled in — which only happens after returning from a debriefed
+  // flight, since FlightDebriefApp is what carries the filters across that
+  // round trip. `blocker` is falsy only once every field is set, so a
+  // genuinely fresh visit (all fields blank) never auto-searches.
+  useEffect(() => {
+    if (!blocker) void handleSearch({ keepRows: true });
+    // Deliberately mount-only: rerunning this whenever `blocker`/`handleSearch`
+    // change would fire a search on every keystroke in the filter fields.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Clicking a row runs the second query, through the same loading-screen
+   * plumbing every flight load uses. */
   const handleOpenRow = useCallback(async (row: FlightSearchRow) => {
-    onUploadStart();
+    onLoadStart();
     try {
       // The platform selection is mandatory to search at all, so it is always
       // known here — and it is the only place the platform of a database
@@ -91,17 +121,18 @@ export function FlightSearchScreen({
       const flights = await loadFlightFromDb(row.tailNumber, row.sessionNumber, platformType ?? undefined);
       if (flights.length === 0) throw new Error('לא הוחזרו נתונים עבור הגיחה הזו.');
       for (const flight of flights) addFlight(flight);
-      onUploadSuccess(flights.map((f) => f.id));
+      onLoadSuccess(flights.map((f) => f.id));
     } catch (e) {
-      onUploadError(e instanceof Error ? e.message : String(e));
+      onLoadError(e instanceof Error ? e.message : String(e));
     }
-  }, [addFlight, onUploadStart, onUploadSuccess, onUploadError, platformType]);
+  }, [addFlight, onLoadStart, onLoadSuccess, onLoadError, platformType]);
 
   return (
     <div className="debrief-root" dir="rtl">
       <div className="debrief-topbar">
         <button type="button" className="back-btn" onClick={onBack}>חזרה למסך הבחירה</button>
         <div className="spacer" />
+        <AiExploreButton />
         <div className="brand">
           <img src="/top-logo.jpg" alt="" className="brand-logo-img" width={60} height={60} />
           <span className="brand-name">Flytics</span>
@@ -165,6 +196,8 @@ export function FlightSearchScreen({
                       type="date"
                       className="debrief-date-input"
                       value={fromDate}
+                      // No flight has taken off in the future.
+                      max={TODAY}
                       onChange={(e) => setFromDate(e.target.value)}
                     />
                   </div>
@@ -177,10 +210,14 @@ export function FlightSearchScreen({
                       value={toDate}
                       // Pins the picker to the legal window, so the one-year
                       // rule is visible while choosing rather than only after.
+                      // Also never past today, same reasoning as fromDate.
                       min={fromDate || undefined}
                       max={fromDate
-                        ? new Date(Date.parse(fromDate) + MAX_RANGE_DAYS * DAY_MS).toISOString().slice(0, 10)
-                        : undefined}
+                        ? [
+                          new Date(Date.parse(fromDate) + MAX_RANGE_DAYS * DAY_MS).toISOString().slice(0, 10),
+                          TODAY,
+                        ].sort()[0]
+                        : TODAY}
                       onChange={(e) => setToDate(e.target.value)}
                     />
                   </div>
@@ -233,25 +270,13 @@ export function FlightSearchScreen({
               <button
                 type="button"
                 className="debrief-search-btn"
-                onClick={handleSearch}
+                onClick={() => void handleSearch()}
                 disabled={!!blocker || searching}
               >
                 {searching ? 'מחפש…' : 'חפש'}
               </button>
             </div>
           </div>
-
-          <div className="debrief-or-divider">
-            <span className="debrief-or-divider-line" />
-            <span className="debrief-or-divider-label">או</span>
-            <span className="debrief-or-divider-line" />
-          </div>
-
-          <FlightUploadCard
-            onUploadStart={onUploadStart}
-            onUploadSuccess={onUploadSuccess}
-            onUploadError={onUploadError}
-          />
         </div>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StaticChart, downsamplePairs } from '../../../components/charts/base';
 import { ColumnPickerMulti } from './personalDashboard/cards/ColumnPicker';
 import {
@@ -7,6 +7,7 @@ import {
 } from '../../lib/chartTheme';
 import type { FlightDebriefBundle } from '../../lib/apiTypes';
 import type { ChartMetric } from './chartKinds';
+import { displayName, fetchColumnDisplayNames, type ColumnDisplayNames } from '../../lib/columnDisplayNames';
 
 /**
  * A metric that has its own stat tile, plus the series behind it.
@@ -51,13 +52,15 @@ export function ProfileChartPanel({
   altitudeSourceId, onSelectAltitudeSource,
 }: Props) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [names, setNames] = useState<ColumnDisplayNames>({});
+  useEffect(() => { fetchColumnDisplayNames().then(setNames); }, []);
 
   const altitudeValues = flight.raw.altitudeSeries.find((s) => s.id === altitudeSourceId)?.values
     ?? flight.raw.altitude;
 
   const builtIns: BuiltInSeries[] = [
     { metric: 'altitude', name: 'גובה', unit: 'ft', values: altitudeValues },
-    { metric: 'speed', name: 'מהירות', unit: 'קמ"ש', values: flight.raw.speedKmh },
+    { metric: 'speed', name: 'מהירות', unit: 'קשר', values: flight.raw.speedKmh },
     { metric: 'battery', name: 'מתח', unit: 'V', values: flight.raw.batteryVoltage },
     { metric: 'fuel', name: 'מפלס דלק', unit: 'L', values: flight.raw.fuelLiters },
     {
@@ -91,7 +94,7 @@ export function ProfileChartPanel({
       })),
       ...plottableExtras.map((col) => {
         const values = flight.raw.columnsByName[col].values as number[];
-        return { name: col, unit: undefined, data: downsamplePairs(times, values), values };
+        return { name: displayName(names, col), unit: undefined, data: downsamplePairs(times, values), values };
       }),
     ];
 
@@ -137,9 +140,9 @@ export function ProfileChartPanel({
         : {}),
       series,
     };
-  }, [flight, active, plottableExtras]);
+  }, [flight, active, plottableExtras, names]);
 
-  const title = [...active.map((s) => s.name), ...plottableExtras].join(' · ') || 'גרף';
+  const title = [...active.map((s) => s.name), ...plottableExtras.map((c) => displayName(names, c))].join(' · ') || 'גרף';
   const totalSeries = active.length + plottableExtras.length;
 
   return (
@@ -159,6 +162,7 @@ export function ProfileChartPanel({
         <div className="debrief-chart-picker">
           <ColumnPickerMulti
             columnsByName={flight.raw.columnsByName}
+            displayNames={names}
             values={extraColumns}
             onChange={onChangeExtraColumns}
             kindFilter="numeric"
@@ -195,7 +199,7 @@ export function ProfileChartPanel({
                 className="debrief-chart-chip-dot"
                 style={{ background: seriesColor(active.length + i) }}
               />
-              {col} ×
+              {displayName(names, col)} ×
             </button>
           ))}
         </div>

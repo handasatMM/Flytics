@@ -451,6 +451,57 @@ svg.leaflet-image-layer.leaflet-interactive path {
   margin: 5px -10px 5px -6px
 }
 
+/* Restyled to match the app's dark UI instead of Leaflet's default white
+   box — same palette as .back-btn / the debrief panels. Stays a small
+   collapsed icon button (Leaflet's own default behaviour) until hovered or
+   clicked; only then does it expand into the list below. */
+.leaflet-control-layers {
+  background: #1b2533;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.375rem;
+  box-shadow: 0 0.25rem 0.75rem #0006
+}
+
+.leaflet-control-layers-toggle {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.375rem;
+  /* The built-in icon is dark-on-transparent, drawn for a light background —
+     inverted so it reads as a light icon on this dark button instead of
+     needing a whole custom icon just for that. */
+  filter: invert(1)
+}
+
+.leaflet-touch .leaflet-control-layers-toggle {
+  width: 2rem;
+  height: 2rem
+}
+
+.leaflet-control-layers-expanded {
+  padding: 0.5rem 0.75rem 0.5rem 0.625rem;
+  color: #cbd5e1;
+  background: #1b2533;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  min-width: 8rem
+}
+
+.leaflet-control-layers label {
+  color: #cbd5e1;
+  font-size: 0.75rem;
+  font-weight: 400;
+  margin: 0.25rem 0
+}
+
+.leaflet-control-layers-selector {
+  margin-inline-end: 0.375rem
+}
+
+.leaflet-control-layers-separator {
+  border-top: 1px solid #2c3a4d;
+  margin: 0.375rem -0.75rem 0.375rem -0.625rem
+}
+
 .leaflet-default-icon-path {
   background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABkAAAApCAYAAADAk4LOAAAFgUlEQVR4Aa1XA5BjWRTN2oW17d3YaZtr2962HUzbDNpjszW24mRt28p47v7zq/bXZtrp/lWnXr337j3nPCe85NcypgSFdugCpW5YoDAMRaIMqRi6aKq5E3YqDQO3qAwjVWrD8Ncq/RBpykd8oZUb/kaJutow8r1aP9II0WmLKLIsJyv1w/kqw9Ch2MYdB++12Onxee/QMwvf4/Dk/Lfp/i4nxTXtOoQ4pW5Aj7wpici1A9erdAN2OH64x8OSP9j3Ft3b7aWkTg/Fm91siTra0f9on5sQr9INejH6CUUUpavjFNq1B+Oadhxmnfa8RfEmN8VNAsQhPqF55xHkMzz3jSmChWU6f7/XZKNH+9+hBLOHYozuKQPxyMPUKkrX/K0uWnfFaJGS1QPRtZsOPtr3NsW0uyh6NNCOkU3Yz+bXbT3I8G3xE5EXLXtCXbbqwCO9zPQYPRTZ5vIDXD7U+w7rFDEoUUf7ibHIR4y6bLVPXrz8JVZEql13trxwue/uDivd3fkWRbS6/IA2bID4uk0UpF1N8qLlbBlXs4Ee7HLTfV1j54APvODnSfOWBqtKVvjgLKzF5YdEk5ewRkGlK0i33Eofffc7HT56jD7/6U+qH3Cx7SBLNntH5YIPvODnyfIXZYRVDPqgHtLs5ABHD3YzLuespb7t79FY34DjMwrVrcTuwlT55YMPvOBnRrJ4VXTdNnYug5ucHLBjEpt30701A3Ts+HEa73u6dT3FNWwflY86eMHPk+Yu+i6pzUpRrW7SNDg5JHR4KapmM5Wv2E8Tfcb1HoqqHMHU+uWDD7zg54mz5/2BSnizi9T1Dg4QQXLToGNCkb6tb1NU+QAlGr1++eADrzhn/u8Q2YZhQVlZ5+CAOtqfbhmaUCS1ezNFVm2imDbPmPng5wmz+gwh+oHDce0eUtQ6OGDIyR0uUhUsoO3vfDmmgOezH0mZN59x7MBi++WDL1g/eEiU3avlidO671bkLfwbw5XV2P8Pzo0ydy4t2/0eu33xYSOMOD8hTf4CrBtGMSoXfPLchX+J0ruSePw3LZeK0juPJbYzrhkH0io7B3k164hiGvawhOKMLkrQLyVpZg8rHFW7E2uHOL888IBPlNZ1FPzstSJM694fWr6RwpvcJK60+0HCILTBzZLFNdtAzJaohze60T8qBzyh5ZuOg5e7uwQppofEmf2++DYvmySqGBuKaicF1blQjhuHdvCIMvp8whTTfZzI7RldpwtSzL+F1+wkdZ2TBOW2gIF88PBTzD/gpeREAMEbxnJcaJHNHrpzji0gQCS6hdkEeYt9DF/2qPcEC8RM28Hwmr3sdNyht00byAut2k3gufWNtgtOEOFGUwcXWNDbdNbpgBGxEvKkOQsxivJx33iow0Vw5S6SVTrpVq11ysA2Rp7gTfPfktc6zhtXBBC+adRLshf6sG2RfHPZ5EAc4sVZ83yCN00Fk/4kggu40ZTvIEm5g24qtU4KjBrx/BTTH8ifVASAG7gKrnWxJDcU7x8X6Ecczhm3o6YicvsLXWfh3Ch1W0k8x0nXF+0fFxgt4phz8QvypiwCCFKMqXCnqXExjq10beH+UUA7+nG6mdG/Pu0f3LgFcGrl2s0kNNjpmoJ9o4B29CMO8dMT4Q5ox8uitF6fqsrJOr8qnwNbRzv6hSnG5wP+64C7h9lp30hKNtKdWjtdkbuPA19nJ7Tz3zR/ibgARbhb4AlhavcBebmTHcFl2fvYEnW0ox9xMxKBS8btJ+KiEbq9zA4RthQXDhPa0T9TEe69gWupwc6uBUphquXgf+/FrIjweHQS4/pduMe5ERUMHUd9xv8ZR98CxkS4F2n3EUrUZ10EYNw7BWm9x1GiPssi3GgiGRDKWRYZfXlON+dfNbM+GgIwYdwAAAAASUVORK5CYII=)
 }
@@ -646,6 +697,18 @@ svg.leaflet-image-layer.leaflet-interactive path {
   cursor: pointer;
   pointer-events: auto
 }
+
+/* Ground tower name label (groundcom module) — permanent, so styled to read
+   cleanly against the dark map rather than the default white tooltip. */
+.ground-tower-label {
+  background-color: #0f1620;
+  border: 1px solid #334155;
+  color: #f1f5f9;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  padding: 2px 6px
+}
+.ground-tower-label.leaflet-tooltip-top:before { border-top-color: #334155 }
 
 .leaflet-tooltip-top:before,
 .leaflet-tooltip-bottom:before,
@@ -2752,7 +2815,7 @@ select {
   width: 2.5rem;
   height: 2.5rem;
   flex-shrink: 0;
-  background-image: url('/madorlogoWhite.png');
+  background-image: url('/madorlogoWhiteforlandingpage.png');
   /* `contain`, not a hand-tuned crop. The previous rule zoomed the artwork to
      1.94x the box and shifted it left, which was there to cut the old emblem's
      baked-in lockup text out of a 1.457-aspect image. The current artwork is
@@ -3225,6 +3288,46 @@ select {
   background: #24344a
 }
 
+/* Disabled "coming soon" header button - see AiExploreButton.tsx. Kept
+   visually distinct from .back-btn (a subtle gradient-tinted border instead
+   of a flat one) so it reads as "a feature preview", not a dead/broken
+   button, despite being unclickable. */
+.ai-explore-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: #161f2c;
+  border: 1px solid #33415a;
+  color: #cbd5e1;
+  padding: 0.3125rem 0.75rem;
+  border-radius: 0.375rem;
+  cursor: not-allowed;
+  opacity: 0.85
+}
+
+.ai-explore-btn-icon {
+  flex-shrink: 0
+}
+
+.ai-explore-btn-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15
+}
+
+.ai-explore-btn-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #e2e8f0
+}
+
+.ai-explore-btn-soon {
+  font-size: 0.625rem;
+  font-weight: 500;
+  color: #64748b
+}
+
 .debrief-map-area {
   position: relative;
   flex: 1;
@@ -3235,6 +3338,13 @@ select {
 .debrief-map-area .map-container {
   position: absolute;
   inset: 0
+}
+
+/* Applied to the map container only for the duration of a PDF capture (see
+   pdfExport.ts) - the layer switcher and zoom control are app UI, not part
+   of a printed report's map image. */
+.pdf-capturing .leaflet-control {
+  visibility: hidden
 }
 
 .debrief-search-column {
@@ -3644,6 +3754,28 @@ select {
 .debrief-view-subtitle {
   font-size: 0.75rem;
   color: #64748b
+}
+
+.pdf-export-control {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: stretch;
+}
+
+.pdf-progress {
+  width: 6.5rem;
+  height: 0.25rem;
+  border-radius: 999px;
+  background: #1f2937;
+  overflow: hidden;
+}
+
+.pdf-progress-fill {
+  height: 100%;
+  background: #2ecc71;
+  border-radius: 999px;
+  transition: width 0.15s ease-out;
 }
 
 .debrief-tab-panel {
@@ -4060,6 +4192,22 @@ select {
   font-weight: 500
 }
 
+.dashboard-column-picker-item.disabled {
+  color: #4b5768;
+  cursor: not-allowed
+}
+
+.dashboard-column-picker-item.disabled:hover {
+  background: transparent
+}
+
+.dashboard-column-picker-reason {
+  margin-inline-start: auto;
+  font-size: 0.6rem;
+  color: #4b5768;
+  white-space: nowrap
+}
+
 .dashboard-column-picker-empty {
   padding: 0.5rem;
   font-size: 0.68rem;
@@ -4377,13 +4525,18 @@ select {
   font-weight: 600
 }
 
-.debrief-eventlog-row.critical {
-  background: rgba(231, 76, 60, .18)
+.debrief-eventlog-row {
+  cursor: pointer
 }
 
-.debrief-eventlog-row.critical td {
-  color: #fecaca;
-  font-weight: 600
+.debrief-eventlog-row:hover {
+  background: rgba(148, 163, 184, .1)
+}
+
+.debrief-eventlog-row.selected {
+  background: rgba(52, 152, 219, .22);
+  outline: 1px solid #3498db;
+  outline-offset: -1px
 }
 
 .debrief-channel-tiles {
@@ -4598,6 +4751,15 @@ select {
   color: #e2e8f0
 }
 
+/* Rendered directly in the admin page's own scrollable column now (no
+   overlay backdrop) — full width of its container, and no viewport-relative
+   height cap, since the whole page (not this box) is what scrolls. */
+.cm-dialog.cm-inline {
+  width: 100%;
+  max-height: none;
+  box-shadow: none
+}
+
 .cm-header {
   display: flex;
   align-items: flex-start;
@@ -4685,12 +4847,20 @@ select {
 
 .cm-body {
   overflow-y: auto;
+  /* Explicit rather than relying on the browser's implicit "one axis auto
+     makes the other auto too" behavior — a table row whose content (long
+     role descriptions, the column combobox) can't fit within cm-th-*'s
+     percentages now scrolls horizontally instead of being pushed out past
+     the box, which is what was making the min/max columns unreachable. */
+  overflow-x: auto;
   padding: 0 1rem 1rem;
   flex: 1
 }
 
 .cm-table {
   width: 100%;
+  min-width: 40rem;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.75rem
 }
@@ -4710,9 +4880,27 @@ select {
   z-index: 1
 }
 
-.cm-th-role { width: 38% }
-.cm-th-col  { width: 34% }
-.cm-th-sample { width: 28% }
+.cm-th-role { width: 30% }
+.cm-th-col  { width: 26% }
+.cm-th-sample { width: 20% }
+/* Own classes, not reused from cm-th-sample — these only appear in
+   "configure" mode (2 extra columns on top of the 3 above), and reusing
+   cm-th-sample's width for all three made the widths sum to 156%, so the
+   browser squeezed every column and the input boxes rendered far narrower
+   than intended. */
+.cm-th-min, .cm-th-max { width: 12% }
+
+/* Hebrew-translation table (ColumnDisplayNamesCard) reuses .cm-table for its
+   look but has only 2 columns, not 5 — its own widths override the mapping
+   table's cm-th-col/cm-th-role percentages via the extra class. */
+.cm-names-table.cm-table { min-width: 24rem }
+.cm-names-table .cm-th-col { width: 35% }
+.cm-names-table .cm-th-role { width: 65% }
+.cm-names-table .cm-cell-role { padding-top: 0.3125rem; padding-bottom: 0.3125rem }
+.cm-cell-min input, .cm-cell-max input {
+  width: 100%;
+  min-width: 4.5rem
+}
 
 .cm-table tbody tr {
   border-bottom: 1px solid #1a2333
@@ -4725,7 +4913,11 @@ select {
 
 .cm-table td {
   padding: 0.4375rem 0.5rem;
-  vertical-align: top
+  vertical-align: top;
+  /* table-layout: fixed enforces the cm-th-* percentages strictly, so an
+     unbroken long token (an English column name, a long role id) needs this
+     to wrap within its column instead of visually overflowing the cell. */
+  overflow-wrap: anywhere
 }
 
 .cm-role-label {
@@ -5123,9 +5315,35 @@ select {
 }
 
 .admin-section-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  width: 100%;
   padding: 0.875rem 1rem;
-  border-bottom: 1px solid #1f2937
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: inherit;
+  font: inherit;
+  color: inherit
 }
+
+.admin-section.open .admin-section-head { border-bottom: 1px solid #1f2937 }
+
+.admin-section-chevron {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-top: 0.3rem;
+  border-right: 2px solid #64748b;
+  border-bottom: 2px solid #64748b;
+  transform: rotate(45deg);
+  transition: transform 0.15s ease
+}
+
+.admin-section.open .admin-section-chevron { transform: rotate(-135deg) }
+
+.admin-section-headtext { flex: 1; min-width: 0 }
 
 .admin-section-title {
   font-size: 0.875rem;
@@ -5152,6 +5370,55 @@ select {
   padding: 0;
   margin-top: 0
 }
+
+/* Nested collapsible inside an admin section (e.g. "קריאת עמודות ממסד
+   הנתונים" inside "חיבור נתונים") — same accordion mechanics as
+   .admin-section, one visual step lighter/smaller since it's a level deeper. */
+.admin-subsection {
+  background: #0b1119;
+  border: 1px solid #1f2937;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  margin-bottom: 0.875rem
+}
+
+.admin-subsection-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.625rem 0.75rem;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #cbd5e1
+}
+
+.admin-subsection.open .admin-subsection-head { border-bottom: 1px solid #1f2937 }
+.admin-subsection.open .admin-section-chevron { transform: rotate(-135deg) }
+
+.admin-subsection-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap
+}
+
+.admin-subsection-badge {
+  font-size: 0.625rem;
+  font-weight: 600;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 999px;
+  padding: 0.125rem 0.5rem
+}
+
+.admin-subsection-body { padding: 0.75rem }
 
 
 /* ---- Search screen: DB filter states ---- */

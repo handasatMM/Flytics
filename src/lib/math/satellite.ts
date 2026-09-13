@@ -172,6 +172,34 @@ export function geoLinkUnitEnu(
   return geoSatUnitEnu(obsLatDeg, obsLonDeg, obsAltKm, sat, out);
 }
 
+/**
+ * Unit vector in ENU (East, North, Up) for a world/compass-relative
+ * elevation+azimuth pair — elevation measured up from the local horizontal,
+ * azimuth measured clockwise from true north. Used by groundcom's tower and
+ * aircraft antenna-angle arrows (src/groundcom/components/three/Tower3DPreview.tsx),
+ * which — unlike this file's other helpers — start from a directly reported
+ * pointing angle rather than deriving one from two positions.
+ */
+export function enuFromElevationAzimuthDeg(
+  elevationDeg: number,
+  azimuthDeg: number,
+  out: vec3 = vec3.create(),
+): vec3 {
+  if (!Number.isFinite(elevationDeg) || !Number.isFinite(azimuthDeg)) {
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = 1;
+    return out;
+  }
+  const el = deg2rad(elevationDeg);
+  const az = deg2rad(azimuthDeg);
+  const cosEl = Math.cos(el);
+  out[0] = cosEl * Math.sin(az); // East
+  out[1] = cosEl * Math.cos(az); // North
+  out[2] = Math.sin(el);         // Up
+  return out;
+}
+
 /** Effective antenna pointing direction in ENU after body→world rotation. */
 export function antennaEnu(
   headingDeg: number,

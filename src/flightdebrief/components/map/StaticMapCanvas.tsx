@@ -7,6 +7,8 @@ import type { FlightDebriefBundle, FlightDebriefColumnEntry } from '../../lib/ap
 import { PHASE_COLORS } from '../../lib/flightPhases';
 import { columnForRole } from '../../lib/columnLookup';
 import type { CommsSubTab } from '../debrief/CommsTab';
+import type { EventLogRow } from '../../lib/eventLog';
+import { attachConfiguredMapLayers, type MapLayerHandle } from '../../../lib/mapWmsLayer';
 
 /**
  * Non-animated map for the Flight Debrief section: unlike the satcom/Supernova
@@ -51,6 +53,17 @@ const MAX_DOTS_PER_SEGMENT = 1500;
 // wasn't sending data - the row-to-row distance on the map is not a real
 // flown path, so it must never render as a normal continuous trail.
 const TIME_GAP_THRESHOLD_SEC = 3 * 60;
+
+// ---- Selected event-log marker ----
+
+const EVENT_MARKER_COLOR = '#ff0000';
+/** Big and unmistakable - this marks exactly where a chosen event happened,
+ * distinct from every other dot on the map (2.5-6px elsewhere). */
+const EVENT_MARKER_RADIUS = 11;
+/** Panning to an event shouldn't zoom OUT if the operator is already closer
+ * than this, but a flight fit to its full route (zoom 6-8 on a long flight)
+ * is too far out to make a single point meaningful - this is the floor. */
+const EVENT_PAN_MIN_ZOOM = 12;
 
 function formatGapDuration(sec: number): string {
   const totalMin = Math.round(sec / 60);
@@ -116,7 +129,17 @@ function buildCommsDotStyles(
   validIdx: number[],
   flight: FlightDebriefBundle,
 ): Map<number, DotStyle> {
-  const { columnsByName, altitude } = flight.raw;
+  const { columnsByName, altitudeSeries, altitude: legacyAltitude } = flight.raw;
+  // `altitude` is the legacy single field — when a source maps both it AND a
+  // GPS altitude, `altitude` can be left holding a near-flat barometric or
+  // ground-reference reading (this was showing "1 ft" for every point) while
+  // the real data lands in `altitudeSeries` instead. Same fix already
+  // applied on the backend (see primary_altitude() in
+  // raw_columns_assembly.py) and in ProfileChartPanel.tsx: prefer the first
+  // altitude series, which is GPS-first (GPS is the app-wide authoritative
+  // height indicator), and only fall back to the legacy field when no series
+  // exists at all.
+  const altitude = altitudeSeries[0]?.values ?? legacyAltitude;
   const styles = new Map<number, DotStyle>();
 
   // Resolved through the configured role mapping, NOT by literal header name.
@@ -232,17 +255,25 @@ type Props = {
   /** When set, every dot on the map is colored by that comm channel's
    * signal/quality instead of flight-phase, with a tailored hover tooltip. */
   commsMode?: CommsSubTab | null;
+  /** The event-log row currently selected in EventLogTab, or null/undefined
+   * for none. Draws a large red marker at its location (nearest valid fix by
+   * timestamp) and pans the map there; a durationSec event also highlights
+   * the trail across that time window. */
+  selectedEvent?: EventLogRow | null;
   /** Hands the live Leaflet instance out (and `null` on unmount).
    * The PDF export needs it to project lat/lon to pixels so it can draw the
    * route onto its own capture — screenshotting Leaflet's SVG overlay was
-   * unreliable and produced a wrong trail. */
-  onMapReady?: (map: LeafletMap | null) => void;
+   * unreliable and produced a wrong trail. `layers` is the matching handle
+   * onto the configured basemaps, so the PDF export can temporarily force a
+   * specific one (see mapWmsLayer.ts's MapLayerHandle). */
+  onMapReady?: (map: LeafletMap | null, layers: MapLayerHandle | null) => void;
 };
 
-export function StaticMapCanvas({ flight, commsMode = null, onMapReady }: Props) {
+export function StaticMapCanvas({ flight, commsMode = null, selectedEvent = null, onMapReady }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const routeLayerRef = useRef<LayerGroup | null>(null);
+  const eventLayerRef = useRef<LayerGroup | null>(null);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -263,17 +294,28 @@ export function StaticMapCanvas({ flight, commsMode = null, onMapReady }: Props)
     });
     map.getContainer().style.background = '#10171f';
 
-    if (url) {
-      new TileLayer(url, {
+    const offlineLayer = url
+      ? new TileLayer(url, {
         minZoom, maxZoom, maxNativeZoom,
         attribution: '', errorTileUrl: BLANK_TILE, crossOrigin: false, noWrap: false,
-      }).addTo(map);
-    }
+      }).addTo(map)
+      : null;
 
+    // The map itself is usable immediately — callers needing `map` (e.g. to
+    // project lat/lon) shouldn't wait on the WMS config fetch. `layers`
+    // follows a moment later once attachConfiguredMapLayers resolves; called
+    // a second time rather than delaying the first so mapInstanceRef is
+    // never stale for longer than it has to be.
+    let cancelled = false;
     mapRef.current = map;
-    onMapReady?.(map);
+    onMapReady?.(map, null);
+    attachConfiguredMapLayers(map, offlineLayer, 'מפה פשוטה').then((layers) => {
+      if (!cancelled) onMapReady?.(map, layers);
+    });
+
     return () => {
-      onMapReady?.(null);
+      cancelled = true;
+      onMapReady?.(null, null);
       map.remove();
       mapRef.current = null;
     };
@@ -407,6 +449,55 @@ export function StaticMapCanvas({ flight, commsMode = null, onMapReady }: Props)
     // zoom-transition-end callback then fires against an already torn-down map.
     if (bounds.isValid()) map.fitBounds(bounds, { padding: [48, 48], animate: false });
   }, [flight, commsMode]);
+
+  // Selected event-log row: a big marker at its nearest valid fix by
+  // timestamp, plus (for a durationSec event) the trail across that window
+  // highlighted in the same colour. Kept in its own layer group, separate
+  // from the route above, so selecting/deselecting an event never has to
+  // rebuild the whole route.
+  useEffect(() => {
+    const map = mapRef.current;
+    eventLayerRef.current?.remove();
+    eventLayerRef.current = null;
+    if (!map || !flight || !selectedEvent) return;
+
+    const { lat, lon, timeSec } = flight.raw;
+    const startT = selectedEvent.timeSec;
+    const endT = selectedEvent.durationSec != null ? startT + selectedEvent.durationSec : startT;
+
+    // Single pass: the nearest valid fix to the event's start time (the
+    // marker location) and every valid fix whose own timestamp falls inside
+    // the event's window (the highlighted trail, when it has a duration).
+    let markerIdx: number | null = null;
+    let bestDiff = Infinity;
+    const rangeIdx: number[] = [];
+    for (let i = 0; i < timeSec.length; i++) {
+      if (!Number.isFinite(lat[i]) || !Number.isFinite(lon[i])) continue;
+      const diff = Math.abs(timeSec[i] - startT);
+      if (diff < bestDiff) { bestDiff = diff; markerIdx = i; }
+      if (timeSec[i] >= startT && timeSec[i] <= endT) rangeIdx.push(i);
+    }
+    // No valid fix anywhere on this flight - nothing to place a marker at.
+    if (markerIdx === null) return;
+
+    const group = new LayerGroup().addTo(map);
+    if (rangeIdx.length >= 2) {
+      const pts = rangeIdx.map((i): [number, number] => [lat[i], lon[i]]);
+      new Polyline(pts, {
+        color: EVENT_MARKER_COLOR, weight: 4, opacity: 0.85, lineCap: 'round', interactive: false,
+      }).addTo(group);
+    }
+
+    const markerLatLng: [number, number] = [lat[markerIdx], lon[markerIdx]];
+    new CircleMarker(markerLatLng, {
+      radius: EVENT_MARKER_RADIUS, color: '#ffffff', weight: 2, fillColor: EVENT_MARKER_COLOR, fillOpacity: 1,
+    }).addTo(group).bindTooltip(selectedEvent.label, { direction: 'top', offset: [0, -EVENT_MARKER_RADIUS] });
+
+    eventLayerRef.current = group;
+    // Pans to it; only zooms IN, never out, so a marker on an already-close
+    // view doesn't yank the operator back out to a fixed zoom level.
+    map.setView(markerLatLng, Math.max(map.getZoom(), EVENT_PAN_MIN_ZOOM), { animate: true });
+  }, [flight, selectedEvent]);
 
   return (
     <div className="map-root">

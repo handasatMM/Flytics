@@ -4,3 +4,4 @@ dist
 tools/tiles.mbtiles
 public/tiles
 deploy/
+wms-map-test/

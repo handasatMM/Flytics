@@ -3,6 +3,8 @@ import { useFlightDebriefStore } from './features/aircraft/store';
 import { FlightSearchScreen } from './components/search/FlightSearchScreen';
 import { UploadStatusScreen } from './components/search/UploadStatusScreen';
 import { FlightDebriefView } from './components/debrief/FlightDebriefView';
+import type { FlightSearchRow } from './lib/apiTypes';
+import type { PlatformType } from './lib/types';
 
 type Props = {
   onBack: () => void;
@@ -18,6 +20,18 @@ export default function FlightDebriefApp({ onBack }: Props) {
   const [view, setView] = useState<ViewState>({ kind: 'search' });
   const flight = useFlightDebriefStore((s) => (view.kind === 'debrief' ? s.flights[view.flightId] : null));
 
+  // Owned here rather than inside FlightSearchScreen: that screen unmounts
+  // when a result is opened (the conditional render below swaps it out for
+  // FlightDebriefView) and remounts fresh on the way back, which would
+  // otherwise discard whatever was searched for. Keeping it here means a
+  // round trip to a flight's debrief and back leaves the filters and results
+  // exactly as they were.
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [platformType, setPlatformType] = useState<PlatformType | null>(null);
+  const [tailNumber, setTailNumber] = useState('');
+  const [rows, setRows] = useState<FlightSearchRow[] | null>(null);
+
   const backToSearch = () => setView({ kind: 'search' });
 
   if (view.kind === 'loading') {
@@ -31,11 +45,16 @@ export default function FlightDebriefApp({ onBack }: Props) {
   }
   return (
     <FlightSearchScreen
+      fromDate={fromDate} setFromDate={setFromDate}
+      toDate={toDate} setToDate={setToDate}
+      platformType={platformType} setPlatformType={setPlatformType}
+      tailNumber={tailNumber} setTailNumber={setTailNumber}
+      rows={rows} setRows={setRows}
       onSelectFlight={(id) => setView({ kind: 'debrief', flightId: id })}
       onBack={onBack}
-      onUploadStart={() => setView({ kind: 'loading' })}
-      onUploadSuccess={(ids) => setView({ kind: 'debrief', flightId: ids[0] })}
-      onUploadError={(message) => setView({ kind: 'error', message })}
+      onLoadStart={() => setView({ kind: 'loading' })}
+      onLoadSuccess={(ids) => setView({ kind: 'debrief', flightId: ids[0] })}
+      onLoadError={(message) => setView({ kind: 'error', message })}
     />
   );
 }

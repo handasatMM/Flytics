@@ -26,6 +26,11 @@ export type FlightDebriefDatasetMeta = {
   platformType: PlatformType | null;
   /** Calendar date of the flight, yyyy-mm-dd, derived from the first valid row. */
   date: string;
+  /** The database's true row count for this flight, when `rowCount` above
+   * was capped by the configured row limit — null for a CSV upload, or when
+   * the source is unknown/uncounted. Only shown in the header when it
+   * differs from `rowCount`, i.e. the flight was actually truncated. */
+  sourceTotalRowCount: number | null;
   mapping?: {
     roleByColumn: Record<string, string>;
     extraColumns: string[];

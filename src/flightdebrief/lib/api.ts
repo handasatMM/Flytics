@@ -1,7 +1,7 @@
 import type {
   ApiErrorBody, DemoFlightsResponse, FlightDebriefBundle, ImportFlightsResponse,
-  ProfileCsvResponse, SavedColumnMapping,
-  FlightSearchFilters, FlightSearchResponse, DbConfig, DbTestResult,
+  ProfileCsvResponse, SavedColumnMapping, SavedColumnDisplayNames, SavedColumnThresholds, RoleBounds,
+  FlightSearchFilters, FlightSearchResponse, DbConfig,
 } from './apiTypes';
 import type { CsvTextEncoding } from '../../lib/csv/encoding';
 import type { ReportPayload } from './pdfExport';
@@ -117,6 +117,59 @@ export async function clearColumnMapping(): Promise<void> {
   }
 }
 
+/** Admin-side fetch (full shape, for the "שמות בעברית" editor) — see
+ * columnDisplayNames.ts for the lighter cached fetch every display surface
+ * actually reads from. */
+export async function fetchColumnDisplayNamesAdmin(): Promise<SavedColumnDisplayNames> {
+  const res = await fetch('/api/flightdebrief/column-display-names');
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, `Failed to load the column display names (${res.status}).`));
+  }
+  const body = (await res.json()) as { names: SavedColumnDisplayNames };
+  return body.names;
+}
+
+export async function saveColumnDisplayNames(
+  labelByColumn: Record<string, string>,
+): Promise<SavedColumnDisplayNames> {
+  const res = await fetch('/api/flightdebrief/column-display-names', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ labelByColumn }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, `Failed to save the column display names (${res.status}).`));
+  }
+  const body = (await res.json()) as { names: SavedColumnDisplayNames };
+  return body.names;
+}
+
+/** Admin-configured min/max limits per role — see column_thresholds_store.py
+ * and the "מיפוי עמודות" tab's min/max fields. */
+export async function fetchColumnThresholds(): Promise<SavedColumnThresholds> {
+  const res = await fetch('/api/flightdebrief/column-thresholds');
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, `Failed to load the column thresholds (${res.status}).`));
+  }
+  const body = (await res.json()) as { thresholds: SavedColumnThresholds };
+  return body.thresholds;
+}
+
+export async function saveColumnThresholds(
+  thresholdsByRole: Record<string, RoleBounds>,
+): Promise<SavedColumnThresholds> {
+  const res = await fetch('/api/flightdebrief/column-thresholds', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ thresholdsByRole }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, `Failed to save the column thresholds (${res.status}).`));
+  }
+  const body = (await res.json()) as { thresholds: SavedColumnThresholds };
+  return body.thresholds;
+}
+
 /**
  * Fetches the deterministically-seeded demo flights the search screen shows
  * before any CSV has been uploaded. Computed server-side (see the backend's
@@ -157,6 +210,7 @@ export async function downloadFlightReportPdf(flight: FlightDebriefBundle, paylo
       components: flight.stats.components,
       fuelEngine: flight.stats.fuelEngine,
       eventLog: flight.stats.eventLog,
+      exceedances: flight.stats.exceedances,
     },
   };
 
@@ -216,34 +270,22 @@ export async function fetchDbConfig(): Promise<DbConfig> {
   return (await res.json()).config as DbConfig;
 }
 
-/** Saves connection settings. Password fields left at their masked value are
- * preserved server-side rather than overwritten with the mask. */
-export async function saveDbConfig(config: Partial<DbConfig>): Promise<DbConfig> {
-  const res = await fetch('/api/flightdebrief/db-config', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(config),
-  });
-  if (!res.ok) throw new Error(await parseErrorMessage(res, `Failed to save DB settings (${res.status}).`));
-  return (await res.json()).config as DbConfig;
+/** Which basemap the PDF report should use: "offline", or a configured WMS
+ * base layer's name — independent of whatever's toggled on screen. */
+export async function fetchReportMapSource(): Promise<string> {
+  const res = await fetch('/api/flightdebrief/report-map-source');
+  if (!res.ok) throw new Error(await parseErrorMessage(res, `Failed to load the report map setting (${res.status}).`));
+  return (await res.json()).source as string;
 }
 
-/** Runs the search SQL for real and reports what came back — proves the whole
- * chain (driver, credentials, SQL, result column names) from the admin page. */
-export async function testDbConnection(
-  args: Partial<FlightSearchFilters> & {
-    query: 'search' | 'load';
-    tailNumber?: string;
-    sessionNumber?: string;
-  },
-): Promise<DbTestResult> {
-  const res = await fetch('/api/flightdebrief/db/test', {
-    method: 'POST',
+export async function saveReportMapSource(source: string): Promise<string> {
+  const res = await fetch('/api/flightdebrief/report-map-source', {
+    method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(args),
+    body: JSON.stringify({ source }),
   });
-  if (!res.ok) throw new Error(await parseErrorMessage(res, `Test failed (${res.status}).`));
-  return res.json() as Promise<DbTestResult>;
+  if (!res.ok) throw new Error(await parseErrorMessage(res, `Failed to save the report map setting (${res.status}).`));
+  return (await res.json()).source as string;
 }
 
 /**
@@ -266,6 +308,21 @@ export async function profileFromDb(
     throw new Error(await parseErrorMessage(res, `Failed to read columns from the database (${res.status}).`));
   }
   return res.json() as Promise<ProfileCsvResponse>;
+}
+
+/**
+ * The column sample saved by the last profileFromDb call, or null if columns
+ * have never been read yet. Reading columns is meant to be a one-time
+ * action — both the "שמות בעברית" and "מיפוי עמודות" admin tabs start from
+ * this on mount instead of each requiring their own fresh database read.
+ */
+export async function fetchSavedProfileSample(): Promise<ProfileCsvResponse | null> {
+  const res = await fetch('/api/flightdebrief/db/profile-sample');
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, `Failed to load the saved column sample (${res.status}).`));
+  }
+  const body = (await res.json()) as { profile: ProfileCsvResponse | null };
+  return body.profile;
 }
 
 

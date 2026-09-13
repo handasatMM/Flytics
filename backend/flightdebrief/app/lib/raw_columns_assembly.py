@@ -65,6 +65,9 @@ CORE_ROLE_STORAGE: dict[str, str] = {
     "flightDistanceReported": "Float64",
     "antennaAngleUpper": "Float32",
     "antennaAngleLower": "Float32",
+    "mainCommEventCount": "Float32",
+    "secondaryCommEventCount": "Float32",
+    "satCommEventCount": "Float32",
 }
 
 _DATE_RE = re.compile(r"^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})$")
@@ -171,26 +174,22 @@ def assemble_raw_columns(
 
     altitude = _as_f64(core.get("altitude"), n)
     altitude_gps = _as_f64(core.get("altitudeGps"), n)
-    altitude_reported = _as_f64(core.get("altitudeReported"), n)
-    # Legacy single `altitude` field backfilled from whichever named altitude
-    # source is present, so overview_stats/flight_phases (which only ever read
-    # `raw.altitude`) keep working unchanged. Preference order is arbitrary
-    # among real sources; a future barometer source just extends this chain.
-    if n > 0 and not bool(np.any(np.isfinite(altitude))):
-        if bool(np.any(np.isfinite(altitude_gps))):
-            altitude = altitude_gps
-        elif bool(np.any(np.isfinite(altitude_reported))):
-            altitude = altitude_reported
+    # Legacy single `altitude` field backfilled from GPS when the legacy field
+    # itself is empty, so any code still reading `raw.altitude` directly gets
+    # a usable value. GPS is the app-wide authoritative height indicator (see
+    # primary_altitude(), which every real calculation actually goes through
+    # and applies this same GPS-first preference at the point of use).
+    if n > 0 and not bool(np.any(np.isfinite(altitude))) and bool(np.any(np.isfinite(altitude_gps))):
+        altitude = altitude_gps
 
     # Every remaining column is copied across generically, driven by
     # CORE_ROLE_STORAGE, so adding a role never means editing this function.
-    # `timeSec` is derived above, and `altitude*` were resolved above (the
-    # legacy-altitude backfill), so all three are pre-seeded here.
+    # `timeSec` is derived above, and `altitude`/`altitudeGps` were resolved
+    # above (the legacy-altitude backfill), so all three are pre-seeded here.
     kwargs: dict[str, object] = {
         "timeSec": time_sec,
         "altitude": altitude,
         "altitudeGps": altitude_gps,
-        "altitudeReported": altitude_reported,
     }
     for name in column_field_names():
         if name in kwargs:
@@ -250,10 +249,12 @@ def slice_raw_columns(raw: FlightDebriefRawColumns, indices: list[int]) -> Fligh
     return FlightDebriefRawColumns(extras=extras, **sliced)  # type: ignore[arg-type]
 
 
-# Preference order for "the" altitude of a flight. Matches the order
+# Preference order for "the" altitude of a flight — GPS altitude is the
+# app-wide authoritative height indicator; barometric is only a fallback when
+# GPS isn't mapped or is entirely empty for this file. Matches the order
 # build_flight_bundle offers the sources to the chart, which is the point: the
 # maximum-altitude tile and the chart must read the SAME series.
-_ALTITUDE_PREFERENCE = ("altitudeGps", "altitudeReported", "altitude")
+_ALTITUDE_PREFERENCE = ("altitudeGps", "altitude")
 
 
 def primary_altitude(raw: FlightDebriefRawColumns) -> np.ndarray:

@@ -7,21 +7,17 @@ from __future__ import annotations
 from app.lib.schema_roles import RoleSpec
 
 FLIGHTDEBRIEF_ROLES: list[RoleSpec] = [
+    # `date` and `time` used to exist as a fallback pair for a source with no
+    # single combined timestamp column — removed from the admin mapping
+    # screen at explicit operator request, since every source this app reads
+    # from carries a full timestamp already. That makes `timestamp` the only
+    # way to satisfy the temporal requirement, so it is `required=True` now
+    # (see parse_flights_from_csv.py, which used to also accept date+time as
+    # an alternative and now just requires this one role like any other).
     RoleSpec(
-        id="date", label="תאריך", data_type="date", required=False, storage="string", core=True,
-        synonyms=["date", "day", "flightdate", "flight_date"],
-        description="תאריך (dd/mm/yyyy). מיותר כאשר משויכת חותמת זמן מלאה.",
-    ),
-    RoleSpec(
-        id="time", label="שעה", data_type="timestamp", required=False, storage="Float64", core=True,
-        synonyms=["time", "clock", "timeofday", "time_of_day"],
-        description="שעה ביום (hh:mm:ss), משולבת עם התאריך. מיותרת כאשר משויכת חותמת זמן מלאה.",
-    ),
-    RoleSpec(
-        id="timestamp", label="חותמת זמן", data_type="timestamp", required=False, storage="Float64", core=True,
+        id="timestamp", label="חותמת זמן", data_type="timestamp", required=True, storage="Float64", core=True,
         synonyms=["timestamp", "time_stamp", "datetime", "date_time"],
-        description="תאריך ושעה מלאים, למשל '2026-07-02 06:19:24.737000 +00:00'. "
-        "עדיף על פני תאריך ושעה בעמודות נפרדות.",
+        description="תאריך ושעה מלאים, למשל '2026-07-02 06:19:24.737000 +00:00'.",
     ),
     RoleSpec(
         id="lat", label="קו רוחב", unit="deg", data_type="numeric", required=True, storage="Float64", core=True,
@@ -32,35 +28,25 @@ FLIGHTDEBRIEF_ROLES: list[RoleSpec] = [
         synonyms=["lon", "lng", "long", "longitude", "gps_lon", "gpslon", "x", "position_lon", "longtitude"],
     ),
     RoleSpec(
-        id="altitude", label="גובה", unit="ft", data_type="numeric", required=False, storage="Float64", core=True,
+        id="altitude", label="גובה ברומטרי", unit="ft", data_type="numeric", required=False, storage="Float64", core=True,
         # NOTE: deliberately no bare "alt" synonym — it's too short and would
         # fuzzy-substring-match unrelated real-world columns like
         # `uav_apl_alt_cmd_rpt_vir` (a commanded setpoint, not real altitude).
         synonyms=["altitude", "height", "agl", "barometer altitude", "barometer_altitude"],
+        description="מקור גובה חלופי, נבחר לתצוגה בגרף. גובה GPS הוא מקור הגובה הראשי לכל שאר "
+        "החישובים (גובה מקסימלי, לוג האירועים, פילוח שלבי הטיסה).",
     ),
     RoleSpec(
         id="altitudeGps", label="גובה GPS", unit="ft", data_type="numeric", required=False,
         storage="Float64", core=True,
         synonyms=["uav_gps_altitude_rpt"],
-        description="אחד ממקורות הגובה — ניתן להחליף ביניהם בגרף.",
+        description="מקור הגובה הראשי של האפליקציה — גובה מקסימלי, לוג האירועים ופילוח שלבי הטיסה "
+        "מחושבים ממנו. גובה ברומטרי משמש כגיבוי רק אם עמודה זו לא משויכת.",
     ),
     RoleSpec(
-        id="altitudeReported", label="גובה מדווח", unit="ft", data_type="numeric", required=False,
-        storage="Float64", core=True,
-        synonyms=["uav_alt_rpt"],
-        description="אחד ממקורות הגובה — ניתן להחליף ביניהם בגרף.",
-    ),
-    RoleSpec(
-        id="speedKmh", label="מהירות קרקעית", unit="km/h", data_type="numeric", required=False, storage="Float32", core=True,
+        id="speedKmh", label="מהירות קרקעית", unit="קשר", data_type="numeric", required=False, storage="Float32", core=True,
         synonyms=["speed", "speedkmh", "speed_kmh", "groundspeed", "ground speed", "velocity"],
         description="מהירות קרקעית — המקור לנתון המהירות הממוצעת.",
-    ),
-    RoleSpec(
-        id="fuelPercent", label="דלק (אחוז)", unit="%", data_type="numeric", required=False, storage="Float32", core=True,
-        # NOTE: deliberately no bare "fuel" synonym — it's too short and would
-        # fuzzy-substring-match unrelated real-world columns like
-        # `fuel_volume` (an absolute-liters reading, not a percentage).
-        synonyms=["fuelpercent", "fuel_percent", "fuellevel", "fuel_level"],
     ),
     RoleSpec(
         id="fuelLevelAbs", label="מפלס דלק (ליטרים)", unit="L", data_type="numeric", required=False,
@@ -70,27 +56,11 @@ FLIGHTDEBRIEF_ROLES: list[RoleSpec] = [
         "לצריכה הממוצעת ולכמות הדלק בנחיתה.",
     ),
     RoleSpec(
-        id="fuelTemp", label="טמפרטורת דלק", unit="°C", data_type="numeric", required=False,
-        storage="Float32", core=True,
-        synonyms=["fuel_temp_rpt"],
-    ),
-    RoleSpec(
         id="batteryVoltage", label="מתח מטוס", unit="V", data_type="numeric", required=False,
         storage="Float32", core=True,
         synonyms=["battery", "batteryvoltage", "battery_voltage", "voltage", "batteryv", "bus voltage",
                   "bus_voltage"],
         description="מתח קו המתח של המטוס — המקור לנתון המתח הממוצע ולגרף שלו.",
-    ),
-    RoleSpec(
-        id="engineTempC", label="טמפרטורת מנוע", unit="°C", data_type="numeric", required=False,
-        storage="Float32", core=True,
-        synonyms=["enginetemp", "engine_temp", "engine_temperature", "enginetempc", "temperature",
-                  "engine_coolant_temp"],
-    ),
-    RoleSpec(
-        id="engineLoad", label="עומס מנוע", unit="%", data_type="numeric", required=False,
-        storage="Float32", core=True,
-        synonyms=["engine_load_rpt"],
     ),
     RoleSpec(
         id="channel1Quality", label="איכות ערוץ 1", unit="%", data_type="numeric", required=False,
@@ -107,10 +77,6 @@ FLIGHTDEBRIEF_ROLES: list[RoleSpec] = [
         id="channel3Quality", label="איכות ערוץ 3", unit="%", data_type="numeric", required=False,
         storage="Float32", core=True,
         synonyms=["channel3quality", "channel_3_quality", "channel3"],
-    ),
-    RoleSpec(
-        id="gpsBlocked", label="חסימת GPS", data_type="boolean", required=False, storage="string", core=True,
-        synonyms=["gpsblocked", "gps_blocked", "gps_loss", "gpsloss", "gps_blockage"],
     ),
     RoleSpec(
         id="gpsSatellites", label="מספר לוויינים", data_type="numeric", required=False, storage="Float32", core=True,
@@ -132,23 +98,6 @@ FLIGHTDEBRIEF_ROLES: list[RoleSpec] = [
         synonyms=["sat_link_loss"],
     ),
     RoleSpec(
-        id="gps1Fail", label="כשל GPS 1", data_type="boolean", required=False, storage="string", core=True,
-        synonyms=["gps1_fail"],
-    ),
-    RoleSpec(
-        id="gps2Fail", label="כשל GPS 2", data_type="boolean", required=False, storage="string", core=True,
-        synonyms=["gps2_fail"],
-    ),
-    RoleSpec(
-        id="insGpsFail", label="כשל INS-GPS", data_type="boolean", required=False, storage="string", core=True,
-        synonyms=["ing_gps_fail"],
-    ),
-    RoleSpec(
-        id="gpsJammingAlert", label="התרעת שיבוש GPS", data_type="boolean", required=False, storage="string",
-        core=True,
-        synonyms=["gps_jamming_alert"],
-    ),
-    RoleSpec(
         id="flightMode", label="מצב טיסה", data_type="numeric", required=False, storage="Float32", core=True,
         synonyms=["flight_mode"],
         description="קוד מצב הפעלה מדווח. מייצר את פס מצבי הטיסה הצבעוני "
@@ -159,41 +108,6 @@ FLIGHTDEBRIEF_ROLES: list[RoleSpec] = [
         synonyms=["tailnumber", "tail_number", "tail no", "tailno", "tail", "aircraft", "aircraftid", "registration",
                   "uav_address_rpt"],
         description="אם בקובץ יותר ממספר זנב אחד, הוא יפוצל לגיחה נפרדת לכל זנב.",
-    ),
-    RoleSpec(
-        id="sortieId", label="מזהה גיחה", data_type="text", required=False, storage="string", core=True,
-        synonyms=["sortieid", "sortie_id", "sortie", "flightid", "flight_id", "missionid"],
-    ),
-    RoleSpec(
-        id="platformType", label="סוג פלטפורמה", data_type="text", required=False, storage="string", core=True,
-        synonyms=["platformtype", "platform_type", "platform", "aircrafttype", "type"],
-    ),
-    RoleSpec(
-        id="component1Fault", label="תקלת רכיב 1", data_type="boolean", required=False, storage="string",
-        core=True,
-        synonyms=["component1fault", "component_1_fault", "component1", "comp1fault"],
-    ),
-    RoleSpec(
-        id="component2Fault", label="תקלת רכיב 2", data_type="boolean", required=False, storage="string",
-        core=True,
-        synonyms=["component2fault", "component_2_fault", "component2", "comp2fault"],
-    ),
-    RoleSpec(
-        id="component3Fault", label="תקלת רכיב 3", data_type="boolean", required=False, storage="string",
-        core=True,
-        synonyms=["component3fault", "component_3_fault", "component3", "comp3fault"],
-    ),
-    RoleSpec(
-        id="component4Fault", label="תקלת רכיב 4", data_type="boolean", required=False, storage="string",
-        core=True,
-        synonyms=["component4fault", "component_4_fault", "component4", "comp4fault"],
-    ),
-    RoleSpec(
-        id="fuelCapacityLiters", label="קיבולת מיכל דלק", unit="L", data_type="numeric", required=False,
-        storage="Float32", core=True,
-        synonyms=["fuelcapacity", "fuel_capacity", "fuelcapacityliters", "tankcapacity", "initial_fuel_rpt",
-                  "initial fuel", "initial_fuel"],
-        description="בדרך כלל קבוע לאורך הגיחה. בהיעדרו נעשה שימוש בברירת מחדל.",
     ),
 
     # ---------------------------------------------------------------------
@@ -208,19 +122,6 @@ FLIGHTDEBRIEF_ROLES: list[RoleSpec] = [
         description="הערך TRUE/1 פירושו שהמטוס על הקרקע. ההמראה היא המעבר האחרון מ-TRUE ל-FALSE, "
         "והנחיתה היא המעבר הראשון חזרה ל-TRUE אחריו. השדה הזה קובע את משך הגיחה, את חלון "
         "המהירות הממוצעת, את מרחק הגיחה ואת כמות הדלק בנחיתה — בלעדיו כל אלה מחושבים על כל הקובץ.",
-    ),
-    RoleSpec(
-        id="takshalConnection", label='חיבור תקש"ל', data_type="boolean", required=False,
-        storage="string", core=True,
-        synonyms=["status takshal connection", "takshal", "takshal_connection", "takshal status install"],
-        description="לוג האירועים מדווח על הרגע הראשון שבו הדגל הופך ל-TRUE.",
-    ),
-    RoleSpec(
-        id="uhfLink", label="קישור UHF", data_type="boolean", required=False, storage="string", core=True,
-        synonyms=["uhf", "uhf_link"],
-        description="הערך TRUE פירושו שהקישור פעיל; לוג האירועים מדווח על כל נפילה שלו. "
-        "אין זיהוי אוטומטי לשדה הזה — יש לבחור את העמודה הנכונה ידנית "
-        "(למשל LOS communication).",
     ),
     RoleSpec(
         id="flightDistanceReported", label="מרחק גיחה מדווח", unit="km", data_type="numeric", required=False,
@@ -248,18 +149,6 @@ FLIGHTDEBRIEF_ROLES: list[RoleSpec] = [
         description="זווית האנטנה התחתונה, מוצגת בחלונית הנקודה במפת התקשורת.",
     ),
     RoleSpec(
-        id="gps1Jam", label="שיבוש GPS 1", data_type="boolean", required=False, storage="string", core=True,
-        synonyms=["reciever gps1 gps jam", "receiver gps1 gps jam", "gps1_jam"],
-    ),
-    RoleSpec(
-        id="gps2Jam", label="שיבוש GPS 2", data_type="boolean", required=False, storage="string", core=True,
-        synonyms=["reciever gps2 gps jam", "receiver gps2 gps jam", "gps2_jam"],
-    ),
-    RoleSpec(
-        id="insGpsJam", label="שיבוש INS-GPS", data_type="boolean", required=False, storage="string", core=True,
-        synonyms=["ins-gps gps jam", "ins gps gps jam", "insgps_jam"],
-    ),
-    RoleSpec(
         id="satLinkLossOver3m", label='ניתוק לוויין > 3 דק\'', data_type="boolean", required=False,
         storage="string", core=True,
         synonyms=["sat link loss more than 3m", "sat_link_loss_more_than_3m"],
@@ -275,23 +164,21 @@ FLIGHTDEBRIEF_ROLES: list[RoleSpec] = [
         synonyms=["secondary comm loss more than 3m", "secondary_comm_loss_more_than_3m"],
     ),
     RoleSpec(
-        id="insGpsFailOver3m", label='כשל INS-GPS > 3 דק\'', data_type="boolean", required=False,
-        storage="string", core=True,
-        synonyms=["ins-gps fail more than 3m", "ins gps fail more than 3m"],
+        id="mainCommEventCount", label="סה\"כ אירועי ניתוק תקשורת ראשית", data_type="numeric", required=False,
+        storage="Float32", core=True,
+        synonyms=["main comm event count", "main_comm_event_count", "main comm disconnect count"],
+        description="מונה מצטבר של אירועי ניתוק — הערך האחרון בקובץ הוא סך האירועים בגיחה.",
     ),
     RoleSpec(
-        id="gps1FailOver3m", label='כשל GPS 1 > 3 דק\'', data_type="boolean", required=False,
-        storage="string", core=True,
-        synonyms=["gps1 fail more than 3m", "gps1_fail_more_than_3m"],
+        id="secondaryCommEventCount", label="סה\"כ אירועי ניתוק תקשורת משנית", data_type="numeric", required=False,
+        storage="Float32", core=True,
+        synonyms=["secondary comm event count", "secondary_comm_event_count", "secondary comm disconnect count"],
+        description="מונה מצטבר של אירועי ניתוק — הערך האחרון בקובץ הוא סך האירועים בגיחה.",
     ),
     RoleSpec(
-        id="gps2FailOver3m", label='כשל GPS 2 > 3 דק\'', data_type="boolean", required=False,
-        storage="string", core=True,
-        synonyms=["gps2 fail more than 3m", "gps2_fail_more_than_3m"],
-    ),
-    RoleSpec(
-        id="threeGpsFailOver3m", label='כשל שלושת ה-GPS > 3 דק\'', data_type="boolean", required=False,
-        storage="string", core=True,
-        synonyms=["three gps fail more than 3m", "all three gps fail"],
+        id="satCommEventCount", label="סה\"כ אירועי ניתוק לוויין", data_type="numeric", required=False,
+        storage="Float32", core=True,
+        synonyms=["sat comm event count", "sat_comm_event_count", "sat comm disconnect count"],
+        description="מונה מצטבר של אירועי ניתוק — הערך האחרון בקובץ הוא סך האירועים בגיחה.",
     ),
 ]

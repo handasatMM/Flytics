@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { fetchBuildInfo } from '../flightdebrief/lib/api';
-import { DataConnectionCard } from '../flightdebrief/components/mapping/DataConnectionCard';
-import { DbConnectionCard } from '../flightdebrief/components/mapping/DbConnectionCard';
-import { AnalyticsCard } from '../flightdebrief/components/mapping/AnalyticsCard';
+import { ColumnConfigTabs } from '../flightdebrief/components/mapping/ColumnConfigTabs';
+import { DbConnectionInfoCard } from '../flightdebrief/components/mapping/DbConnectionInfoCard';
+import { ReportMapSourceCard } from '../flightdebrief/components/mapping/ReportMapSourceCard';
+import { TowersCard } from './TowersCard';
 
 /**
  * Operator settings, reached only by typing the route directly — nothing in
@@ -44,23 +45,30 @@ export function AdminPage({ onExit }: { onExit: () => void }) {
         <div className="admin-sections">
           <AdminSection
             title="חיבור למסד הנתונים"
-            description="פרטי ההתחברות ושתי השאילתות. האפליקציה לא מכירה את סוג מסד הנתונים — היא מייבאת את המודול שתגדיר כאן ומריצה את ה-SQL שלך עם פרמטרים מקושרים."
+            description="פרטי ההתחברות מוגדרים ממשתני סביבה בלבד — לא ניתנים לעריכה מהדפדפן. כאן רק סטטוס והסבר איך לשנות."
           >
-            <DbConnectionCard />
+            <DbConnectionInfoCard />
           </AdminSection>
 
           <AdminSection
             title="חיבור נתונים"
-            description="שיוך העמודות בקובץ המקור לשדות שהמערכת קוראת. מוגדר פעם אחת ונשמר בשרת."
+            description="שיוך העמודות בקובץ המקור לשדות שהמערכת קוראת, וכיצד כל עמודה מוצגת למשתמש בעברית. מוגדר פעם אחת ונשמר בשרת."
           >
-            <DataConnectionCard />
+            <ColumnConfigTabs />
           </AdminSection>
 
           <AdminSection
-            title="מדידת שימוש"
-            description="חיבור ל-Matomo. השרת מותקן בנפרד — כאן מזינים את כתובתו ואת מזהה האתר. כל עוד המדידה כבויה, האפליקציה לא פונה לשום מקום."
+            title="מפת רקע לדוח PDF"
+            description="קובע איזו מפה מודפסת בדוח הגיחה, ללא קשר למפה שמוצגת כרגע על המסך."
           >
-            <AnalyticsCard />
+            <ReportMapSourceCard />
+          </AdminSection>
+
+          <AdminSection
+            title="תחנות קרקע (מגדלים)"
+            description='רשימת מגדלי הקשר המוצגת במודול "תקשורת קרקעית" — מוגדרת פעם אחת ונשמרת בשרת.'
+          >
+            <TowersCard />
           </AdminSection>
         </div>
       </main>
@@ -75,13 +83,20 @@ function AdminSection({
   description?: string;
   children: ReactNode;
 }) {
+  // Collapsed by default — this screen used to dump every panel's full text
+  // on load; now a visitor sees only the section titles until they open the
+  // one they came for.
+  const [open, setOpen] = useState(false);
   return (
-    <section className="admin-section">
-      <div className="admin-section-head">
-        <h2 className="admin-section-title">{title}</h2>
-        {description && <p className="admin-section-desc">{description}</p>}
-      </div>
-      <div className="admin-section-body">{children}</div>
+    <section className={`admin-section ${open ? 'open' : ''}`}>
+      <button type="button" className="admin-section-head" onClick={() => setOpen((v) => !v)}>
+        <span className="admin-section-chevron" aria-hidden="true" />
+        <span className="admin-section-headtext">
+          <h2 className="admin-section-title">{title}</h2>
+          {description && <p className="admin-section-desc">{description}</p>}
+        </span>
+      </button>
+      {open && <div className="admin-section-body">{children}</div>}
     </section>
   );
 }

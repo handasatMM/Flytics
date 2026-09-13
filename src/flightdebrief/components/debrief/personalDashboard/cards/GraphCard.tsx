@@ -7,6 +7,7 @@ import {
 import type { FlightDebriefColumnEntry } from '../../../../lib/apiTypes';
 import type { GraphCardConfig } from '../dashboardTypes';
 import { MissingColumn } from './MissingColumn';
+import { displayName, type ColumnDisplayNames } from '../../../../lib/columnDisplayNames';
 
 const MIN_HEIGHT = 140;
 
@@ -28,7 +29,10 @@ function useMeasuredHeight() {
 
 /** Styled through the shared chartTheme so a dashboard card, the Flight Info
  * pop-out, and a telemetry strip all read as the same chart. */
-function buildOption(config: GraphCardConfig, timeSec: number[], columnsByName: Record<string, FlightDebriefColumnEntry>) {
+function buildOption(
+  config: GraphCardConfig, timeSec: number[], columnsByName: Record<string, FlightDebriefColumnEntry>,
+  displayNames: ColumnDisplayNames,
+) {
   const isSingle = config.columns.length === 1;
   const times = Float64Array.from(timeSec, (t) => t * TIME_SCALE);
 
@@ -36,7 +40,7 @@ function buildOption(config: GraphCardConfig, timeSec: number[], columnsByName: 
     const values = columnsByName[col].values as number[];
     const color = seriesColor(i);
     return {
-      ...lineSeries({ name: col, color, data: downsamplePairs(times, values) }),
+      ...lineSeries({ name: displayName(displayNames, col), color, data: downsamplePairs(times, values) }),
       // A lone series reads well as a wash under its own line; several series
       // skip the fill so overlapping washes don't muddy the comparison. The
       // average marker is likewise only legible when there's one line.
@@ -53,17 +57,24 @@ function buildOption(config: GraphCardConfig, timeSec: number[], columnsByName: 
     tooltip: multiSeriesTooltip({}),
     ...(isSingle
       ? {}
-      : { legend: { data: config.columns, bottom: 2, textStyle: { color: AXIS_LABEL_COLOR, fontSize: 10 } } }),
+      : {
+        legend: {
+          data: config.columns.map((c) => displayName(displayNames, c)),
+          bottom: 2,
+          textStyle: { color: AXIS_LABEL_COLOR, fontSize: 10 },
+        },
+      }),
     series,
   };
 }
 
 export function GraphCard({
-  config, timeSec, columnsByName,
+  config, timeSec, columnsByName, displayNames,
 }: {
   config: GraphCardConfig;
   timeSec: number[];
   columnsByName: Record<string, FlightDebriefColumnEntry>;
+  displayNames: ColumnDisplayNames;
 }) {
   // One wrapper stays mounted across every state (empty/missing/chart) so
   // ResizeObserver attaches once and keeps tracking - if the ref'd element
@@ -78,9 +89,9 @@ export function GraphCard({
   if (config.columns.length === 0) {
     content = <div className="dashboard-card-empty">בחר עמודות להצגה</div>;
   } else if (missing.length > 0) {
-    content = <MissingColumn columns={missing} />;
+    content = <MissingColumn columns={missing} displayNames={displayNames} />;
   } else if (height > 0) {
-    content = <StaticChart height={height} option={buildOption(config, timeSec, columnsByName)} notMerge />;
+    content = <StaticChart height={height} option={buildOption(config, timeSec, columnsByName, displayNames)} notMerge />;
   }
 
   return (

@@ -1,12 +1,14 @@
 """
-Trino connection settings and the two SQL statements, edited from the
-administration screen.
+Trino connection settings, edited from the administration screen or from the
+pod's environment (see ENV_VARS below) — everything except the two SQL
+statements, which are hardcoded (DEFAULT_SEARCH_SQL / DEFAULT_LOAD_SQL,
+below) at explicit operator request: they are correct for this deployment
+and are not meant to change from the browser or a redeploy.
 
-Everything here is runtime configuration on purpose: the app ships to the
-closed environment as an image that cannot be edited, so anything that might
-need to change — a hostname, a column name, the SQL itself, the row cap — has
-to be a form field rather than a line of code. If a query turns out wrong on
-site, it is fixed in the browser, not by rebuilding the image.
+Everything else here is runtime configuration on purpose: the app ships to
+the closed environment as an image that cannot be edited, so anything that
+might need to change — a hostname, a column name, the row cap — has to be a
+form field or an env var rather than a line of code.
 
 Stored next to the column mapping under data/. Holds the password in plaintext
 by explicit request; the file is written at runtime, never committed, and
@@ -71,11 +73,152 @@ WHERE {tail_col} = :tail_number
 ORDER BY {ts_col}
 LIMIT {row_limit}"""
 
+# A third hardcoded statement, same reasoning as the two above: DEFAULT_LOAD_SQL
+# carries its own LIMIT (row_limit, i.e. max_flight_rows), so the row count it
+# returns is capped by design and can't say how many rows the flight actually
+# has. This one has no LIMIT and no {row_limit}/{search_limit} placeholder, so
+# it always answers with the true total — used only to show "X of Y rows read"
+# in the debrief header, never to size a fetch.
+DEFAULT_COUNT_SQL = """SELECT COUNT(*) AS total_rows
+FROM {table}
+WHERE {tail_col} = :tail_number
+  AND {session_col} = :session_id"""
+
 # Identifier names the templates may reference.
 IDENTIFIER_FIELDS = ("table", "tail_col", "session_col", "wow_col", "ts_col")
 
 _SECRET_RE = re.compile(r"pass|secret|pwd", re.IGNORECASE)
 _REDACTED = "********"
+
+# Every DbConfig field EXCEPT the column mapping (a wholly separate feature —
+# see column_mapping_store.py / the "חיבור נתונים" admin card — which stays
+# admin-screen-only) and the two SQL statements (see DEFAULT_SEARCH_SQL /
+# DEFAULT_LOAD_SQL above — hardcoded, by explicit operator request: they are
+# correct for this deployment and are not meant to be editable, from the
+# environment or from the admin screen, at all) now has an env var. What used
+# to be the deliberate split — credentials and identifiers from the
+# environment, SQL/limits only from the browser, because the image can't be
+# rebuilt on site — has been deliberately widened: the operator would rather
+# every remaining field survive a restart than keep the "fix it without a
+# redeploy" property. If that trade-off is ever wrong for a given field, the
+# fix is to stop setting its env var, not to change the code — every field
+# here still falls back to whatever is saved from the admin screen (or
+# blank) when its env var is unset.
+ENV_VARS: dict[str, str] = {
+    "host": "FLYTICS_DB_HOST",
+    "port": "FLYTICS_DB_PORT",
+    "user": "FLYTICS_DB_USER",
+    "password": "FLYTICS_DB_PASSWORD",
+    "http_scheme": "FLYTICS_DB_HTTP_SCHEME",
+    "verify": "FLYTICS_DB_VERIFY",
+    "ca_cert_pem": "FLYTICS_DB_CA_CERT_PEM",
+    "table": "FLYTICS_DB_TABLE",
+    "tail_col": "FLYTICS_DB_TAIL_COLUMN",
+    "session_col": "FLYTICS_DB_SESSION_COLUMN",
+    "wow_col": "FLYTICS_DB_WOW_COLUMN",
+    "ts_col": "FLYTICS_DB_TIMESTAMP_COLUMN",
+}
+# The three limits are ints, not strings — each needs the same parse-and-clamp
+# treatment parse_payload() already applies to an admin-screen submission
+# (_clamp_int below), not a plain strip(). (env var, default, low, high).
+NUMERIC_ENV_VARS: dict[str, tuple[str, int, int, int]] = {
+    "max_flight_rows": ("FLYTICS_DB_MAX_FLIGHT_ROWS", DEFAULT_MAX_FLIGHT_ROWS, 1, ABSOLUTE_MAX_FLIGHT_ROWS),
+    "max_search_rows": ("FLYTICS_DB_MAX_SEARCH_ROWS", DEFAULT_MAX_SEARCH_ROWS, 1, ABSOLUTE_MAX_SEARCH_ROWS),
+    "query_timeout_sec": ("FLYTICS_DB_QUERY_TIMEOUT_SEC", DEFAULT_QUERY_TIMEOUT_SEC, 5, 3600),
+}
+# extra_connect is a dict, not a scalar, so it gets its own env var holding a
+# JSON object rather than a slot in ENV_VARS — e.g.
+# FLYTICS_DB_EXTRA_CONNECT_JSON='{"catalog":"hive","schema":"default"}'.
+# Malformed JSON is ignored (see apply_env_overrides), same as everywhere
+# else here: a typo in an env var must not be able to crash the app.
+EXTRA_CONNECT_ENV = "FLYTICS_DB_EXTRA_CONNECT_JSON"
+
+# A mounted file (Secret volume) beats a pasted-into-an-env-var certificate:
+# no size-limited env var, no putting PEM text through shell quoting, and it
+# is the standard OpenShift way to hand a pod a CA bundle. Takes precedence
+# over FLYTICS_DB_CA_CERT_PEM if both happen to be set. Only trusted if the
+# file actually exists — the volume mount can legitimately be `optional`
+# (see app.yaml) for a deployment that has not created the cert Secret, and
+# a nonexistent path must not silently disable certificate verification for
+# everyone else.
+CA_CERT_PATH_ENV = "FLYTICS_DB_CA_CERT_PATH"
+
+FIELD_TO_JSON_KEY: dict[str, str] = {
+    "host": "host",
+    "port": "port",
+    "user": "user",
+    "password": "password",
+    "http_scheme": "httpScheme",
+    "verify": "verify",
+    "ca_cert_pem": "caCertPem",
+    "table": "table",
+    "tail_col": "tailColumn",
+    "session_col": "sessionColumn",
+    "wow_col": "wowColumn",
+    "ts_col": "timestampColumn",
+    "max_flight_rows": "maxFlightRows",
+    "max_search_rows": "maxSearchRows",
+    "query_timeout_sec": "queryTimeoutSec",
+    "extra_connect": "extraConnect",
+}
+
+
+def _env_cert_path() -> str | None:
+    path = os.environ.get(CA_CERT_PATH_ENV, "").strip()
+    if path and Path(path).is_file():
+        return path
+    return None
+
+
+def env_managed_fields() -> list[str]:
+    """Which DbConfig fields the pod's environment is currently pinning,
+    reported to the admin screen so it can grey those inputs out instead of
+    letting an edit look like it took effect when the next load will
+    overwrite it anyway."""
+    fields = {name for name, var in ENV_VARS.items() if os.environ.get(var, "").strip()}
+    fields |= {name for name, (var, *_rest) in NUMERIC_ENV_VARS.items() if os.environ.get(var, "").strip()}
+    if os.environ.get(EXTRA_CONNECT_ENV, "").strip():
+        fields.add("extra_connect")
+    if _env_cert_path():
+        fields.discard("ca_cert_pem")
+        fields.add("verify")
+    return sorted(fields)
+
+
+def apply_env_overrides(config: DbConfig) -> DbConfig:
+    """Overlays connection credentials from the environment onto a loaded or
+    freshly-submitted config. Always the last step before a DbConfig is
+    handed back to a caller (see load_config and db_route's PUT handler), so
+    the environment wins regardless of what is on disk or what an admin-page
+    edit tried to set."""
+    for field, var in ENV_VARS.items():
+        value = os.environ.get(var)
+        if value is not None and value.strip():
+            setattr(config, field, value if field == "password" else value.strip())
+
+    for field, (var, default, low, high) in NUMERIC_ENV_VARS.items():
+        raw = os.environ.get(var)
+        if raw is not None and raw.strip():
+            setattr(config, field, _clamp_int(raw, default, low, high))
+
+    extra_raw = os.environ.get(EXTRA_CONNECT_ENV, "").strip()
+    if extra_raw:
+        try:
+            parsed = json.loads(extra_raw)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict):
+            config.extra_connect = {str(k): str(v) for k, v in parsed.items()}
+
+    cert_path = _env_cert_path()
+    if cert_path:
+        # `verify` already accepts a bare path (see normalize_verify below),
+        # so the env-supplied CA cert reuses the exact same code path a
+        # hand-typed UNC path does in db_source.py — no changes needed there.
+        config.verify = cert_path
+        config.ca_cert_pem = ""
+
+    return config
 
 
 @dataclass
@@ -157,6 +300,13 @@ class DbConfig:
             "queryTimeoutSec": self.query_timeout_sec,
             "configured": self.configured,
             "missing": self.missing,
+            # Field names (in this JSON's own key spelling) currently pinned by
+            # the pod's environment — the admin screen greys these out rather
+            # than letting an edit look like it took effect.
+            "envManaged": [
+                FIELD_TO_JSON_KEY[f] for f in env_managed_fields() if f in FIELD_TO_JSON_KEY
+            ],
+            "envCertFromPath": _env_cert_path() is not None,
         }
 
 
@@ -226,8 +376,12 @@ def parse_payload(payload: object, previous: DbConfig | None) -> DbConfig:
         session_col=text("sessionColumn"),
         wow_col=text("wowColumn"),
         ts_col=text("timestampColumn", "timestamp"),
-        search_sql=str(payload.get("searchSql") or "").strip() or DEFAULT_SEARCH_SQL,
-        load_sql=str(payload.get("loadSql") or "").strip() or DEFAULT_LOAD_SQL,
+        # Hardcoded, not read from the payload: these two statements are
+        # correct for this deployment and are deliberately not editable from
+        # anywhere, including a hand-crafted PUT — see the ENV_VARS comment
+        # above for the fuller reasoning.
+        search_sql=DEFAULT_SEARCH_SQL,
+        load_sql=DEFAULT_LOAD_SQL,
         max_flight_rows=_clamp_int(payload.get("maxFlightRows"), DEFAULT_MAX_FLIGHT_ROWS, 1, ABSOLUTE_MAX_FLIGHT_ROWS),
         max_search_rows=_clamp_int(payload.get("maxSearchRows"), DEFAULT_MAX_SEARCH_ROWS, 1, ABSOLUTE_MAX_SEARCH_ROWS),
         query_timeout_sec=_clamp_int(payload.get("queryTimeoutSec"), DEFAULT_QUERY_TIMEOUT_SEC, 5, 3600),
@@ -235,19 +389,21 @@ def parse_payload(payload: object, previous: DbConfig | None) -> DbConfig:
 
 
 def load_config() -> DbConfig:
-    """The saved config, or defaults. A missing or corrupt file yields an
+    """The saved config, or defaults, with environment-variable credentials
+    (see ENV_VARS above) overlaid last. A missing or corrupt file yields an
     unconfigured default rather than raising — the admin page must always be
-    openable to write a fresh one."""
+    openable to write a fresh one, and env-var credentials alone are enough
+    to make the app usable even then."""
     try:
         data = json.loads(STORE_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return DbConfig()
+        return apply_env_overrides(DbConfig())
     if not isinstance(data, dict):
-        return DbConfig()
+        return apply_env_overrides(DbConfig())
     config = parse_payload(data, None)
     config.password = str(data.get("password") or "")
     config.updated_at = data.get("updatedAt") if isinstance(data.get("updatedAt"), int) else None
-    return config
+    return apply_env_overrides(config)
 
 
 def save_config(config: DbConfig) -> DbConfig:

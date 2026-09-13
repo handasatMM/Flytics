@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Map as LeafletMap } from 'leaflet';
 import { StaticMapCanvas } from '../map/StaticMapCanvas';
+import { AiExploreButton } from '../AiExploreButton';
 import { PHASE_COLORS, PHASE_LABELS } from '../../lib/flightPhases';
 import { platformLabel } from '../../lib/types';
-import { downloadFlightReportPdf } from '../../lib/api';
+import { downloadFlightReportPdf, fetchReportMapSource } from '../../lib/api';
 import { captureFlightReport } from '../../lib/pdfExport';
+import type { MapLayerHandle } from '../../../lib/mapWmsLayer';
 import { formatSeconds } from '../../../lib/geo/time';
 import type { FlightDebriefBundle, FlightModeSegment } from '../../lib/apiTypes';
 import { EventLogTab } from './EventLogTab';
@@ -51,14 +53,30 @@ export function FlightDebriefView({ flight, onBack }: Props) {
   const [chartExtraColumns, setChartExtraColumns] = useState<string[]>([]);
   const [altitudeSourceId, setAltitudeSourceId] = useState(flight.raw.altitudeSeries[0]?.id);
   const [pdfState, setPdfState] = useState<'idle' | 'generating' | 'error'>('idle');
+  // Index into flight.stats.eventLog for the row selected in EventLogTab, or
+  // null for none. Cleared on leaving the event-log tab or switching flights
+  // so a stale marker never lingers on the map somewhere the operator isn't
+  // looking.
+  const [selectedEventIndex, setSelectedEventIndex] = useState<number | null>(null);
+  // 0..1. Only covers the client-side capture phase (map + charts) — that is
+  // where nearly all the wall-clock time actually goes (see pdfExport.ts);
+  // the one network request afterward is comparatively quick and has no
+  // progress signal of its own to report.
+  const [pdfProgress, setPdfProgress] = useState(0);
   const mapWrapperRef = useRef<HTMLDivElement>(null);
   // The live Leaflet instance, so the PDF export can project coordinates with
   // the map's own transform instead of screenshotting its SVG overlay.
   const mapInstanceRef = useRef<LeafletMap | null>(null);
+  // The matching handle onto the configured basemaps, so the PDF export can
+  // temporarily force whichever one the admin page's report setting names.
+  const mapLayersRef = useRef<MapLayerHandle | null>(null);
 
   const stats = flight.stats.overview;
   const segments = flight.stats.flightPhases;
   const modeSegments = flight.stats.flightModeSegments;
+
+  useEffect(() => { setSelectedEventIndex(null); }, [flight]);
+  useEffect(() => { if (tab !== 'eventlog') setSelectedEventIndex(null); }, [tab]);
 
   const toggleProfileMetric = (metric: ChartMetric) => {
     setProfileMetrics((prev) => {
@@ -75,11 +93,22 @@ export function FlightDebriefView({ flight, onBack }: Props) {
 
   const handleDownloadPdf = async () => {
     setPdfState('generating');
+    setPdfProgress(0);
     try {
       // No longer drives the map through each comms tab: the basemap is
       // rasterised once and every trail is drawn onto a copy of it, so the
-      // view stays put and three full-viewport captures are avoided.
-      const payload = await captureFlightReport(flight, mapWrapperRef.current, mapInstanceRef.current);
+      // view stays put and three full-viewport captures are avoided. Charts
+      // now capture concurrently rather than one after another (see
+      // pdfExport.ts) — the progress callback fires as each one finishes,
+      // in whatever order they actually settle.
+      // Fetched fresh on every export rather than cached, so a setting the
+      // operator just changed on the admin page takes effect immediately.
+      const reportMapSource = await fetchReportMapSource().catch(() => null);
+      const payload = await captureFlightReport(
+        flight, mapWrapperRef.current, mapInstanceRef.current,
+        (done, total) => setPdfProgress(done / total),
+        { layers: mapLayersRef.current, forceBaseName: reportMapSource },
+      );
       const blob = await downloadFlightReportPdf(flight, payload);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -101,19 +130,37 @@ export function FlightDebriefView({ flight, onBack }: Props) {
       <div className="debrief-view-header">
         <button type="button" className="back-btn" onClick={onBack}>חזרה לחיפוש</button>
         <span className="debrief-view-title">נתוני טיסה</span>
-        <button
-          type="button"
-          className="back-btn"
-          onClick={handleDownloadPdf}
-          disabled={pdfState === 'generating'}
-        >
-          {pdfState === 'generating' ? 'מייצר PDF…' : pdfState === 'error' ? 'שגיאה — נסה שוב' : 'הורדת דוח PDF'}
-        </button>
+        <div className="pdf-export-control">
+          <button
+            type="button"
+            className="back-btn"
+            onClick={handleDownloadPdf}
+            disabled={pdfState === 'generating'}
+          >
+            {pdfState === 'generating'
+              ? `מייצר PDF… ${Math.round(pdfProgress * 100)}%`
+              : pdfState === 'error' ? 'שגיאה — נסה שוב' : 'הורדת דוח PDF'}
+          </button>
+          {pdfState === 'generating' && (
+            <div className="pdf-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pdfProgress * 100)}>
+              <div className="pdf-progress-fill" style={{ width: `${Math.round(pdfProgress * 100)}%` }} />
+            </div>
+          )}
+        </div>
+        <AiExploreButton />
         <div className="spacer" />
         <div className="debrief-view-meta">
           <span>תאריך המראה: <b>{flight.meta.date} {formatTime(flight.raw.timeSec[0])}</b></span>
           <span>מספר זנב: <b>{flight.meta.tailNumber}</b></span>
           <span>סוג פלטפורמה: <b>{platformLabel(flight.meta.platformType)}</b></span>
+          <span>
+            שורות:{' '}
+            <b>
+              {flight.meta.sourceTotalRowCount != null
+                ? `${flight.meta.rowCount.toLocaleString('he-IL')} מתוך ${flight.meta.sourceTotalRowCount.toLocaleString('he-IL')}`
+                : flight.meta.rowCount.toLocaleString('he-IL')}
+            </b>
+          </span>
         </div>
         <div className="brand">
           <img src="/top-logo.jpg" alt="" className="brand-logo-img" width={60} height={60} />
@@ -126,7 +173,8 @@ export function FlightDebriefView({ flight, onBack }: Props) {
           <StaticMapCanvas
             flight={flight}
             commsMode={tab === 'comms' ? commsSubTab : null}
-            onMapReady={(map) => { mapInstanceRef.current = map; }}
+            selectedEvent={selectedEventIndex != null ? flight.stats.eventLog[selectedEventIndex] : null}
+            onMapReady={(map, layers) => { mapInstanceRef.current = map; mapLayersRef.current = layers; }}
           />
         </div>
 
@@ -180,7 +228,7 @@ export function FlightDebriefView({ flight, onBack }: Props) {
                 />
                 <StatTile
                   label="מהירות קרקעית ממוצעת"
-                  value={optional(stats.avgGroundSpeedKmh, 0, 'קמ"ש')}
+                  value={optional(stats.avgGroundSpeedKmh, 0, 'קשר')}
                   clickable active={profileMetrics.has('speed')}
                   onClick={() => toggleProfileMetric('speed')}
                   hint={profileMetrics.has('speed')
@@ -235,14 +283,19 @@ export function FlightDebriefView({ flight, onBack }: Props) {
                     renders as a colour emoji on some platforms and as a bare
                     outline on others, so it never matched the panel. */}
                 <span
-                  className={`debrief-quality-icon ${stats.disconnectCount === 0 ? 'ok' : 'warn'}`}
+                  className={`debrief-quality-icon ${flight.stats.exceedances.length === 0 ? 'ok' : 'warn'}`}
                   aria-hidden="true"
                 />
                 <div className="debrief-quality-text">
-                  <span className="debrief-quality-label">איכות הגיחה</span>
-                  <span className="debrief-quality-value">
-                    {stats.disconnectCount === 0 ? 'לא זוהו חריגות' : `נמצאו ${stats.disconnectCount} ניתוקי תקשורת`}
-                  </span>
+                  <span className="debrief-quality-label">חריגות בגיחה</span>
+                  {/* Text only, exceedances only — what crossed its limit and
+                      by how much, nothing else. Genuinely blank (no
+                      placeholder sentence) when nothing exceeded. Each line
+                      is also its own clickable row in לוג אירועים, with a
+                      map marker. */}
+                  {flight.stats.exceedances.map((ev, i) => (
+                    <span className="debrief-quality-value" key={i}>{ev.label}</span>
+                  ))}
                 </div>
               </div>
 
@@ -309,7 +362,7 @@ export function FlightDebriefView({ flight, onBack }: Props) {
               )}
             </div>
           ) : tab === 'eventlog' ? (
-            <EventLogTab flight={flight} />
+            <EventLogTab flight={flight} selectedIndex={selectedEventIndex} onSelectEvent={setSelectedEventIndex} />
           ) : tab === 'comms' ? (
             <CommsTab
               flight={flight}

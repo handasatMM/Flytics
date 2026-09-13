@@ -36,6 +36,9 @@ _OPTIONAL_COLUMN_KINDS: dict[str, str] = {
     "flightDistanceReported": "Float64",
     "antennaAngleUpper": "Float32",
     "antennaAngleLower": "Float32",
+    "mainCommEventCount": "Float32",
+    "secondaryCommEventCount": "Float32",
+    "satCommEventCount": "Float32",
 }
 
 
@@ -112,6 +115,12 @@ class FlightDebriefRawColumns:
     # one schema those names came from.
     antennaAngleUpper: np.ndarray | None = None
     antennaAngleLower: np.ndarray | None = None
+    # Cumulative per-channel disconnect-event counters — the source's own
+    # running total, never reset within a flight (see comms_stats.py, which
+    # reads only the last finite value).
+    mainCommEventCount: np.ndarray | None = None
+    secondaryCommEventCount: np.ndarray | None = None
+    satCommEventCount: np.ndarray | None = None
     extras: dict[str, ExtraColumn] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -149,6 +158,11 @@ class FlightDebriefDatasetMeta:
     # rather than guessing, since a guessed default reads as real data.
     platformType: str | None
     date: str
+    # The database's true row count for this flight, when rowCount above was
+    # capped by the configured row limit (see db_route.py's load_flight).
+    # None for a CSV upload, or when the source is unknown/uncounted — the
+    # header only shows a "read X of Y" note when this differs from rowCount.
+    sourceTotalRowCount: int | None = None
     mapping: dict[str, object] | None = None
 
 

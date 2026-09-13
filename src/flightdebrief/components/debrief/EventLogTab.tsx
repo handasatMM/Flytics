@@ -2,9 +2,14 @@ import type { FlightDebriefBundle } from '../../lib/apiTypes';
 
 type Props = {
   flight: FlightDebriefBundle;
+  /** Index into flight.stats.eventLog, or null when nothing is selected. */
+  selectedIndex?: number | null;
+  /** Clicking the already-selected row passes null (deselect) rather than
+   * its own index again - the caller doesn't need to special-case a toggle. */
+  onSelectEvent?: (index: number | null) => void;
 };
 
-export function EventLogTab({ flight }: Props) {
+export function EventLogTab({ flight, selectedIndex = null, onSelectEvent }: Props) {
   const rows = flight.stats.eventLog;
 
   return (
@@ -18,7 +23,11 @@ export function EventLogTab({ flight }: Props) {
       </thead>
       <tbody>
         {rows.map((row, i) => (
-          <tr key={i} className={`debrief-eventlog-row ${row.severity === 'critical' ? 'critical' : ''}`}>
+          <tr
+            key={i}
+            className={`debrief-eventlog-row ${i === selectedIndex ? 'selected' : ''}`}
+            onClick={() => onSelectEvent?.(i === selectedIndex ? null : i)}
+          >
             <td>{row.label}</td>
             <td>{row.durationSec != null ? formatDuration(row.durationSec) : ''}</td>
             <td>{formatTime(row.timeSec)}</td>

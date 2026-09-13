@@ -58,7 +58,7 @@ const OPTIONS: {
   { choice: 'supernova', label: 'סופרנובה', desc: 'טלמטריית מסופים לוויניים וניטור קישוריות בזמן אמת, עם ניתוח ניתוקים לפי כל פרמטר.', icon: IconBroadcast },
   { choice: 'satcom', label: 'תקשורת לווין', desc: 'מעקב אחר טיסה וקשר לוויני על מפה חיה, כולל תצוגת אנטנה, לוויין ופאנל ניתוח מלא.', icon: IconMapPin },
   { choice: 'flightdebrief', label: 'תחקור טיסה', desc: 'חיפוש גיחות עבר ותחקור מלא — נתוני טיסה, לוג אירועים, תקשורת, רכיבים, סוללה ודלק.', icon: IconSearch },
-  { choice: 'groundcom', label: 'תקשורת קרקעית', desc: 'ניטור קשר תחנת קרקע וכיסוי תדרים. בפיתוח, יושק בקרוב.', icon: IconTower, soon: true },
+  { choice: 'groundcom', label: 'תקשורת קרקעית', desc: 'מעקב אחר טיסה וקשר לתחנות קרקע על מפה חיה, כולל תצוגת מגדל ואנטנה בתלת-ממד.', icon: IconTower },
 ];
 
 export default function Landing({ onChoose }: Props) {

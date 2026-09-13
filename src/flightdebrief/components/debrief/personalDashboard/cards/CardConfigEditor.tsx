@@ -1,6 +1,7 @@
 import type { FlightDebriefColumnEntry } from '../../../../lib/apiTypes';
 import type { DashboardCard, KpiAggregation } from '../dashboardTypes';
 import { ColumnPickerSingle, ColumnPickerMulti } from './ColumnPicker';
+import type { ColumnDisplayNames } from '../../../../lib/columnDisplayNames';
 
 const KPI_AGGREGATIONS: { id: KpiAggregation; label: string }[] = [
   { id: 'average', label: 'ממוצע' },
@@ -13,10 +14,11 @@ const KPI_AGGREGATIONS: { id: KpiAggregation; label: string }[] = [
 ];
 
 export function CardConfigEditor({
-  card, columnsByName, onChange,
+  card, columnsByName, displayNames, onChange,
 }: {
   card: DashboardCard;
   columnsByName: Record<string, FlightDebriefColumnEntry>;
+  displayNames: ColumnDisplayNames;
   onChange: (card: DashboardCard) => void;
 }) {
   return (
@@ -31,6 +33,7 @@ export function CardConfigEditor({
       {(card.type === 'graph' || card.type === 'table') && (
         <ColumnPickerMulti
           columnsByName={columnsByName}
+          displayNames={displayNames}
           values={card.columns}
           onChange={(columns) => onChange({ ...card, columns })}
           kindFilter={card.type === 'graph' ? 'numeric' : 'any'}
@@ -40,6 +43,7 @@ export function CardConfigEditor({
         <>
           <ColumnPickerSingle
             columnsByName={columnsByName}
+            displayNames={displayNames}
             value={card.column}
             onChange={(column) => onChange({ ...card, column })}
             kindFilter={card.aggregation === 'sum' ? 'numeric' : 'any'}

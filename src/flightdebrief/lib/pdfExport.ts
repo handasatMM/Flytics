@@ -1,6 +1,7 @@
 import * as echarts from 'echarts';
 import type { EChartsOption } from 'echarts';
 import html2canvas from 'html2canvas';
+import { LatLngBounds, TileLayer } from 'leaflet';
 import type { Map as LeafletMap } from 'leaflet';
 import type { FlightDebriefBundle, FlightDebriefColumnEntry } from './apiTypes';
 import type { CommsSubTab } from '../components/debrief/CommsTab';
@@ -12,6 +13,8 @@ import {
 } from '../components/debrief/personalDashboard/dashboardAggregations';
 import { downsamplePairs } from '../../components/charts/base';
 import { seriesColor } from './chartTheme';
+import type { MapLayerHandle } from '../../lib/mapWmsLayer';
+import { displayName, fetchColumnDisplayNames, type ColumnDisplayNames } from './columnDisplayNames';
 
 /** Values sent to the backend's PDF endpoint. Any entry may be absent. */
 export type ReportImages = Partial<{
@@ -119,6 +122,87 @@ export const COMMS_METHODS: { mode: CommsSubTab; imageKey: keyof ReportImages; l
 // Map
 // ---------------------------------------------------------------------------
 
+/** Same padding StaticMapCanvas itself uses when it first fits a selected
+ * flight's route, so the report map frames the trail the same way the
+ * on-screen map does right after picking a flight. */
+const MAP_FIT_PADDING: [number, number] = [48, 48];
+
+/** How long to wait for a freshly-fitted view's tiles to finish loading
+ * before capturing. Bounded rather than open-ended: a slow or unreachable
+ * WMS server must not be able to hang report generation, it should just
+ * capture whatever loaded in time (same fail-soft spirit as captureBaseMap's
+ * own catch below). */
+const TILE_LOAD_TIMEOUT_MS = 5000;
+
+/** The route's bounds across every valid fix, or null if the flight has none.
+ * Same valid-point filter used everywhere else this file/StaticMapCanvas
+ * project lat/lon: finite, and not the (0,0) null-island sentinel that shows
+ * up in real exports. */
+function routeBounds(flight: FlightDebriefBundle): LatLngBounds | null {
+  const { lat, lon } = flight.raw;
+  const pts: [number, number][] = [];
+  for (let i = 0; i < lat.length; i++) {
+    const la = lat[i];
+    const lo = lon[i];
+    if (Number.isFinite(la) && Number.isFinite(lo) && !(la === 0 && lo === 0)) pts.push([la, lo]);
+  }
+  if (pts.length === 0) return null;
+  const bounds = new LatLngBounds(pts);
+  return bounds.isValid() ? bounds : null;
+}
+
+/**
+ * Waits for every currently-active tile layer to report nothing pending, or
+ * `timeoutMs`, whichever comes first.
+ *
+ * Polls Leaflet's internal `_loading` flag every frame rather than listening
+ * once for GridLayer's public 'load' event — a single `.once('load', ...)`
+ * assumes there's exactly one loading wave to wait for, but a fitBounds that
+ * crosses a zoom level can queue tiles in more than one pass (old zoom's
+ * fallback tiles settling, then the target zoom's real tiles), and the first
+ * 'load' firing early was resolving this before the second wave had even
+ * started — capturing a still-mostly-blank basemap that then finished
+ * loading a moment later on its own, which is why the on-screen map "came
+ * back to normal" right after a report that shipped with no basemap.
+ * Polling the actual current state sidesteps that ordering assumption
+ * entirely. `_loading` has no public equivalent; defensive fallback below
+ * (missing flag = keep waiting) errs toward the timeout rather than a false
+ * "done".
+ */
+/**
+ * Hands control back to the browser for one frame.
+ *
+ * `html2canvas`, `getImageData`/`putImageData`, and `canvas.toDataURL` are
+ * all synchronous — nothing awaits inside them, so once one starts the
+ * event loop cannot paint a frame or handle a click/scroll until it returns.
+ * Chained back-to-back with no gap (as the four map/trail captures used to
+ * be) that reads as the whole tab freezing, even though each individual
+ * step is a few hundred milliseconds at most. Awaiting this between steps
+ * doesn't make any single step faster, but it lets the browser paint the
+ * progress bar and stay responsive in the gaps — a few short stalls instead
+ * of one long one.
+ */
+function yieldToBrowser(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+function waitForTilesToLoad(map: LeafletMap, timeoutMs: number): Promise<void> {
+  const layers: TileLayer[] = [];
+  map.eachLayer((l) => { if (l instanceof TileLayer) layers.push(l); });
+  if (layers.length === 0) return Promise.resolve();
+
+  const stillLoading = () => layers.some((l) => (l as unknown as { _loading?: boolean })._loading ?? true);
+
+  return new Promise((resolve) => {
+    const deadline = Date.now() + timeoutMs;
+    const check = () => {
+      if (!stillLoading() || Date.now() >= deadline) { resolve(); return; }
+      requestAnimationFrame(check);
+    };
+    requestAnimationFrame(check);
+  });
+}
+
 /**
  * Rasterises the map ONCE and returns a reusable printable basemap.
  *
@@ -143,7 +227,14 @@ async function captureBaseMap(el: HTMLElement): Promise<HTMLCanvasElement | null
     });
     toPrintableGrayscale(canvas);
     return canvas;
-  } catch {
+  } catch (err) {
+    // Most likely cause: the active base layer is a cross-origin WMS tile
+    // server that isn't sending Access-Control-Allow-Origin, which taints
+    // the canvas for the getImageData/toDataURL calls above (a MapProxy/
+    // server-side config gap, not something this app can work around).
+    // Logged rather than swallowed so that gap is visible in the console
+    // instead of just quietly producing a report with no map.
+    console.warn('[report] map capture failed - report will ship without a map image', err);
     return null;
   }
 }
@@ -432,42 +523,59 @@ function kpiResult(config: KpiCardConfig, col: FlightDebriefColumnEntry): number
  * far better as text. KPIs and tables therefore travel as values, and only
  * graphs become images — using the same aggregation helpers the on-screen
  * cards use, so the report cannot disagree with the tab.
+ *
+ * KPI/table cards are resolved synchronously, right here. Graph cards are
+ * NOT captured here — that would mean one more sequential `await` per graph
+ * card on top of the ~6 fixed charts already in the report. Instead a
+ * placeholder is pushed into `cards` (fixing its position in the output) and
+ * the actual capture is returned as a task for the caller to run alongside
+ * every other chart capture — see the `graphTasks` batch in
+ * captureFlightReport. Mutating `placeholder.image` once that task resolves
+ * is what fills it in; the object identity is what makes that safe.
  */
-async function captureDashboard(flight: FlightDebriefBundle): Promise<ReportDashboardCard[]> {
-  let cards: DashboardCard[] = [];
+function buildDashboardTasks(flight: FlightDebriefBundle, displayNames: ColumnDisplayNames): {
+  cards: ReportDashboardCard[];
+  graphTasks: (() => Promise<void>)[];
+} {
+  let dashCards: DashboardCard[] = [];
   try {
     const storage = loadStorage();
     const active = storage.presets.find((p) => p.id === storage.lastActivePresetId) ?? null;
-    cards = storage.draft?.cards ?? active?.cards ?? [];
+    dashCards = storage.draft?.cards ?? active?.cards ?? [];
   } catch {
-    return [];
+    return { cards: [], graphTasks: [] };
   }
 
   const { columnsByName, timeSec } = flight.raw;
-  const out: ReportDashboardCard[] = [];
+  const cards: ReportDashboardCard[] = [];
+  const graphTasks: (() => Promise<void>)[] = [];
 
-  for (const card of cards) {
+  for (const card of dashCards) {
     if (card.type === 'kpi') {
       const col = card.column ? columnsByName[card.column] : undefined;
       if (!col) {
-        out.push({ kind: 'missing', title: card.title, note: card.column || '—' });
+        cards.push({ kind: 'missing', title: card.title, note: displayName(displayNames, card.column) || '—' });
         continue;
       }
       const result = kpiResult(card, col);
-      out.push({
+      const colLabel = displayName(displayNames, card.column);
+      cards.push({
         kind: 'kpi',
         title: card.title,
         value: result === null ? '—' : typeof result === 'number' ? result.toFixed(2) : String(result),
         subLabel: card.aggregation === 'count'
-          ? `${AGGREGATION_LABELS.count} "${card.matchValue}" · ${card.column}`
-          : `${AGGREGATION_LABELS[card.aggregation]} · ${card.column}`,
+          ? `${AGGREGATION_LABELS.count} "${card.matchValue}" · ${colLabel}`
+          : `${AGGREGATION_LABELS[card.aggregation]} · ${colLabel}`,
       });
       continue;
     }
 
     const present = card.columns.filter((c) => columnsByName[c]);
     if (present.length === 0) {
-      out.push({ kind: 'missing', title: card.title, note: card.columns.join(', ') || '—' });
+      cards.push({
+        kind: 'missing', title: card.title,
+        note: card.columns.map((c) => displayName(displayNames, c)).join(', ') || '—',
+      });
       continue;
     }
 
@@ -483,22 +591,26 @@ async function captureDashboard(flight: FlightDebriefBundle): Promise<ReportDash
           return v === null || v === undefined ? '' : typeof v === 'number' ? v.toFixed(2) : String(v);
         }));
       }
-      out.push({ kind: 'table', title: card.title, columns: present, rows, totalRows: total });
+      cards.push({
+        kind: 'table', title: card.title,
+        columns: present.map((c) => displayName(displayNames, c)),
+        rows, totalRows: total,
+      });
       continue;
     }
 
     const series = present
       .filter((c) => columnsByName[c].kind === 'numeric')
-      .map((c) => ({ name: c, pairs: toPairs(timeSec, columnsByName[c].values as number[]) }));
+      .map((c) => ({ name: displayName(displayNames, c), pairs: toPairs(timeSec, columnsByName[c].values as number[]) }));
     if (series.length === 0) {
-      out.push({ kind: 'missing', title: card.title, note: present.join(', ') });
+      cards.push({ kind: 'missing', title: card.title, note: present.map((c) => displayName(displayNames, c)).join(', ') });
       continue;
     }
     const dashes = ['solid', 'dashed', 'dotted'] as const;
-    out.push({
-      kind: 'graph',
-      title: card.title,
-      image: await captureChartImage({
+    const placeholder: { kind: 'graph'; title: string; image: string } = { kind: 'graph', title: card.title, image: '' };
+    cards.push(placeholder);
+    graphTasks.push(async () => {
+      placeholder.image = await captureChartImage({
         grid: { left: 56, right: 24, top: series.length > 1 ? 40 : 24, bottom: 40 },
         ...(series.length > 1
           ? { legend: { top: 0, textStyle: { color: '#000000' }, data: series.map((s) => s.name) } }
@@ -511,11 +623,11 @@ async function captureDashboard(flight: FlightDebriefBundle): Promise<ReportDash
           type: 'line' as const, name: s.name, showSymbol: false, data: s.pairs,
           lineStyle: { color: seriesColor(i), width: 1.5, type: dashes[i % dashes.length] },
         })),
-      }),
+      });
     });
   }
 
-  return out;
+  return { cards, graphTasks };
 }
 
 // ---------------------------------------------------------------------------
@@ -532,60 +644,172 @@ export async function captureFlightReport(
   flight: FlightDebriefBundle,
   mapEl: HTMLElement | null,
   map: LeafletMap | null = null,
+  // Called after each independent capture finishes — `done` counts up to
+  // `total`, in no particular order (see below). Optional: nothing here
+  // depends on it being wired up.
+  onProgress?: (done: number, total: number) => void,
+  // `forceBaseName` is the admin-configured report basemap (see
+  // ReportMapSourceCard.tsx / pdf_map_source_store.py) — null/omitted means
+  // "use whatever's active on screen", same as before this existed.
+  // `layers` is required to act on it; either side missing just skips the
+  // force-switch and captures the current basemap, same fail-soft handling
+  // as everywhere else in this file.
+  mapOptions?: { layers: MapLayerHandle | null; forceBaseName: string | null },
 ): Promise<ReportPayload> {
   const { raw, stats } = flight;
   const images: ReportImages = {};
   projectionCache = null;
+  // Cached module-wide (see columnDisplayNames.ts) - cheap to fetch again
+  // here even if another component on screen already triggered it.
+  const displayNames = await fetchColumnDisplayNames();
 
-  if (mapEl) {
-    const base = await captureBaseMap(mapEl);
-    if (base) {
-      images.map = mapWithRoute(base, mapEl, map, flight, null, null);
-
-      // One trail per communication method, from the SAME rasterised basemap.
-      const validIdx: number[] = [];
-      for (let i = 0; i < raw.lat.length; i++) {
-        if (Number.isFinite(raw.lat[i]) && Number.isFinite(raw.lon[i])) validIdx.push(i);
-      }
-      for (const { mode, imageKey } of COMMS_METHODS) {
-        const down = buildCommsBlankSet(mode, validIdx, flight);
-        images[imageKey] = mapWithRoute(base, mapEl, map, flight, down, mode);
-      }
-    }
-  }
+  // Every chart, fixed or from the dashboard, is built as an independent
+  // task FIRST and run together via Promise.all further down, instead of one
+  // `await` after another. Each task creates its own detached DOM node and
+  // ECharts instance, so nothing is shared between them to race on — the
+  // only reason they used to run sequentially was that nobody had asked them
+  // not to. Sequentially, a long flight's ~6 fixed charts plus however many
+  // dashboard graph cards each paid their own ~2-animation-frame wait in
+  // turn (see captureChartImage); together, that wait effectively happens
+  // once for the whole batch instead of once per chart, and it's the single
+  // biggest lever available on the client side — the actual PDF assembly on
+  // the server is comparatively cheap (see pdf_report.py).
+  const chartTasks: (() => Promise<void>)[] = [];
 
   const altitudeSource = raw.altitudeSeries[0]?.values ?? raw.altitude;
-  if (hasAnyFinite(altitudeSource)) images.altitude = await captureChartImage(lineOption(toPairs(raw.timeSec, altitudeSource), PRINT_SERIES_COLORS.altitude, 'ft'));
-  if (hasAnyFinite(raw.speedKmh)) images.speed = await captureChartImage(lineOption(toPairs(raw.timeSec, raw.speedKmh), PRINT_SERIES_COLORS.speed, 'קמ"ש'));
-  if (hasAnyFinite(raw.fuelLiters)) images.fuelLevel = await captureChartImage(lineOption(toPairs(raw.timeSec, raw.fuelLiters), PRINT_SERIES_COLORS.fuelLevel, 'L'));
-  if (stats.fuelConsumptionSeries.length > 0) {
-    images.fuelRate = await captureChartImage(lineOption(
-      downsamplePairs(
-        Float64Array.from(stats.fuelConsumptionSeries, (p) => p[0]),
-        Float64Array.from(stats.fuelConsumptionSeries, (p) => p[1]),
-        CHART_POINTS,
-      ), PRINT_SERIES_COLORS.fuelRate, 'L/h'));
+  if (hasAnyFinite(altitudeSource)) {
+    chartTasks.push(async () => {
+      images.altitude = await captureChartImage(lineOption(toPairs(raw.timeSec, altitudeSource), PRINT_SERIES_COLORS.altitude, 'ft'));
+    });
   }
-  if (stats.battery && hasAnyFinite(raw.batteryVoltage)) images.battery = await captureChartImage(lineOption(toPairs(raw.timeSec, raw.batteryVoltage), PRINT_SERIES_COLORS.battery, 'V'));
+  if (hasAnyFinite(raw.speedKmh)) {
+    chartTasks.push(async () => {
+      images.speed = await captureChartImage(lineOption(toPairs(raw.timeSec, raw.speedKmh), PRINT_SERIES_COLORS.speed, 'קשר'));
+    });
+  }
+  if (hasAnyFinite(raw.fuelLiters)) {
+    chartTasks.push(async () => {
+      images.fuelLevel = await captureChartImage(lineOption(toPairs(raw.timeSec, raw.fuelLiters), PRINT_SERIES_COLORS.fuelLevel, 'L'));
+    });
+  }
+  if (stats.fuelConsumptionSeries.length > 0) {
+    chartTasks.push(async () => {
+      images.fuelRate = await captureChartImage(lineOption(
+        downsamplePairs(
+          Float64Array.from(stats.fuelConsumptionSeries, (p) => p[0]),
+          Float64Array.from(stats.fuelConsumptionSeries, (p) => p[1]),
+          CHART_POINTS,
+        ), PRINT_SERIES_COLORS.fuelRate, 'L/h'));
+    });
+  }
+  if (stats.battery && hasAnyFinite(raw.batteryVoltage)) {
+    chartTasks.push(async () => {
+      images.battery = await captureChartImage(lineOption(toPairs(raw.timeSec, raw.batteryVoltage), PRINT_SERIES_COLORS.battery, 'V'));
+    });
+  }
 
   const commsSeries: { name: string; pairs: [number, number][]; dash: 'solid' | 'dashed' | 'dotted' }[] = [];
   if (hasAnyFinite(raw.channel1Quality)) commsSeries.push({ name: 'ערוץ 1', pairs: toPairs(raw.timeSec, raw.channel1Quality), dash: 'solid' });
   if (hasAnyFinite(raw.channel2Quality)) commsSeries.push({ name: 'ערוץ 2', pairs: toPairs(raw.timeSec, raw.channel2Quality), dash: 'dashed' });
   if (hasAnyFinite(raw.channel3Quality)) commsSeries.push({ name: 'ערוץ 3', pairs: toPairs(raw.timeSec, raw.channel3Quality), dash: 'dotted' });
   if (commsSeries.length > 0) {
-    images.comms = await captureChartImage({
-      grid: { left: 56, right: 24, top: 40, bottom: 40 },
-      legend: { top: 0, textStyle: { color: '#000000' }, data: commsSeries.map((s) => s.name) },
-      xAxis: { type: 'time', ...PRINT_AXIS },
-      yAxis: { type: 'value', name: '%', nameTextStyle: { color: '#000000' }, ...PRINT_AXIS },
-      series: commsSeries.map((s, i) => ({
-        type: 'line' as const, name: s.name, showSymbol: false, data: s.pairs,
-        lineStyle: { color: seriesColor(i), width: 1.5, type: s.dash },
-      })),
+    chartTasks.push(async () => {
+      images.comms = await captureChartImage({
+        grid: { left: 56, right: 24, top: 40, bottom: 40 },
+        legend: { top: 0, textStyle: { color: '#000000' }, data: commsSeries.map((s) => s.name) },
+        xAxis: { type: 'time', ...PRINT_AXIS },
+        yAxis: { type: 'value', name: '%', nameTextStyle: { color: '#000000' }, ...PRINT_AXIS },
+        series: commsSeries.map((s, i) => ({
+          type: 'line' as const, name: s.name, showSymbol: false, data: s.pairs,
+          lineStyle: { color: seriesColor(i), width: 1.5, type: s.dash },
+        })),
+      });
     });
   }
 
-  const dashboard = await captureDashboard(flight);
+  const { cards: dashboard, graphTasks } = buildDashboardTasks(flight, displayNames);
+
+  // The map capture is 5 heavy synchronous steps in a row (base-map
+  // rasterisation, then a route projection + JPEG encode per map variant —
+  // main route plus 3 comms trails), each of which can run long enough on a
+  // large flight to visibly stall the tab. Counted as 5 progress units, not
+  // 1, and interleaved with `yieldToBrowser` below (see there for why) so the
+  // page actually gets to paint the growing percentage and stay responsive
+  // to input between each step instead of locking up for the whole phase.
+  const total = (mapEl ? 2 + COMMS_METHODS.length : 0) + chartTasks.length + graphTasks.length;
+  let done = 0;
+  const tick = () => onProgress?.(++done, Math.max(total, 1));
+
+  if (mapEl) {
+    // Puts the WHOLE route in view before capturing (a long flight's on-screen
+    // pan/zoom at the moment "download PDF" was clicked otherwise clips the
+    // trail at the image edges — the capture is just a screenshot of whatever
+    // viewport happens to be showing), optionally forces the admin-configured
+    // report basemap, and restores both afterward so the operator's own view
+    // is untouched once the download finishes.
+    let restore: (() => void) | null = null;
+    if (map) {
+      const originalCenter = map.getCenter();
+      const originalZoom = map.getZoom();
+      const originalBaseName = mapOptions?.layers?.getActiveBaseName() ?? null;
+      // "offline" is the admin setting/API's abstract sentinel (see
+      // pdf_map_source_store.py's DEFAULT_SOURCE) - not itself a Leaflet
+      // layer name, which is whatever Hebrew label the caller happened to
+      // pass attachConfiguredMapLayers. Resolved through the handle rather
+      // than assumed, so forcing "offline" actually finds the real layer
+      // instead of silently failing to match anything.
+      const resolvedForceBaseName = mapOptions?.forceBaseName === 'offline'
+        ? mapOptions.layers?.offlineName ?? null
+        : mapOptions?.forceBaseName ?? null;
+      if (resolvedForceBaseName) mapOptions?.layers?.setActiveBase(resolvedForceBaseName);
+
+      const bounds = routeBounds(flight);
+      if (bounds) map.fitBounds(bounds, { padding: MAP_FIT_PADDING, animate: false });
+      await waitForTilesToLoad(map, TILE_LOAD_TIMEOUT_MS);
+
+      // Hides the layer switcher / zoom control for the capture only — this
+      // is a printed report, not a screenshot of the app's UI. See the
+      // matching .pdf-capturing rule in index.css.
+      mapEl.classList.add('pdf-capturing');
+      restore = () => {
+        mapEl.classList.remove('pdf-capturing');
+        map.setView(originalCenter, originalZoom, { animate: false });
+        if (resolvedForceBaseName && originalBaseName) mapOptions?.layers?.setActiveBase(originalBaseName);
+      };
+    }
+
+    try {
+      const base = await captureBaseMap(mapEl);
+      tick();
+      if (base) {
+        await yieldToBrowser();
+        images.map = mapWithRoute(base, mapEl, map, flight, null, null);
+        tick();
+
+        // One trail per communication method, from the SAME rasterised basemap.
+        const validIdx: number[] = [];
+        for (let i = 0; i < raw.lat.length; i++) {
+          if (Number.isFinite(raw.lat[i]) && Number.isFinite(raw.lon[i])) validIdx.push(i);
+        }
+        for (const { mode, imageKey } of COMMS_METHODS) {
+          await yieldToBrowser();
+          const down = buildCommsBlankSet(mode, validIdx, flight);
+          images[imageKey] = mapWithRoute(base, mapEl, map, flight, down, mode);
+          tick();
+        }
+      } else {
+        // No base to draw trails onto — the main-route and 3 comms-map units
+        // still count toward `total`, so mark them all done rather than
+        // leaving the progress bar stuck short of 100%.
+        for (let i = 0; i < 1 + COMMS_METHODS.length; i++) tick();
+      }
+    } finally {
+      restore?.();
+    }
+  }
+
+  await Promise.all([...chartTasks, ...graphTasks].map((task) => task().then(tick)));
+
   projectionCache = null;
   return { images, dashboard };
 }

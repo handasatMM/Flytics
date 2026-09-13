@@ -10,11 +10,28 @@ from typing import Any
 
 from fastapi import APIRouter, Body
 from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
 
 from app.lib.http_error import HttpError
+from app.lib.pdf_map_source_store import load_map_source, save_map_source
 from app.lib.pdf_report import build_report_pdf
 
 router = APIRouter()
+
+
+@router.get("/api/flightdebrief/report-map-source")
+async def get_report_map_source() -> dict[str, object]:
+    """Which basemap the PDF report should use: "offline", or a configured
+    WMS base layer's name (see /api/flightdebrief/map-config)."""
+    return {"source": load_map_source()}
+
+
+@router.put("/api/flightdebrief/report-map-source")
+async def put_report_map_source(body: dict[str, Any] = Body(...)) -> dict[str, object]:
+    source = body.get("source")
+    if not isinstance(source, str) or not source.strip():
+        raise HttpError(400, "INVALID_BODY", '"source" must be a non-empty string.')
+    return {"source": save_map_source(source.strip())}
 
 
 @router.post("/api/flightdebrief/report-pdf")
@@ -33,7 +50,11 @@ async def report_pdf(body: dict[str, Any] = Body(...)) -> Response:
     if not isinstance(dashboard, list):
         raise HttpError(400, "INVALID_BODY", '"dashboard" must be a list of card objects.')
 
-    pdf_bytes = build_report_pdf(flight, images, dashboard)
+    # reportlab's page-building is synchronous CPU work — off the event loop
+    # for the same reason as the DB/import routes (see db_route.py's module
+    # docstring): otherwise it blocks every other request this pod has to
+    # answer, health checks included, for as long as it takes to run.
+    pdf_bytes = await run_in_threadpool(build_report_pdf, flight, images, dashboard)
 
     tail = (flight.get("meta") or {}).get("tailNumber", "flight")
     date = (flight.get("meta") or {}).get("date", "")

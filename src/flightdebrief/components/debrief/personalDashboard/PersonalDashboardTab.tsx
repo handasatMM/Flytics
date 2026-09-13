@@ -5,6 +5,7 @@ import { createDefaultCard, nextLayoutItem } from './dashboardTypes';
 import { loadStorage, saveStorage } from './dashboardPresetsStorage';
 import { DashboardToolbar } from './DashboardToolbar';
 import { DashboardGrid } from './DashboardGrid';
+import { fetchColumnDisplayNames, type ColumnDisplayNames } from '../../../lib/columnDisplayNames';
 
 type Props = {
   flight: FlightDebriefBundle;
@@ -42,6 +43,8 @@ export function PersonalDashboardTab({ flight }: Props) {
   const [cards, setCards] = useState<DashboardCard[]>(initial.cards);
   const [layout, setLayout] = useState<DashboardLayoutItem[]>(initial.layout);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [displayNames, setDisplayNames] = useState<ColumnDisplayNames>({});
+  useEffect(() => { fetchColumnDisplayNames().then(setDisplayNames); }, []);
 
   // Auto-save the live canvas on every change, independent of the named
   // preset flow below - this is what makes switching tabs (which unmounts
@@ -144,6 +147,7 @@ export function PersonalDashboardTab({ flight }: Props) {
         layout={layout}
         timeSec={flight.raw.timeSec}
         columnsByName={flight.raw.columnsByName}
+        displayNames={displayNames}
         editingId={editingId}
         onToggleEdit={(id) => setEditingId((cur) => (cur === id ? null : id))}
         onCardChange={handleCardChange}

@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import Landing, { type LandingChoice } from './Landing';
 import SatelliteCommsApp from './apps/SatelliteCommsApp';
 import SupernovaApp from './supernova/SupernovaApp';
-import ComingSoon from './apps/ComingSoon';
+import GroundComApp from './groundcom/GroundComApp';
 import FlightDebriefApp from './flightdebrief/FlightDebriefApp';
 import { AdminPage } from './admin/AdminPage';
-import { initAnalytics, trackScreen } from './lib/matomo';
+import { initAnalytics, trackScreen } from './lib/matomoTracker';
 
 // Hash-based routing (no router dependency needed for 4 screens) — keeps the choice
 // refresh-safe and back/forward-button friendly without adding react-router.
@@ -112,7 +112,7 @@ export default function App() {
   if (admin) return <AdminPage onExit={exitAdmin} />;
   if (choice === 'satcom') return <SatelliteCommsApp onBack={backToLanding} />;
   if (choice === 'supernova') return <SupernovaApp onBack={backToLanding} />;
-  if (choice === 'groundcom') return <ComingSoon title="תקשורת קרקעית" onBack={backToLanding} />;
+  if (choice === 'groundcom') return <GroundComApp onBack={backToLanding} />;
   if (choice === 'flightdebrief') return <FlightDebriefApp onBack={backToLanding} />;
   return <Landing onChoose={choose} />;
 }

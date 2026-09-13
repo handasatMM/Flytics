@@ -157,6 +157,26 @@ def _parse_number_safe(v: object) -> float:
     return parse_numeric_cell(v)
 
 
+# Satellite channel quality (channel3Quality) is a numeric role — averaged,
+# thresholded, and colored as a 0-100 percentage everywhere it's used (see
+# comms_stats.py) — but the real-world source reports it as a three-level
+# word ("High"/"Medium"/"Low") rather than a percentage. Numeric cells still
+# parse normally first (a source that DOES report a real percentage keeps
+# working unchanged); only a value that ISN'T a number falls through to this
+# word mapping, so a typo or genuinely blank cell still ends up NaN rather
+# than being silently misread as "Low".
+_QUALITY_LEVEL_TO_PERCENT = {"high": 100.0, "medium": 50.0, "low": 0.0}
+
+
+def _parse_quality_level(v: object) -> float:
+    n = _parse_number_safe(v)
+    if math.isfinite(n):
+        return n
+    if not isinstance(v, str):
+        return math.nan
+    return _QUALITY_LEVEL_TO_PERCENT.get(v.strip().lower(), math.nan)
+
+
 def parse_flights_from_csv(
     data: bytes,
     file_name: str,
@@ -184,6 +204,12 @@ def build_flights_from_columns(
     file_name: str,
     platform_type_override: str | None = None,
     saved_mapping: SavedMapping | None = None,
+    # How many rows the SOURCE actually has, when that can differ from
+    # row_count/len(data) — only ever set by the database path, where
+    # row_count is capped by the configured row limit and the caller
+    # separately learned the true total (see db_route.py). None for a CSV
+    # upload, where the whole file was read and there is no cap to speak of.
+    source_total_row_count: int | None = None,
 ) -> list[FlightDebriefDataset]:
     """Turns a table of raw string columns into finished flight datasets.
 
@@ -240,18 +266,6 @@ def build_flights_from_columns(
             storage = "Float64" if profile and profile.inferred_type in ("numeric", "angle_deg") else "string"
             extras_mapping.append(ExtraMapping(column=p.column, storage=storage, label=p.column))
         mapped_role_ids = set(role_by_column.values())
-
-    # `date`+`time` and `timestamp` are each individually optional (so either
-    # schema works), but at least one complete temporal source is required.
-    has_timestamp = "timestamp" in mapped_role_ids
-    has_date_and_time = "date" in mapped_role_ids and "time" in mapped_role_ids
-    if not has_timestamp and not has_date_and_time:
-        raise HttpError(
-            400,
-            "MISSING_REQUIRED_ROLES",
-            "No Timestamp column, and no Date + Time pair, is mapped.",
-            {"missingRoles": [{"id": "timestamp", "label": "Timestamp (or Date + Time)"}]},
-        )
 
     mapping = ConfirmedMapping(role_by_column=role_by_column, extras=extras_mapping)
     validation = validate_mapping(mapping, FLIGHTDEBRIEF_ROLES)
@@ -317,6 +331,8 @@ def build_flights_from_columns(
             core_grow[role_id] = [parse_ts_to_seconds(v) for v in values]
         elif storage == "string":
             core_grow[role_id] = list(values)
+        elif role_id == "channel3Quality":
+            core_grow[role_id] = [_parse_quality_level(v) for v in values]
         else:
             core_grow[role_id] = [_parse_number_safe(v) for v in values]
 
@@ -396,6 +412,7 @@ def build_flights_from_columns(
                     sortieId=sortie_id,
                     platformType=platform_type,
                     date=date,
+                    sourceTotalRowCount=source_total_row_count,
                     mapping={
                         "roleByColumn": role_by_column,
                         "extraColumns": [e.column for e in extras_mapping],

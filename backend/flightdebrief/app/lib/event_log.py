@@ -38,19 +38,6 @@ _OVER_3M_FLAGS: tuple[tuple[str, str], ...] = (
     ("satLinkLossOver3m", 'ניתוק קישור לוויין מעל 3 דקות'),
     ("mainCommLossOver3m", 'ניתוק תקשורת ראשית מעל 3 דקות'),
     ("secondaryCommLossOver3m", 'ניתוק תקשורת משנית מעל 3 דקות'),
-    ("insGpsFailOver3m", 'כשל INS-GPS מעל 3 דקות'),
-    ("gps1FailOver3m", 'כשל GPS 1 מעל 3 דקות'),
-    ("gps2FailOver3m", 'כשל GPS 2 מעל 3 דקות'),
-    ("threeGpsFailOver3m", 'כשל שלושת מקלטי ה-GPS מעל 3 דקות'),
-)
-
-# Every channel that means "GPS is being denied/blocked right now".
-_GPS_BLOCKING_FLAGS: tuple[tuple[str, str], ...] = (
-    ("gpsBlocked", "חסימת GPS"),
-    ("gpsJammingAlert", "התרעת שיבוש GPS"),
-    ("insGpsJam", "שיבוש GPS ב-INS-GPS"),
-    ("gps1Jam", "שיבוש GPS במקלט 1"),
-    ("gps2Jam", "שיבוש GPS במקלט 2"),
 )
 
 
@@ -205,11 +192,6 @@ def compute_event_log(flight: FlightDebriefDataset) -> list[dict[str, object]]:
                 (run["endTimeSec"] - run["timeSec"]) + OVER_3M_HEAD_START_SEC,
             )
 
-    # --- Every GPS blocking / jamming channel, kept as separate rows --------
-    for field_name, label in _GPS_BLOCKING_FLAGS:
-        for run in _compute_boolean_runs(getattr(raw, field_name), time_sec):
-            add(run["timeSec"], label, "critical", run["endTimeSec"] - run["timeSec"])
-
     # --- Quality-threshold comm disconnections, long ones only --------------
     # A link dipping below the quality threshold for a few seconds is normal
     # and produced dozens of rows per flight; only sustained losses are logged.
@@ -219,21 +201,6 @@ def compute_event_log(flight: FlightDebriefDataset) -> list[dict[str, object]]:
         duration = ev.endTimeSec - ev.timeSec
         if duration >= MIN_DISCONNECT_SEC:
             add(ev.timeSec, DISCONNECT_EVENT_LABEL, "normal", duration)
-
-    # --- GPS / INS failures, sustained ones only ---------------------------
-    # Same rule as the comm links: a receiver dropping out for a few seconds is
-    # routine and produced a row per blip, burying the failures worth reviewing.
-    # Only a fault that persisted past the threshold is logged, timestamped at
-    # the moment it started.
-    for flags, label in (
-        (raw.gps1Fail, "כשל GPS 1"),
-        (raw.gps2Fail, "כשל GPS 2"),
-        (raw.insGpsFail, "כשל INS/GPS"),
-    ):
-        for run in _compute_boolean_runs(flags, time_sec):
-            duration = run["endTimeSec"] - run["timeSec"]
-            if duration >= MIN_DISCONNECT_SEC:
-                add(run["timeSec"], label, "critical", duration)
 
     # --- Boolean comm-link loss flags, long ones only -----------------------
     # These are plain "link is down right now" flags with no duration built in,

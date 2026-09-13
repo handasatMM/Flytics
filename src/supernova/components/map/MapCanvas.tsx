@@ -14,6 +14,7 @@ import { TrajectoryLayer } from './TrajectoryLayer';
 import { DisconnectionLayer } from './DisconnectionLayer';
 import { ObstructionClusterLayer } from './ObstructionClusterLayer';
 import { BadLinkAreasLayer } from './BadLinkAreasLayer';
+import { attachConfiguredMapLayers } from '../../../lib/mapWmsLayer';
 
 /** Full-screen 2D map — same tile strategy as the satellite-comms app's MapCanvas. */
 
@@ -70,8 +71,8 @@ export function MapCanvas() {
 
     map.getContainer().style.background = '#10171f';
 
-    if (url) {
-      new TileLayer(url, {
+    const offlineLayer = url
+      ? new TileLayer(url, {
         minZoom,
         maxZoom,
         maxNativeZoom,
@@ -79,10 +80,10 @@ export function MapCanvas() {
         errorTileUrl: BLANK_TILE,
         crossOrigin: false,
         noWrap: false,
-      }).addTo(map);
-    } else {
-      addGraticule(map);
-    }
+      }).addTo(map)
+      : null;
+    if (!offlineLayer) addGraticule(map);
+    void attachConfiguredMapLayers(map, offlineLayer, 'מפה פשוטה');
 
     mapRef.current = map;
     return () => {

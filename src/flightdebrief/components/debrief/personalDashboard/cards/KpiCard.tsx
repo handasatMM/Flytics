@@ -2,6 +2,7 @@ import type { FlightDebriefColumnEntry } from '../../../../lib/apiTypes';
 import type { KpiCardConfig } from '../dashboardTypes';
 import { average, minValue, maxValue, lastDefined, firstDefined, sumNumeric, countMatching } from '../dashboardAggregations';
 import { MissingColumn } from './MissingColumn';
+import { displayName, type ColumnDisplayNames } from '../../../../lib/columnDisplayNames';
 
 const AGGREGATION_LABELS: Record<KpiCardConfig['aggregation'], string> = {
   average: 'ממוצע',
@@ -14,14 +15,15 @@ const AGGREGATION_LABELS: Record<KpiCardConfig['aggregation'], string> = {
 };
 
 export function KpiCard({
-  config, columnsByName,
+  config, columnsByName, displayNames,
 }: {
   config: KpiCardConfig;
   columnsByName: Record<string, FlightDebriefColumnEntry>;
+  displayNames: ColumnDisplayNames;
 }) {
   if (!config.column) return <div className="dashboard-card-empty">בחר עמודה</div>;
   const col = columnsByName[config.column];
-  if (!col) return <MissingColumn columns={[config.column]} />;
+  if (!col) return <MissingColumn columns={[config.column]} displayNames={displayNames} />;
   if (config.aggregation === 'count' && !config.matchValue.trim()) {
     return <div className="dashboard-card-empty">הזן ערך לספירה</div>;
   }
@@ -37,9 +39,10 @@ export function KpiCard({
     case 'count': result = countMatching(col, config.matchValue); break;
   }
   const display = result === null ? '—' : typeof result === 'number' ? result.toFixed(2) : result;
+  const colLabel = displayName(displayNames, config.column);
   const subLabel = config.aggregation === 'count'
-    ? `${AGGREGATION_LABELS.count} "${config.matchValue}" · ${config.column}`
-    : `${AGGREGATION_LABELS[config.aggregation]} · ${config.column}`;
+    ? `${AGGREGATION_LABELS.count} "${config.matchValue}" · ${colLabel}`
+    : `${AGGREGATION_LABELS[config.aggregation]} · ${colLabel}`;
 
   return (
     <div className="dashboard-kpi-value">

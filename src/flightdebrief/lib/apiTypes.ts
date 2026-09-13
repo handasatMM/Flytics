@@ -29,8 +29,9 @@ export type FlightDebriefRawSeries = {
   /** Legacy single altitude field — always populated (falls back to whichever
    * source `altitudeSeries` chose as primary), kept for existing consumers. */
   altitude: number[];
-  /** One or more named altitude sources (e.g. GPS vs. reported vs., later, a
-   * barometer) — the UI shows a toggle when there's more than one. */
+  /** Named altitude sources (GPS and/or barometric) — the UI shows a toggle
+   * when there's more than one. GPS is always listed first when present: it's
+   * the app-wide authoritative height indicator, barometric is the fallback. */
   altitudeSeries: AltitudeSeries[];
   speedKmh: number[];
   /** Fuel remaining, in liters — normalized server-side from whichever form
@@ -83,27 +84,32 @@ export type OverviewStats = {
   fuelAtLandingL: number | null;
   fuelAtTakeoffL: number | null;
   disconnectCount: number;
+  /** How many admin-configured min/max limits (see the "מיפוי עמודות" tab)
+   * were crossed during this flight — each also lands as its own clickable
+   * row in eventLog. */
+  exceedanceCount: number;
   rowCount: number;
 };
 
-export type LinkStat = {
-  id: string;
-  label: string;
-  downPct: number;
-  disconnectCount: number;
+export type CommsChannelStats = {
+  /** Rising-edge count of the channel's `*Over3m` flag — one per disconnect
+   * that lasted past 3 minutes. */
+  sustainedDisconnectCount: number;
+  /** Percentage of samples the link was actually up, computed directly
+   * (100 - percent-down) — null when the channel has no loss-flag data. */
+  qualityPct: number | null;
+  /** Last value of the source's own cumulative disconnect-event counter;
+   * null when the channel has no such column mapped. */
+  totalDisconnectEvents: number | null;
+  /** Average of the channel's own quality/strength reading. */
+  avgStrength: number;
 };
 
 export type CommsStats = {
-  disconnectCount: number;
-  disconnectTotalSec: number;
-  sustainedDisconnectCount: number;
-  sustainedDisconnectTotalSec: number;
-  gpsBlockedCount: number;
-  avgSatellites: number;
-  channelAvgQuality: [number, number, number];
-  /** Boolean pass/fail comm links (real-world schema) — empty when the
-   * source file has none, distinct from the percentage-quality channels above. */
-  linkStats: LinkStat[];
+  main: CommsChannelStats;
+  secondary: CommsChannelStats;
+  /** Sat channel stats, plus the average satellite count (sat-only metric). */
+  sat: CommsChannelStats & { avgSatellites: number };
 };
 
 export type ComponentStatus = {
@@ -148,6 +154,11 @@ export type FlightDebriefStatsBundle = {
    * source file has no flight-mode column. */
   flightModeSegments: FlightModeSegment[] | null;
   eventLog: EventLogRow[];
+  /** Same rows as in eventLog, filtered to just the admin-configured
+   * min/max exceedances — the חריגות בגיחה card's whole content, since
+   * eventLog also carries other "critical"-severity event types it can't
+   * be reliably filtered back out of. */
+  exceedances: EventLogRow[];
   comms: CommsStats;
   /** Empty when the source file has no component-fault columns at all — the
    * UI shows a "TBD" placeholder rather than 4 fabricated statuses. */
@@ -215,6 +226,20 @@ export type SavedColumnMapping = {
   roleByColumn: Record<string, string>;
   /** Columns deliberately dropped — not even kept as dashboard extras. */
   ignoredColumns: string[];
+};
+
+export type SavedColumnDisplayNames = {
+  version: number;
+  updatedAt: number | null;
+  labelByColumn: Record<string, string>;
+};
+
+export type RoleBounds = { min: number | null; max: number | null };
+
+export type SavedColumnThresholds = {
+  version: number;
+  updatedAt: number | null;
+  thresholdsByRole: Record<string, RoleBounds>;
 };
 
 export type ProfileCsvResponse = {
@@ -301,6 +326,14 @@ export type DbConfig = {
   configured: boolean;
   /** Names of the still-blank required fields. */
   missing: string[];
+  /** Keys (in this type's own spelling) currently pinned by an environment
+   * variable on the pod — set from the OpenShift Deployment/Secret, not
+   * editable here. An edit to one of these is silently overwritten on the
+   * next load, so the form disables them rather than lying about it. */
+  envManaged: string[];
+  /** True when the CA certificate comes from a mounted Secret file
+   * (FLYTICS_DB_CA_CERT_PATH) rather than the pasted-PEM field below. */
+  envCertFromPath: boolean;
 };
 
 export type DbTestResult = {

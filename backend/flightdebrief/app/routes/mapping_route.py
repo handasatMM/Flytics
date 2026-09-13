@@ -1,10 +1,14 @@
 """
 Column-mapping endpoints — the backing API for the mapping screen.
 
-  GET  /api/flightdebrief/roles           what the app needs (the wiring's left side)
-  GET  /api/flightdebrief/column-mapping  the saved wiring, if any
-  PUT  /api/flightdebrief/column-mapping  save the wiring (validated one-to-one)
-  POST /api/flightdebrief/profile         a file's columns + auto-proposals (the right side)
+  GET  /api/flightdebrief/roles                what the app needs (the wiring's left side)
+  GET  /api/flightdebrief/column-mapping        the saved wiring, if any
+  PUT  /api/flightdebrief/column-mapping        save the wiring (validated one-to-one)
+  GET  /api/flightdebrief/column-display-names  saved Hebrew label per raw column name, if any
+  PUT  /api/flightdebrief/column-display-names  save them (many-to-one, no uniqueness constraint)
+  GET  /api/flightdebrief/column-thresholds     saved min/max per role, if any
+  PUT  /api/flightdebrief/column-thresholds     save them
+  POST /api/flightdebrief/profile               a file's columns + auto-proposals (the right side)
 """
 
 from __future__ import annotations
@@ -13,7 +17,9 @@ import json
 
 from fastapi import APIRouter, Body, File, Form, UploadFile
 
+from app.lib.column_display_names_store import SavedDisplayNames, load_display_names, save_display_names
 from app.lib.column_mapping_store import clear_mapping, load_mapping, parse_mapping_payload, save_mapping
+from app.lib.column_thresholds_store import SavedThresholds, load_thresholds, save_thresholds
 from app.lib.fd_roles import FLIGHTDEBRIEF_ROLES
 from app.lib.http_error import HttpError
 from app.lib.parse_flights_from_csv import profile_csv
@@ -61,6 +67,71 @@ async def delete_column_mapping() -> dict[str, object]:
     """Forgets the saved wiring. The next upload falls back to auto-matching
     and the mapping screen opens again."""
     return {"cleared": clear_mapping(), "mapping": None}
+
+
+def _parse_display_names_payload(payload: object) -> SavedDisplayNames:
+    if not isinstance(payload, dict):
+        raise HttpError(400, "INVALID_BODY", "Expected an object.")
+    label_by_column = payload.get("labelByColumn")
+    if not isinstance(label_by_column, dict):
+        raise HttpError(400, "INVALID_BODY", "labelByColumn must be an object of column name -> Hebrew label.")
+    cleaned: dict[str, str] = {}
+    for column, label in label_by_column.items():
+        if not isinstance(column, str) or not column:
+            raise HttpError(400, "INVALID_BODY", "Every labelByColumn key must be a non-empty column name.")
+        if not isinstance(label, str):
+            raise HttpError(400, "INVALID_BODY", f'Label for column "{column}" must be a string.')
+        # An emptied-out label is treated as "clear the override" rather than
+        # saved as a blank string — same as never having set one.
+        if label.strip():
+            cleaned[column] = label
+    return SavedDisplayNames(label_by_column=cleaned)
+
+
+@router.get("/api/flightdebrief/column-display-names")
+async def get_column_display_names() -> dict[str, object]:
+    return {"names": load_display_names().to_json()}
+
+
+@router.put("/api/flightdebrief/column-display-names")
+async def put_column_display_names(payload: dict = Body(...)) -> dict[str, object]:
+    saved = save_display_names(_parse_display_names_payload(payload))
+    return {"names": saved.to_json()}
+
+
+def _parse_thresholds_payload(payload: object) -> SavedThresholds:
+    if not isinstance(payload, dict):
+        raise HttpError(400, "INVALID_BODY", "Expected an object.")
+    thresholds_by_role = payload.get("thresholdsByRole")
+    if not isinstance(thresholds_by_role, dict):
+        raise HttpError(400, "INVALID_BODY", "thresholdsByRole must be an object of role id -> {min, max}.")
+
+    valid_role_ids = {r.id for r in FLIGHTDEBRIEF_ROLES}
+    cleaned: dict[str, dict[str, float | None]] = {}
+    for role_id, bounds in thresholds_by_role.items():
+        if role_id not in valid_role_ids:
+            raise HttpError(400, "INVALID_BODY", f'Unknown role "{role_id}".', {"roleId": role_id})
+        if not isinstance(bounds, dict):
+            raise HttpError(400, "INVALID_BODY", f'Bounds for role "{role_id}" must be an object.')
+        min_v, max_v = bounds.get("min"), bounds.get("max")
+        for label, v in (("min", min_v), ("max", max_v)):
+            if v is not None and not isinstance(v, (int, float)):
+                raise HttpError(400, "INVALID_BODY", f'"{label}" for role "{role_id}" must be a number or null.')
+        # Both bounds blank is the same as not having set a threshold at all.
+        if min_v is not None or max_v is not None:
+            cleaned[role_id] = {"min": min_v, "max": max_v}
+    return SavedThresholds(thresholds_by_role=cleaned)
+
+
+@router.get("/api/flightdebrief/column-thresholds")
+async def get_column_thresholds() -> dict[str, object]:
+    return {"thresholds": load_thresholds().to_json()}
+
+
+@router.put("/api/flightdebrief/column-thresholds")
+async def put_column_thresholds(payload: dict = Body(...)) -> dict[str, object]:
+    saved = save_thresholds(_parse_thresholds_payload(payload))
+    return {"thresholds": saved.to_json()}
 
 
 @router.post("/api/flightdebrief/profile")

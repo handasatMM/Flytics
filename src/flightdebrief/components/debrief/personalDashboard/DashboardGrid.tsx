@@ -9,6 +9,7 @@ import { CardConfigEditor } from './cards/CardConfigEditor';
 import { GraphCard } from './cards/GraphCard';
 import { TableCard } from './cards/TableCard';
 import { KpiCard } from './cards/KpiCard';
+import type { ColumnDisplayNames } from '../../../lib/columnDisplayNames';
 
 const ROW_HEIGHT = 32;
 
@@ -33,26 +34,28 @@ function CloseIcon() {
 }
 
 function CardBody({
-  card, timeSec, columnsByName,
+  card, timeSec, columnsByName, displayNames,
 }: {
   card: DashboardCard;
   timeSec: number[];
   columnsByName: Record<string, FlightDebriefColumnEntry>;
+  displayNames: ColumnDisplayNames;
 }) {
   switch (card.type) {
-    case 'graph': return <GraphCard config={card} timeSec={timeSec} columnsByName={columnsByName} />;
-    case 'table': return <TableCard config={card} timeSec={timeSec} columnsByName={columnsByName} />;
-    case 'kpi': return <KpiCard config={card} columnsByName={columnsByName} />;
+    case 'graph': return <GraphCard config={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames} />;
+    case 'table': return <TableCard config={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames} />;
+    case 'kpi': return <KpiCard config={card} columnsByName={columnsByName} displayNames={displayNames} />;
   }
 }
 
 export function DashboardGrid({
-  cards, layout, timeSec, columnsByName, editingId, onToggleEdit, onCardChange, onRemoveCard, onLayoutChange,
+  cards, layout, timeSec, columnsByName, displayNames, editingId, onToggleEdit, onCardChange, onRemoveCard, onLayoutChange,
 }: {
   cards: DashboardCard[];
   layout: DashboardLayoutItem[];
   timeSec: number[];
   columnsByName: Record<string, FlightDebriefColumnEntry>;
+  displayNames: ColumnDisplayNames;
   editingId: string | null;
   onToggleEdit: (id: string) => void;
   onCardChange: (card: DashboardCard) => void;
@@ -101,11 +104,11 @@ export function DashboardGrid({
                 </span>
               </div>
               <div className="dashboard-card-body" dir="rtl">
-                <CardBody card={card} timeSec={timeSec} columnsByName={columnsByName} />
+                <CardBody card={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames} />
               </div>
               {editingId === card.id && (
                 <div className="dashboard-card-config-popover" dir="rtl">
-                  <CardConfigEditor card={card} columnsByName={columnsByName} onChange={onCardChange} />
+                  <CardConfigEditor card={card} columnsByName={columnsByName} displayNames={displayNames} onChange={onCardChange} />
                 </div>
               )}
             </div>

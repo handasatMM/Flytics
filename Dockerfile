@@ -66,13 +66,50 @@ COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 ARG FLYTICS_BUILD=unknown
 ENV FLYTICS_BUILD=${FLYTICS_BUILD}
 
+# Without this, Python block-buffers stdout whenever it isn't attached to a
+# real terminal (true for both backends here, run via entrypoint.sh) —
+# `print()`/log output sits in an internal buffer and only actually reaches
+# `oc logs` once that buffer fills or the process exits cleanly. That made
+# `oc logs -f` look like nothing was happening during a live request, and
+# worse, meant the last few log lines before a crash/OOMKill could be lost
+# entirely — exactly the moment they matter most.
+ENV PYTHONUNBUFFERED=1
+
+# numpy/scipy/scikit-learn (ml backend) link against OpenBLAS, which by
+# default spawns one thread PER CPU CORE ON THE NODE the moment any BLAS op
+# runs — not per the container's cgroup CPU limit (250m-1.5 cores here). On a
+# 32/64-core OpenShift node that is dozens of threads fighting over 1.5
+# cores, which shows up as high CPU with nothing happening (numpy/OpenBLAS
+# warm up a thread pool on first use, e.g. at import) and as memory bloat
+# (each thread gets its own stack), both of which push the pod toward its
+# memory limit and get it OOMKilled -> restarted. Every request this app
+# serves is a single bounded query over at most a few hundred thousand
+# scalar rows, never a workload that benefits from multi-threaded BLAS, so
+# pinning every relevant library to 1 thread costs nothing and removes the
+# single biggest source of idle CPU/memory use.
+ENV OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    NUMEXPR_NUM_THREADS=1 \
+    VECLIB_MAXIMUM_THREADS=1
+
+# Same "auto-detects the NODE's core count, not the pod's cgroup limit"
+# problem as OpenBLAS above, this time in nginx: `worker_processes auto;`
+# (the base image's default) spawns one worker per node core. Each worker is
+# cheap individually but on a large node this still means far more workers
+# than the pod's CPU limit can ever run concurrently, for a service with at
+# most 3 upstreams and no real concurrency needs. Capped to 2, matching the
+# "cpu: 1.5" limit in openshift/app.yaml with headroom for nginx's separate
+# master process.
+RUN sed -i 's/worker_processes  *auto;/worker_processes 2;/' /etc/nginx/nginx.conf
+
 COPY deploy/entrypoint.sh /entrypoint.sh
 # The settings directory is CREATED HERE, not left to the app to mkdir at
 # runtime. Only `backend/app` is copied in above, so `data/` does not otherwise
 # exist in the image, and the first attempt to save any settings had to create
 # it inside /app/backend — which the runtime user cannot write to. Every save
-# (database connection, column mapping, Matomo) failed with a 500 that read as
-# an application fault rather than a permissions one.
+# (database connection, column mapping) failed with a 500 that read as an
+# application fault rather than a permissions one.
 #
 # Ownership covers BOTH ways this image gets run:
 #   - OpenShift assigns an arbitrary UID but always GID 0, so group 0 needs write.

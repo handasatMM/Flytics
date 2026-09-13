@@ -1,21 +1,38 @@
 """
 Database-backed flight search and load (Trino).
 
-  GET/PUT /api/flightdebrief/db-config   admin: connection, identifiers, SQL, limits
-  POST    /api/flightdebrief/db/test     admin: render + run the search SQL, report shape
-  POST    /api/flightdebrief/db/search   query 1 -> candidate flights
-  POST    /api/flightdebrief/db/load     query 2 -> one finished flight bundle
+  GET/PUT /api/flightdebrief/db-config          admin: connection, identifiers, SQL, limits
+  POST    /api/flightdebrief/db/test            admin: render + run the search SQL, report shape
+  POST    /api/flightdebrief/db/search          query 1 -> candidate flights
+  POST    /api/flightdebrief/db/load            query 2 -> one finished flight bundle
+  POST    /api/flightdebrief/db/profile         admin: read+save one flight's column sample
+  GET     /api/flightdebrief/db/profile-sample  admin: the saved sample, no DB round trip
+
+The actual work below — the Trino round trip, parsing, stats — is synchronous
+Python, not `await`-able. Run directly inside an `async def` handler, it
+blocks the ONE event loop this whole pod has for its entire duration: every
+other request stops being answered too, including OpenShift's own readiness
+probe hitting an unrelated endpoint — a large flight doesn't just load
+slowly, it makes the pod look dead to the platform for however long that
+takes. `run_in_threadpool` moves each blocking call onto a worker thread so
+the event loop stays free to keep answering everything else while it runs.
 """
 
 from __future__ import annotations
 
+import time
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Body
+from starlette.concurrency import run_in_threadpool
 
+from app.lib.applog import log
 from app.lib.build_flight_bundle import build_flight_bundle
 from app.lib.column_mapping_store import load_mapping
-from app.lib.db_config_store import DbConfig, load_config, parse_payload, save_config
+from app.lib.column_sample_store import SavedColumnSample, load_column_sample, save_column_sample
+from app.lib.db_config_store import (
+    DbConfig, DEFAULT_COUNT_SQL, apply_env_overrides, load_config, parse_payload, save_config,
+)
 from app.lib.db_source import as_number, render_sql, run_query
 from app.lib.http_error import HttpError
 from app.lib.fd_roles import FLIGHTDEBRIEF_ROLES
@@ -44,7 +61,13 @@ async def get_db_config() -> dict[str, object]:
 
 @router.put("/api/flightdebrief/db-config")
 async def put_db_config(payload: dict = Body(...)) -> dict[str, object]:
-    return {"config": save_config(parse_payload(payload, load_config())).to_json()}
+    # Env-managed fields (see db_config_store.ENV_VARS) are re-applied here
+    # too, not just on load — otherwise a save while the environment has, say,
+    # FLYTICS_DB_HOST set would write a different host into the file, which
+    # would only start mattering the day someone removes the env var, by
+    # which point nobody remembers a stale value is sitting there.
+    config = apply_env_overrides(parse_payload(payload, load_config()))
+    return {"config": save_config(config).to_json()}
 
 
 def _iso_date(value: object, field: str) -> date:
@@ -138,7 +161,11 @@ async def search_flights(payload: dict = Body(...)) -> dict[str, object]:
             {"missing": config.missing},
         )
 
-    _sql, (headers, data, row_count) = _run_search(config, _search_values(payload))
+    values = _search_values(payload)
+    log("db.search", f"tail={values.get('tail_number')} {values.get('start_date')}..{values.get('end_date')}")
+    t0 = time.perf_counter()
+    _sql, (headers, data, row_count) = await run_in_threadpool(_run_search, config, values)
+    log("db.search", f"query: {time.perf_counter() - t0:.2f}s ({row_count} rows)")
 
     # Resolved by alias first, then by the configured column name, then by
     # position. The fallbacks matter: a hand-written query commonly selects
@@ -203,27 +230,93 @@ async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
         "tail_number": as_number(payload.get("tailNumber"), "Tail number"),
         "session_id": as_number(payload.get("sessionNumber"), "Session number"),
     }
+    log("db.load", f"tail={values['tail_number']} session={values['session_id']} platform={platform or '—'}")
     sql, params = render_sql(
         config.load_sql,
         config.identifiers,
         values,
         {"row_limit": config.max_flight_rows, "search_limit": config.max_search_rows},
     )
-    headers, data, row_count = run_query(config, sql, params, max_rows=config.max_flight_rows)
+    # Stage timing: the documented ~7.5s/100k-row benchmark (db_config_store.py)
+    # didn't match what was seen in the field — a 47k-row flight taking 44s+
+    # server-side. Logged rather than silently eaten so a real load's
+    # breakdown (query / count / parse / stats) shows up directly in the pod
+    # logs, instead of guessing which stage is slow.
+    t_start = time.perf_counter()
+    headers, data, row_count = await run_in_threadpool(run_query, config, sql, params, max_rows=config.max_flight_rows)
+    t_query = time.perf_counter()
+    log("db.load", f"main query: {t_query - t_start:.2f}s ({row_count} rows x {len(headers)} cols)")
     if row_count == 0:
         raise HttpError(404, "FLIGHT_EMPTY", "The query returned no rows for that flight.")
 
-    flights = build_flights_from_columns(
-        headers=headers,
-        data=data,
-        row_count=row_count,
-        file_name=f"{payload.get('tailNumber')} · {payload.get('sessionNumber')}",
-        platform_type_override=platform or None,
-        saved_mapping=load_mapping(),
-    )
-    if not flights:
-        raise HttpError(404, "FLIGHT_EMPTY", "No flight could be built from that result.")
-    return {"flights": [build_flight_bundle(f) for f in flights]}
+    # How many rows this flight actually HAS, not how many were fetched —
+    # DEFAULT_LOAD_SQL carries its own LIMIT (max_flight_rows), so row_count
+    # above is capped by design and can't answer that. Shown in the debrief
+    # header so a truncated flight is visible as truncated rather than
+    # silently passing for the whole thing. Best-effort: a count failure
+    # (e.g. a hand-edited table/identifier the COUNT can't resolve) must not
+    # cost the operator the flight they already successfully loaded, so this
+    # falls back to "total == fetched" rather than raising.
+    total_row_count = row_count
+    try:
+        count_sql, count_params = render_sql(DEFAULT_COUNT_SQL, config.identifiers, values, {})
+        _count_headers, count_data, count_rows = await run_in_threadpool(
+            run_query, config, count_sql, count_params, max_rows=1,
+        )
+        if count_rows > 0:
+            total_row_count = int(count_data["total_rows"][0])
+    except Exception:
+        pass
+    t_count = time.perf_counter()
+    log("db.load", f"count query: {t_count - t_query:.2f}s")
+
+    # Parsing/typing the fetched columns and computing every stats bundle are
+    # both real CPU work that scales with row count — bundled into one
+    # threadpool call rather than two, so the (much smaller) flights list
+    # doesn't bounce back to the event loop and off to a worker thread again
+    # in between.
+    def _build_bundles() -> list[dict[str, object]]:
+        tp_start = time.perf_counter()
+        flights = build_flights_from_columns(
+            headers=headers,
+            data=data,
+            row_count=row_count,
+            file_name=f"{payload.get('tailNumber')} · {payload.get('sessionNumber')}",
+            platform_type_override=platform or None,
+            saved_mapping=load_mapping(),
+            source_total_row_count=total_row_count,
+        )
+        tp_parse = time.perf_counter()
+        log("db.load", f"parse (build_flights_from_columns): {tp_parse - tp_start:.2f}s")
+        if not flights:
+            raise HttpError(404, "FLIGHT_EMPTY", "No flight could be built from that result.")
+        bundles = [build_flight_bundle(f) for f in flights]
+        tp_stats = time.perf_counter()
+        log("db.load", f"stats (build_flight_bundle): {tp_stats - tp_parse:.2f}s")
+        return bundles
+
+    result = await run_in_threadpool(_build_bundles)
+    t_build = time.perf_counter()
+    log("db.load", f"TOTAL before JSON serialization: {t_build - t_start:.2f}s")
+    return {"flights": result}
+
+
+def _roles_and_saved_mapping_tail() -> dict[str, object]:
+    """The two parts of a profile response that must always be freshly
+    computed, never cached alongside the column sample — a remembered sample
+    would otherwise show a stale role list after fd_roles.py changes, or a
+    stale wiring status after the mapping is edited from the other tab."""
+    saved = load_mapping()
+    return {
+        "roles": [
+            {
+                "id": r.id, "label": r.label, "dataType": r.data_type, "required": r.required,
+                "unit": r.unit, "description": r.description, "synonyms": r.synonyms,
+            }
+            for r in FLIGHTDEBRIEF_ROLES
+        ],
+        "savedMapping": saved.to_json() if saved else None,
+    }
 
 
 @router.post("/api/flightdebrief/db/profile")
@@ -239,6 +332,12 @@ async def profile_from_db(payload: dict = Body(...)) -> dict[str, object]:
 
     Deliberately capped small: this only needs enough rows to infer each
     column's type and show example values, never the whole flight.
+
+    The result (everything except roles/savedMapping) is saved as the new
+    "known columns" sample — reading columns is meant to be a one-time
+    action; both the "שמות בעברית" and "מיפוי עמודות" admin tabs read this
+    same saved sample afterward via GET .../db/profile-sample, instead of
+    each needing its own fresh database round trip.
     """
     config = load_config()
     if not config.configured:
@@ -257,41 +356,60 @@ async def profile_from_db(payload: dict = Body(...)) -> dict[str, object]:
         config.load_sql, config.identifiers, values,
         {"row_limit": sample_rows, "search_limit": sample_rows},
     )
-    headers, data, row_count = run_query(config, sql, params, max_rows=sample_rows)
+    headers, data, row_count = await run_in_threadpool(run_query, config, sql, params, max_rows=sample_rows)
     if row_count == 0:
         raise HttpError(404, "FLIGHT_EMPTY", "That flight returned no rows, so there are no columns to map.")
 
     profiles = profile_dataset(data, headers)
     proposals = propose_mapping(profiles, FLIGHTDEBRIEF_ROLES)
     proposal_by_column = {p.column: p for p in proposals}
-    saved = load_mapping()
+
+    file_name = f"{payload.get('tailNumber')} · {payload.get('sessionNumber')} (מסד נתונים)"
+    columns = [
+        {
+            "name": p.name,
+            "inferredType": p.inferred_type,
+            "examples": p.examples,
+            "nonNullCount": p.non_null_count,
+            "uniqueValues": p.unique_values,
+            "numericRange": p.numeric_range,
+            "proposedRoleId": proposal_by_column[p.name].role_id if p.name in proposal_by_column else None,
+            "confidence": proposal_by_column[p.name].confidence if p.name in proposal_by_column else 0.0,
+        }
+        for p in profiles
+    ]
+
+    save_column_sample(SavedColumnSample(
+        file_name=file_name, encoding_used="utf-8", row_count=row_count, headers=headers, columns=columns,
+    ))
 
     return {
-        "fileName": f"{payload.get('tailNumber')} · {payload.get('sessionNumber')} (מסד נתונים)",
+        "fileName": file_name,
         "encodingUsed": "utf-8",
         "rowCount": row_count,
         "headers": headers,
-        "columns": [
-            {
-                "name": p.name,
-                "inferredType": p.inferred_type,
-                "examples": p.examples,
-                "nonNullCount": p.non_null_count,
-                "uniqueValues": p.unique_values,
-                "numericRange": p.numeric_range,
-                "proposedRoleId": proposal_by_column[p.name].role_id if p.name in proposal_by_column else None,
-                "confidence": proposal_by_column[p.name].confidence if p.name in proposal_by_column else 0.0,
-            }
-            for p in profiles
-        ],
-        "roles": [
-            {
-                "id": r.id, "label": r.label, "dataType": r.data_type, "required": r.required,
-                "unit": r.unit, "description": r.description, "synonyms": r.synonyms,
-            }
-            for r in FLIGHTDEBRIEF_ROLES
-        ],
-        "savedMapping": saved.to_json() if saved else None,
+        "columns": columns,
+        **_roles_and_saved_mapping_tail(),
+    }
+
+
+@router.get("/api/flightdebrief/db/profile-sample")
+async def profile_sample() -> dict[str, object]:
+    """The last-saved column sample (see db/profile above), or `null` if
+    columns have never been read yet — lets both admin tabs start from the
+    same one-time read without hitting the database again."""
+    sample = load_column_sample()
+    if sample is None:
+        return {"profile": None}
+    return {
+        "profile": {
+            "fileName": sample.file_name,
+            "encodingUsed": sample.encoding_used,
+            "rowCount": sample.row_count,
+            "headers": sample.headers,
+            "columns": sample.columns,
+            **_roles_and_saved_mapping_tail(),
+        },
     }
 
 
@@ -325,14 +443,16 @@ async def test_connection(payload: dict = Body(...)) -> dict[str, object]:
             config.load_sql, config.identifiers, values,
             {"row_limit": sample_rows, "search_limit": sample_rows},
         )
-        headers, data, row_count = run_query(config, sql, params, max_rows=sample_rows)
+        headers, data, row_count = await run_in_threadpool(run_query, config, sql, params, max_rows=sample_rows)
     else:
         values = _search_values(payload)
         sql, params = render_sql(
             config.search_sql, config.identifiers, values,
             {"search_limit": config.max_search_rows, "row_limit": config.max_flight_rows},
         )
-        headers, data, row_count = run_query(config, sql, params, max_rows=config.max_search_rows)
+        headers, data, row_count = await run_in_threadpool(
+            run_query, config, sql, params, max_rows=config.max_search_rows,
+        )
 
     # A couple of real rows: the fastest way to confirm the query returned what
     # was expected rather than merely returning something.

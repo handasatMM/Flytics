@@ -57,7 +57,6 @@ _LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "mate.png"
 # present alongside the Python code at runtime. Stored pre-scaled and with its
 # transparent edges trimmed, so the drawn box is the visible artwork and the
 # logo sits exactly on the margin instead of floating inside its own padding.
-_MADOR_LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "madorlogoWhiteDarkTitle.png"
 
 _PLATFORM_LABELS = {"fixedWing": "כוכב", "rotary": "שובל", "jet": "זיק"}
 
@@ -254,27 +253,17 @@ def _draw_classification_banner(canvas_obj) -> None:
     canvas_obj.restoreState()
 
 
-# Logos hang from a shared TOP edge rather than sharing a height. The two
-# artworks are built differently — the right-hand one is a wide lockup, the
-# left-hand one stacks its emblem above its title — so forcing both to one
-# height shrinks the stacked one's title to the point of being unreadable in
-# print. Aligning the tops lets each take the height it needs and still look
-# deliberately placed.
+# Hangs from a TOP edge (rather than the image's own natural baseline) so it
+# lines up with the classification banner regardless of the artwork's aspect
+# ratio.
 _LOGO_TOP = PAGE_SIZE[1] - _MARGIN + 4 * mm
 _LOGO_HEIGHT = 16 * mm
-# Taller so the "מדור הנדסת מערכות מידע" line under the emblem stays legible:
-# the title occupies the bottom 8% of the artwork, so this puts it at ~1.6mm
-# against ~1.3mm at the right logo's 16mm. Even at this size the pair takes
-# ~25mm on the left and ~37mm on the right, leaving over 140mm clear in the
-# middle for the centered classification banner.
-_MADOR_LOGO_HEIGHT = 20 * mm
 
 
-def _draw_corner_logo(canvas_obj, path: Path, align: str, height: float) -> None:
-    """One logo in a top corner. `align` is "left" or "right".
+def _draw_corner_logo(canvas_obj, path: Path, height: float) -> None:
+    """The logo in the top-right corner.
 
-    Width follows the aspect ratio, and the image hangs from `_LOGO_TOP`, so
-    logos of different proportions still share a top edge.
+    Width follows the aspect ratio, and the image hangs from `_LOGO_TOP`.
 
     A missing or unreadable file is skipped rather than raised: an absent
     decoration must not be able to fail a report that is otherwise complete.
@@ -289,7 +278,7 @@ def _draw_corner_logo(canvas_obj, path: Path, align: str, height: float) -> None
         return
 
     target_w = height * iw / ih
-    x = _MARGIN if align == "left" else PAGE_SIZE[0] - _MARGIN - target_w
+    x = PAGE_SIZE[0] - _MARGIN - target_w
     canvas_obj.saveState()
     canvas_obj.drawImage(
         str(path), x, _LOGO_TOP - height, width=target_w, height=height, mask="auto", preserveAspectRatio=True
@@ -299,8 +288,7 @@ def _draw_corner_logo(canvas_obj, path: Path, align: str, height: float) -> None
 
 def _draw_first_page(canvas_obj, doc) -> None:
     _draw_classification_banner(canvas_obj)
-    _draw_corner_logo(canvas_obj, _LOGO_PATH, "right", _LOGO_HEIGHT)
-    _draw_corner_logo(canvas_obj, _MADOR_LOGO_PATH, "left", _MADOR_LOGO_HEIGHT)
+    _draw_corner_logo(canvas_obj, _LOGO_PATH, _LOGO_HEIGHT)
     _draw_footer(canvas_obj, doc)
 
 
@@ -336,6 +324,7 @@ def build_report_pdf(
     components = stats.get("components", [])
     fuel_engine = stats.get("fuelEngine", {})
     event_log = stats.get("eventLog", [])
+    exceedances = stats.get("exceedances", [])
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -396,18 +385,27 @@ def build_report_pdf(
                 # Same values, same order as the Flight Info tiles on screen.
                 ("משך גיחה", _fmt_hms(overview.get("durationSec"))),
                 ("גובה מקסימלי", _num(overview.get("maxAltitudeFt"), 0, " ft")),
-                ("מהירות קרקעית ממוצעת", _num(overview.get("avgGroundSpeedKmh"), 0, ' קמ"ש')),
+                ("מהירות קרקעית ממוצעת", _num(overview.get("avgGroundSpeedKmh"), 0, " קשר")),
                 ("צריכת דלק בגיחה", _num(overview.get("fuelUsedL"), 1, " L")),
                 ("צריכת דלק ממוצעת", _num(overview.get("avgFuelConsumptionLph"), 1, " L/h")),
                 ("כמות דלק בנחיתה", _num(overview.get("fuelAtLandingL"), 1, " L")),
                 ("מרחק גיחה", _num(overview.get("distanceKm"), 1, ' ק"מ')),
                 ("מתח מטוס ממוצע", _num(overview.get("avgBatteryV"), 2, " V")),
                 ("משך המראה (ריצת קרקע)", _fmt_hms(overview.get("takeoffDurationSec"))),
-                ("מהירות מרבית", _num(overview.get("maxSpeedKmh"), 0, ' קמ"ש')),
+                ("מהירות מרבית", _num(overview.get("maxSpeedKmh"), 0, " קשר")),
                 ("מס ניתוקי תקשורת", _num(overview.get("disconnectCount"), 0)),
             ]
         )
     )
+    # חריגות בגיחה — text only, exceedances only, same as the on-screen card:
+    # what crossed its limit and by how much (already baked into each
+    # label by range_exceedance.py), nothing else. Genuinely omitted, not a
+    # placeholder sentence, when nothing exceeded.
+    if exceedances:
+        story.append(Spacer(1, 6))
+        story.append(_p("חריגות בגיחה", "figure_title"))
+        for ev in exceedances:
+            story.append(_p(ev.get("label", ""), "note"))
     # Stated plainly when the airborne window could not be derived, so the
     # figures above are never mistaken for flight-only measurements.
     if overview.get("windowFromWow") is False:
@@ -429,8 +427,6 @@ def build_report_pdf(
         rows = [[_p("סוג אירוע", "note"), _p("משך", "note"), _p("זמן האירוע", "note")]]
         for ev in sorted(event_log, key=lambda e: e.get("timeSec", 0)):
             label = ev.get("label", "")
-            if ev.get("severity") == "critical":
-                label = f"* {label}"
             dur = ev.get("durationSec")
             rows.append([_p(_fmt_clock(ev.get("timeSec"))), _p(_fmt_hms(dur) if dur is not None else "—"), _p(label)])
         t = Table(rows, colWidths=[_CONTENT_W * 0.25, _CONTENT_W * 0.25, _CONTENT_W * 0.5], repeatRows=1)
@@ -448,58 +444,46 @@ def build_report_pdf(
             )
         )
         story.append(t)
-        story.append(Spacer(1, 6))
-        story.append(_p("* אירוע קריטי", "caption"))
     else:
         story.append(_not_available("לא נרשמו אירועים בגיחה זו."))
     story.append(PageBreak())
 
     # --- Section 3: Communications ------------------------------------------
+    # Same per-channel breakdown, and same comms_stats.py output, as the
+    # on-screen Comms tab — no separate calculation to keep in sync.
     story += _section_heading(3, "תקשורת")
-    ch_avg = comms.get("channelAvgQuality", [0, 0, 0])
-    story.append(
-        _stat_table(
+    channel_rows = [
+        [_p("ערוץ", "note"), _p("ניתוקים ממושכים", "note"), _p("איכות הקשר", "note"),
+         _p("סה״כ אירועי ניתוק", "note"), _p("עוצמה ממוצעת", "note")],
+    ]
+    for key, label in (("main", "ראשי"), ("secondary", "משני"), ("sat", "לוויני")):
+        ch = comms.get(key, {})
+        channel_rows.append([
+            _p(label),
+            _p(_num(ch.get("sustainedDisconnectCount"), 0)),
+            _p(_num(ch.get("qualityPct"), 1, "%")),
+            _p(_num(ch.get("totalDisconnectEvents"), 0)),
+            _p(_num(ch.get("avgStrength"), 1)),
+        ])
+    ct = Table(channel_rows, colWidths=[_CONTENT_W / 5] * 5, repeatRows=1)
+    ct.setStyle(
+        TableStyle(
             [
-                ("מספר ניתוקי תקשורת", _num(comms.get("disconnectCount"), 0)),
-                ("זמן ניתוק כולל", _fmt_hms(comms.get("disconnectTotalSec"))),
-                ("מספר ניתוקים מעל 10 שניות", _num(comms.get("sustainedDisconnectCount"), 0)),
-                ("מספר חסימות GPS", _num(comms.get("gpsBlockedCount"), 0)),
-                ("מספר לוויינים ממוצע", _num(comms.get("avgSatellites"), 0)),
-                ("איכות ערוץ 1 ממוצעת", _num(ch_avg[0] if len(ch_avg) > 0 else None, 0, "%")),
-                ("איכות ערוץ 2 ממוצעת", _num(ch_avg[1] if len(ch_avg) > 1 else None, 0, "%")),
-                ("איכות ערוץ 3 ממוצעת", _num(ch_avg[2] if len(ch_avg) > 2 else None, 0, "%")),
+                ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
+                ("LINEBELOW", (0, 0), (-1, 0), 1, colors.black),
+                ("LINEBELOW", (0, 1), (-1, -1), 0.3, _LINE_GRAY),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
             ]
         )
     )
-
-    link_stats = comms.get("linkStats") or []
-    if link_stats:
-        story.append(Spacer(1, 8))
-        story.append(_p("קישורים בוליאניים", "note"))
-        link_rows = [[_p("קישור", "note"), _p("אחוז זמן לא זמין", "note"), _p("מספר ניתוקים", "note")]]
-        for link in link_stats:
-            link_rows.append(
-                [
-                    _p(link.get("label", link.get("id", "—"))),
-                    _p(_num(link.get("downPct"), 1, "%")),
-                    _p(_num(link.get("disconnectCount"), 0)),
-                ]
-            )
-        lt = Table(link_rows, colWidths=[_CONTENT_W / 3] * 3)
-        lt.setStyle(
-            TableStyle(
-                [
-                    ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
-                    ("LINEBELOW", (0, 0), (-1, 0), 1, colors.black),
-                    ("LINEBELOW", (0, 1), (-1, -1), 0.3, _LINE_GRAY),
-                    ("TOPPADDING", (0, 0), (-1, -1), 4),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                ]
-            )
-        )
-        story.append(lt)
+    story.append(ct)
+    sat_sats = comms.get("sat", {}).get("avgSatellites")
+    if sat_sats is not None:
+        story.append(Spacer(1, 6))
+        story.append(_p(f"מספר לווינים ממוצע (לוויני): {_num(sat_sats, 1)}", "note"))
 
     story += _chart_block(next_fig(), images.get("comms"), "איכות ערוצי תקשורת לאורך זמן")
 

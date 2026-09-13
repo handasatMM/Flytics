@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": 1786454987,
+  "updatedAt": 1787120217,
   "roleByColumn": {
     "fuel level": "fuelLevelAbs",
     "ground speed": "speedKmh",
@@ -34,7 +34,13 @@
     "gps1 fail more than 3m": "gps1FailOver3m",
     "gps2 fail more than 3m": "gps2FailOver3m",
     "flight distance": "flightDistanceReported",
-    "hydraulic pressure": "altitudeReported"
+    "hydraulic pressure": "altitudeReported",
+    "main comm angle antenna upper antenna angle": "antennaAngleUpper",
+    "main comm angle antenna under antenna angle": "antennaAngleLower",
+    "main communication transmission strength": "link1Loss",
+    "secondary  communication": "link2Loss",
+    "main communication reception strength": "channel1Quality",
+    "sat power inc": "channel3Quality"
   },
   "ignoredColumns": []
 }

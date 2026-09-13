@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProfiledColumn } from '../../lib/apiTypes';
+import { displayName, type ColumnDisplayNames } from '../../lib/columnDisplayNames';
 
 type Props = {
   columns: ProfiledColumn[];
@@ -8,6 +9,10 @@ type Props = {
   onChange: (column: string) => void;
   /** column name -> label of the role already using it, for the in-use hint. */
   usedByLabel: (column: string) => string | null;
+  /** Admin-configured Hebrew names (see the "שמות בעברית" tab) — shown
+   * instead of the raw column name wherever set. The saved `value`/`onChange`
+   * always stay the raw name; only what's displayed changes. */
+  displayNames?: ColumnDisplayNames;
   disabled?: boolean;
 };
 
@@ -24,7 +29,7 @@ type Props = {
  * value is what you recognise ("which column has TRUE/FALSE?") rather than the
  * name.
  */
-export function ColumnCombobox({ columns, value, onChange, usedByLabel, disabled }: Props) {
+export function ColumnCombobox({ columns, value, onChange, usedByLabel, displayNames = {}, disabled }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -37,8 +42,9 @@ export function ColumnCombobox({ columns, value, onChange, usedByLabel, disabled
     if (!term) return columns;
     return columns.filter((c) =>
       c.name.toLowerCase().includes(term)
+      || displayName(displayNames, c.name).toLowerCase().includes(term)
       || c.examples.some((e) => e.toLowerCase().includes(term)));
-  }, [columns, query]);
+  }, [columns, query, displayNames]);
 
   // Close when focus or a click lands outside — without this the list stays
   // open behind the next row the user clicks into.
@@ -94,7 +100,9 @@ export function ColumnCombobox({ columns, value, onChange, usedByLabel, disabled
           onClick={openList}
           disabled={disabled}
         >
-          <span className="cmb-trigger-text">{value || '— לא משויך —'}</span>
+          <span className="cmb-trigger-text" dir={value && displayNames[value] ? 'rtl' : 'ltr'}>
+            {value ? displayName(displayNames, value) : '— לא משויך —'}
+          </span>
           <span className="cmb-caret" aria-hidden="true" />
         </button>
       </div>
@@ -130,7 +138,9 @@ export function ColumnCombobox({ columns, value, onChange, usedByLabel, disabled
               onMouseEnter={() => setActiveIndex(i)}
               onClick={() => choose(c.name)}
             >
-              <span className="cmb-option-name" dir="ltr">{c.name}</span>
+              <span className="cmb-option-name" dir={displayNames[c.name] ? 'rtl' : 'ltr'}>
+                {displayName(displayNames, c.name)}
+              </span>
               <span className="cmb-option-meta">
                 {c.examples[0] ? <span className="cmb-option-sample" dir="ltr">{c.examples[0]}</span> : null}
                 {takenBy && <span className="cmb-option-used">{takenBy}</span>}

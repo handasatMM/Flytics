@@ -17,6 +17,7 @@ import { AircraftLayer } from './AircraftLayer';
 import { TrajectoryLayer } from './TrajectoryLayer';
 import { SatelliteLineLayer } from './SatelliteLineLayer';
 import { DisconnectionLayer } from './DisconnectionLayer';
+import { attachConfiguredMapLayers } from '../../lib/mapWmsLayer';
 
 /**
  * Full-screen 2D map (PRD §5.2, §8.1).
@@ -86,8 +87,8 @@ export function MapCanvas() {
     // antimeridian, or if a tile is a blank placeholder).
     map.getContainer().style.background = '#10171f';
 
-    if (url) {
-      new TileLayer(url, {
+    const offlineLayer = url
+      ? new TileLayer(url, {
         minZoom,
         maxZoom,
         maxNativeZoom,
@@ -95,10 +96,10 @@ export function MapCanvas() {
         errorTileUrl: BLANK_TILE,
         crossOrigin: false,
         noWrap: false,
-      }).addTo(map);
-    } else {
-      addGraticule(map);
-    }
+      }).addTo(map)
+      : null;
+    if (!offlineLayer) addGraticule(map);
+    void attachConfiguredMapLayers(map, offlineLayer, 'מפה פשוטה');
 
     mapRef.current = map;
     return () => {

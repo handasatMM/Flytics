@@ -4,6 +4,7 @@ backend/flightdebrief/src/routes/importRoute.ts."""
 from __future__ import annotations
 
 from fastapi import APIRouter, File, Form, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from app.lib.build_flight_bundle import build_flight_bundle
 from app.lib.column_mapping_store import load_mapping
@@ -55,13 +56,21 @@ async def import_flights(
     if saved_mapping is None and useSavedMapping:
         saved_mapping = load_mapping()
 
-    result = parse_flights_from_csv(
-        data, file.filename or "upload.csv", encoding, platformType, saved_mapping
-    )
+    # Parsing a large CSV and building every flight's stats bundle is real CPU
+    # work that can run for a while — done directly on the event loop, it
+    # blocks every other request this pod has to answer (including OpenShift's
+    # own readiness probe) for the whole duration. run_in_threadpool moves it
+    # to a worker thread so the pod stays responsive to everything else while
+    # a big upload is being processed.
+    def _parse_and_build() -> dict[str, object]:
+        result = parse_flights_from_csv(
+            data, file.filename or "upload.csv", encoding, platformType, saved_mapping
+        )
+        return {
+            "fileName": file.filename or "upload.csv",
+            "encodingUsed": result.encodingUsed,
+            "mappingSource": "saved" if saved_mapping is not None else "auto",
+            "flights": [build_flight_bundle(f) for f in result.flights],
+        }
 
-    return {
-        "fileName": file.filename or "upload.csv",
-        "encodingUsed": result.encodingUsed,
-        "mappingSource": "saved" if saved_mapping is not None else "auto",
-        "flights": [build_flight_bundle(f) for f in result.flights],
-    }
+    return await run_in_threadpool(_parse_and_build)
