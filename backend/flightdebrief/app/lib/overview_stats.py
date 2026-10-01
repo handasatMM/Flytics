@@ -14,7 +14,7 @@ import math
 
 import numpy as np
 
-from app.lib.comms_config import DISCONNECT_COMPARISON, DISCONNECT_THRESHOLD
+from app.lib.comms_config import DISCONNECT_COMPARISON, DISCONNECT_FIELD, DISCONNECT_THRESHOLD
 from app.lib.disconnections import compute_disconnection_events
 from app.lib.fd_types import FlightDebriefDataset
 from app.lib.flight_window import FlightWindow, compute_flight_window
@@ -171,7 +171,7 @@ def compute_overview_stats(flight: FlightDebriefDataset) -> dict[str, object]:
 
     disconnect_count = len(
         compute_disconnection_events(
-            raw.channel1Quality, raw.lat, raw.lon, time_sec, DISCONNECT_COMPARISON, DISCONNECT_THRESHOLD
+            getattr(raw, DISCONNECT_FIELD), raw.lat, raw.lon, time_sec, DISCONNECT_COMPARISON, DISCONNECT_THRESHOLD
         )
     )
 

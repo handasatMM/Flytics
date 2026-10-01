@@ -1,21 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useFlightDebriefStore } from '../../features/aircraft/store';
-import { loadFlightFromDb, searchFlights } from '../../lib/api';
+import { importFlightsFromCsv, loadFlightFromDb, searchFlights } from '../../lib/api';
 import { StaticMapCanvas } from '../map/StaticMapCanvas';
 import { AiExploreButton } from '../AiExploreButton';
+import { LogoLoaderInline } from '../../../components/LogoLoader';
 import type { FlightSearchRow } from '../../lib/apiTypes';
 import { PLATFORM_LABELS, type PlatformType } from '../../lib/types';
 
-const PLATFORM_IMAGES: Record<PlatformType, string> = {
+// Partial, not a full Record: כוכב/זיק have no data source configured yet (a
+// separate, not-yet-done task) — omitting them here just means they never
+// render as a platform button on this screen.
+const PLATFORM_IMAGES: Partial<Record<PlatformType, string>> = {
   fixedWing: '/cokhav.png',
   rotary: '/shoval.png',
   jet: '/zeek.png',
+  sahron: '/sahron.svg',
 };
 
-/** Only שובל has data behind it today. The others render disabled rather than
- * disappearing, so it's visible that they exist and are coming — and the
- * backend rejects them too, so the screen isn't the only thing enforcing it. */
-const AVAILABLE_PLATFORMS: PlatformType[] = ['rotary'];
+/** שובל (DB search) and סהרון (CSV upload) have real data paths today. The
+ * others render disabled rather than disappearing, so it's visible that they
+ * exist and are coming — and the backend rejects them too, so the screen
+ * isn't the only thing enforcing it. */
+const AVAILABLE_PLATFORMS: PlatformType[] = ['rotary', 'sahron'];
+
+const ALLOWED_CSV_EXTENSIONS = ['.csv', '.xlsx', '.xls', '.xlsm'];
 
 /** Matches the backend's cap. Kept in both places deliberately: this one gives
  * an instant, specific message, the server-side one is the guarantee. */
@@ -61,16 +69,26 @@ export function FlightSearchScreen({
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // סהרון has no database connection — it loads a flight by uploading a CSV
+  // (or Excel, converted client-side — see importFlightsFromCsv) directly,
+  // the same one-time action as every other platform's "load" step, just
+  // skipping the search-by-date-range-and-tail step entirely since the file
+  // itself IS the flight.
+  const isCsvPlatform = platformType === 'sahron';
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
+
   const rangeDays = fromDate && toDate
     ? Math.round((Date.parse(toDate) - Date.parse(fromDate)) / DAY_MS)
     : null;
 
-  // Every reason the search can't run, resolved to one message so the button
-  // can explain itself instead of just sitting disabled.
+  // Every reason the search/import can't run, resolved to one message so the
+  // button can explain itself instead of just sitting disabled.
   const blocker = (() => {
+    if (!platformType) return 'יש לבחור פלטפורמה';
+    if (isCsvPlatform) return csvFile ? null : 'יש לבחור קובץ';
     if (!fromDate || !toDate) return 'יש לבחור תאריך התחלה ותאריך סיום';
     if (!tailNumber.trim()) return 'יש להזין מספר זנב';
-    if (!platformType) return 'יש לבחור פלטפורמה';
     if (rangeDays !== null && rangeDays < 0) return 'תאריך הסיום מוקדם מתאריך ההתחלה';
     if (rangeDays !== null && rangeDays > MAX_RANGE_DAYS) {
       return `טווח החיפוש מוגבל לשנה אחת (נבחרו ${rangeDays} ימים)`;
@@ -79,7 +97,7 @@ export function FlightSearchScreen({
   })();
 
   const handleSearch = useCallback(async (opts?: { keepRows?: boolean }) => {
-    if (blocker || !platformType) return;
+    if (blocker || !platformType || isCsvPlatform) return;
     setSearching(true);
     setError(null);
     // Skipped on the auto-rerun-on-mount path below, so the previous results
@@ -96,7 +114,28 @@ export function FlightSearchScreen({
     } finally {
       setSearching(false);
     }
-  }, [blocker, fromDate, toDate, tailNumber, platformType, setRows]);
+  }, [blocker, fromDate, toDate, tailNumber, platformType, isCsvPlatform, setRows]);
+
+  /** סהרון's whole "load a flight" step: the uploaded file goes straight
+   * through the same import pipeline any CSV/Excel upload always has (see
+   * import_route.py) — no search step, since the file itself is the flight.
+   * Uses whatever mapping is saved for "sahron" (see PlatformMappingPage's
+   * admin tab); the backend falls back to auto-matching if none is saved yet. */
+  const handleImportCsv = useCallback(async () => {
+    if (!csvFile) return;
+    setImporting(true);
+    onLoadStart();
+    try {
+      const result = await importFlightsFromCsv(csvFile, 'auto', 'sahron');
+      if (result.flights.length === 0) throw new Error('לא נמצאו גיחות בקובץ.');
+      for (const flight of result.flights) addFlight(flight);
+      onLoadSuccess(result.flights.map((f) => f.id));
+    } catch (e) {
+      onLoadError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setImporting(false);
+    }
+  }, [csvFile, addFlight, onLoadStart, onLoadSuccess, onLoadError]);
 
   // Reruns the search automatically when this screen mounts with filters
   // already filled in — which only happens after returning from a debriefed
@@ -187,47 +226,63 @@ export function FlightSearchScreen({
             </div>
 
             <div className="debrief-search-fields">
-              <div>
-                <span className="debrief-field-label">טווח תאריכים</span>
-                <div className="debrief-date-range">
-                  <div className="debrief-date-field">
-                    <span className="debrief-date-field-label">מתאריך</span>
-                    <input
-                      type="date"
-                      className="debrief-date-input"
-                      value={fromDate}
-                      // No flight has taken off in the future.
-                      max={TODAY}
-                      onChange={(e) => setFromDate(e.target.value)}
-                    />
+              {!isCsvPlatform && (
+                <div>
+                  <span className="debrief-field-label">טווח תאריכים</span>
+                  <div className="debrief-date-range">
+                    <div className="debrief-date-field">
+                      <span className="debrief-date-field-label">מתאריך</span>
+                      <input
+                        type="date"
+                        className="debrief-date-input"
+                        // Chromium formats the native date picker's displayed
+                        // text using the element's effective language, not the
+                        // OS locale — en-GB gives dd/mm/yyyy, matching Israeli
+                        // date convention (the underlying value stays ISO
+                        // yyyy-mm-dd regardless).
+                        lang="en-GB"
+                        value={fromDate}
+                        // No flight has taken off in the future.
+                        max={TODAY}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setFromDate(v);
+                          // One click for a single-day search: only fills a
+                          // still-empty end date, never overwrites one the
+                          // user already chose.
+                          if (!toDate) setToDate(v);
+                        }}
+                      />
+                    </div>
+                    <span className="debrief-date-dash">–</span>
+                    <div className="debrief-date-field">
+                      <span className="debrief-date-field-label">לתאריך</span>
+                      <input
+                        type="date"
+                        className="debrief-date-input"
+                        lang="en-GB"
+                        value={toDate}
+                        // Pins the picker to the legal window, so the one-year
+                        // rule is visible while choosing rather than only after.
+                        // Also never past today, same reasoning as fromDate.
+                        min={fromDate || undefined}
+                        max={fromDate
+                          ? [
+                            new Date(Date.parse(fromDate) + MAX_RANGE_DAYS * DAY_MS).toISOString().slice(0, 10),
+                            TODAY,
+                          ].sort()[0]
+                          : TODAY}
+                        onChange={(e) => setToDate(e.target.value)}
+                      />
+                    </div>
                   </div>
-                  <span className="debrief-date-dash">–</span>
-                  <div className="debrief-date-field">
-                    <span className="debrief-date-field-label">לתאריך</span>
-                    <input
-                      type="date"
-                      className="debrief-date-input"
-                      value={toDate}
-                      // Pins the picker to the legal window, so the one-year
-                      // rule is visible while choosing rather than only after.
-                      // Also never past today, same reasoning as fromDate.
-                      min={fromDate || undefined}
-                      max={fromDate
-                        ? [
-                          new Date(Date.parse(fromDate) + MAX_RANGE_DAYS * DAY_MS).toISOString().slice(0, 10),
-                          TODAY,
-                        ].sort()[0]
-                        : TODAY}
-                      onChange={(e) => setToDate(e.target.value)}
-                    />
-                  </div>
+                  {rangeDays !== null && rangeDays >= 0 && (
+                    <div className={`debrief-range-note ${rangeDays > MAX_RANGE_DAYS ? 'bad' : ''}`}>
+                      {rangeDays} ימים נבחרו
+                    </div>
+                  )}
                 </div>
-                {rangeDays !== null && rangeDays >= 0 && (
-                  <div className={`debrief-range-note ${rangeDays > MAX_RANGE_DAYS ? 'bad' : ''}`}>
-                    {rangeDays} ימים נבחרו
-                  </div>
-                )}
-              </div>
+              )}
 
               <div>
                 <span className="debrief-field-label">בחר פלטפורמה</span>
@@ -241,7 +296,13 @@ export function FlightSearchScreen({
                         className={`debrief-platform-btn ${platformType === p ? 'active' : ''} ${available ? '' : 'unavailable'}`}
                         title={available ? PLATFORM_LABELS[p] : `${PLATFORM_LABELS[p]} — אין נתונים זמינים`}
                         disabled={!available}
-                        onClick={() => setPlatformType(platformType === p ? null : p)}
+                        onClick={() => {
+                          setPlatformType(platformType === p ? null : p);
+                          // Stale results/selection from a different platform
+                          // shouldn't linger once the platform itself changes.
+                          setRows(null);
+                          setCsvFile(null);
+                        }}
                       >
                         <img src={PLATFORM_IMAGES[p]} alt={PLATFORM_LABELS[p]} className="debrief-platform-btn-img" />
                         <span className="debrief-platform-btn-label">{PLATFORM_LABELS[p]}</span>
@@ -251,18 +312,33 @@ export function FlightSearchScreen({
                 </div>
               </div>
 
-              <div>
-                <span className="debrief-field-label">מספר זנב</span>
-                <div className="debrief-number-input-wrap">
-                  <span className="debrief-number-icon">#</span>
-                  <input
-                    type="text"
-                    className="debrief-number-input"
-                    value={tailNumber}
-                    onChange={(e) => setTailNumber(e.target.value)}
-                  />
+              {isCsvPlatform ? (
+                <div>
+                  <span className="debrief-field-label">קובץ גיחה</span>
+                  <div className="debrief-csv-upload">
+                    <input
+                      type="file"
+                      accept={ALLOWED_CSV_EXTENSIONS.join(',')}
+                      className="debrief-csv-upload-input"
+                      onChange={(e) => setCsvFile(e.target.files?.[0] ?? null)}
+                    />
+                    {csvFile && <span className="debrief-csv-upload-name">{csvFile.name}</span>}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div>
+                  <span className="debrief-field-label">מספר זנב</span>
+                  <div className="debrief-number-input-wrap">
+                    <span className="debrief-number-icon">#</span>
+                    <input
+                      type="text"
+                      className="debrief-number-input"
+                      value={tailNumber}
+                      onChange={(e) => setTailNumber(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
 
               {blocker && <div className="debrief-search-blocker">{blocker}</div>}
               {error && <div className="debrief-search-error">{error}</div>}
@@ -270,10 +346,12 @@ export function FlightSearchScreen({
               <button
                 type="button"
                 className="debrief-search-btn"
-                onClick={() => void handleSearch()}
-                disabled={!!blocker || searching}
+                onClick={() => void (isCsvPlatform ? handleImportCsv() : handleSearch())}
+                disabled={!!blocker || searching || importing}
               >
-                {searching ? 'מחפש…' : 'חפש'}
+                {isCsvPlatform
+                  ? (importing ? <LogoLoaderInline size={16} label="מייבא…" /> : 'ייבוא גיחה')
+                  : (searching ? <LogoLoaderInline size={16} label="מחפש…" /> : 'חפש')}
               </button>
             </div>
           </div>

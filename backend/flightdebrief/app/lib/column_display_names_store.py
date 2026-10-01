@@ -28,10 +28,21 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.lib.fd_types import PlatformType
+
 STORE_VERSION = 1
 
+# This bare path is also the pre-multi-platform LEGACY file (see
+# _platform_path/load_display_names below) — rotary transparently keeps
+# reading it until its first save under the new per-platform layout.
 _DEFAULT_PATH = Path(__file__).resolve().parents[2] / "data" / "column_display_names.json"
 STORE_PATH = Path(os.environ.get("FLIGHTDEBRIEF_DISPLAY_NAMES_PATH", _DEFAULT_PATH))
+
+
+def _platform_path(platform: PlatformType) -> Path:
+    """One file per platform rather than one shared platform-keyed object —
+    see the same note in column_mapping_store.py's _platform_path."""
+    return STORE_PATH.with_name(f"{STORE_PATH.stem}.{platform}{STORE_PATH.suffix}")
 
 
 @dataclass
@@ -47,13 +58,16 @@ class SavedDisplayNames:
         }
 
 
-def load_display_names() -> SavedDisplayNames:
-    """The saved overrides, or an empty set if nothing was saved yet (or the
-    file is missing/corrupt) — never raises, same reasoning as
-    column_mapping_store.load_mapping: every column-name-displaying screen
+def load_display_names(platform: PlatformType) -> SavedDisplayNames:
+    """The saved overrides for one platform, or an empty set if nothing was
+    saved yet (or the file is missing/corrupt) — never raises, same reasoning
+    as column_mapping_store.load_mapping: every column-name-displaying screen
     must keep working even with a blank/broken store."""
+    path = _platform_path(platform)
+    if not path.exists() and platform == "rotary" and STORE_PATH.exists():
+        path = STORE_PATH  # automatic migration, same as column_mapping_store
     try:
-        text = STORE_PATH.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
     except (OSError, ValueError):
         return SavedDisplayNames()
     try:
@@ -77,18 +91,19 @@ def load_display_names() -> SavedDisplayNames:
     )
 
 
-def save_display_names(names: SavedDisplayNames) -> SavedDisplayNames:
+def save_display_names(platform: PlatformType, names: SavedDisplayNames) -> SavedDisplayNames:
     names.updated_at = int(time.time())
-    STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    path = _platform_path(platform)
+    path.parent.mkdir(parents=True, exist_ok=True)
 
     # Written to a temp file in the same directory and then renamed, so an
     # interrupted write can't leave a half-written file behind — os.replace
     # is atomic within a filesystem on both POSIX and Windows.
-    fd, tmp_path = tempfile.mkstemp(dir=str(STORE_PATH.parent), suffix=".tmp")
+    fd, tmp_path = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(names.to_json(), fh, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, STORE_PATH)
+        os.replace(tmp_path, path)
     except BaseException:
         try:
             os.unlink(tmp_path)

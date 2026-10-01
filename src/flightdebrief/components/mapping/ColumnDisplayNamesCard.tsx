@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchColumnMapping, fetchColumnDisplayNamesAdmin, saveColumnDisplayNames } from '../../lib/api';
 import type { ProfileCsvResponse } from '../../lib/apiTypes';
+import type { PlatformType } from '../../lib/types';
 
 type Props = {
-  /** The shared DB column sample from ColumnConfigTabs' fetch panel — every
+  platform: PlatformType;
+  /** The shared column sample from ColumnConfigTabs' fetch panel — every
    * header shown here as soon as it's fetched, on top of whatever's already
    * mapped/saved. Null before the operator has fetched anything yet. */
   profile: ProfileCsvResponse | null;
@@ -22,7 +24,7 @@ type Props = {
  * translation, and — once fetched — the shared DB column sample's headers, so
  * a fresh translation can be typed in before the mapping is even set up.
  */
-export function ColumnDisplayNamesCard({ profile }: Props) {
+export function ColumnDisplayNamesCard({ platform, profile }: Props) {
   const [columns, setColumns] = useState<string[]>([]);
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [loaded, setLoaded] = useState(false);
@@ -32,7 +34,7 @@ export function ColumnDisplayNamesCard({ profile }: Props) {
   const [filter, setFilter] = useState('');
 
   useEffect(() => {
-    Promise.all([fetchColumnMapping(), fetchColumnDisplayNamesAdmin()])
+    Promise.all([fetchColumnMapping(platform), fetchColumnDisplayNamesAdmin(platform)])
       .then(([mapping, names]) => {
         // Also seeded from the display-names store itself, not just the
         // mapping — a label saved for a column that isn't (or isn't yet)
@@ -45,12 +47,17 @@ export function ColumnDisplayNamesCard({ profile }: Props) {
           ...(mapping?.ignoredColumns ?? []),
           ...Object.keys(names.labelByColumn ?? {}),
         ]);
-        setColumns([...cols].sort((a, b) => a.localeCompare(b)));
+        // Merged into whatever's already there (functional update), not a
+        // flat replace: the sibling effect below unions in the shared CSV
+        // sample's headers, and this fetch is async — if it resolves AFTER
+        // that effect already ran, a plain setColumns(...) here would
+        // silently drop every unmapped column the sample just added.
+        setColumns((prev) => [...new Set([...prev, ...cols])].sort((a, b) => a.localeCompare(b)));
         setLabels(names.labelByColumn);
         setLoaded(true);
       })
       .catch((e) => { setError(e instanceof Error ? e.message : String(e)); setLoaded(true); });
-  }, []);
+  }, [platform]);
 
   // Union in the shared DB fetch's headers every time a fresh sample arrives
   // (including if the operator re-fetches with a different flight later in
@@ -63,7 +70,7 @@ export function ColumnDisplayNamesCard({ profile }: Props) {
   const handleSave = useCallback(async () => {
     setBusy(true); setError(null); setSaved(false);
     try {
-      const result = await saveColumnDisplayNames(labels);
+      const result = await saveColumnDisplayNames(labels, platform);
       setLabels(result.labelByColumn);
       setSaved(true);
     } catch (e) {
@@ -71,7 +78,7 @@ export function ColumnDisplayNamesCard({ profile }: Props) {
     } finally {
       setBusy(false);
     }
-  }, [labels]);
+  }, [labels, platform]);
 
   const visibleColumns = useMemo(() => {
     const term = filter.trim().toLowerCase();
@@ -83,7 +90,7 @@ export function ColumnDisplayNamesCard({ profile }: Props) {
     return (
       <div className="db-card">
         <div className="db-hint">
-          עדיין אין עמודות ידועות — לחץ על "קריאת עמודות ממסד הנתונים" למעלה כדי לקבל את רשימת
+          עדיין אין עמודות ידועות — קרא את עמודות המקור למעלה כדי לקבל את רשימת
           השמות, או הגדר קודם את מיפוי העמודות בלשונית "מיפוי עמודות".
         </div>
       </div>

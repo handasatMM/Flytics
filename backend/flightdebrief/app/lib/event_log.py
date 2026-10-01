@@ -12,24 +12,20 @@ import math
 
 import numpy as np
 
-from app.lib.comms_config import DISCONNECT_COMPARISON, DISCONNECT_THRESHOLD
-from app.lib.disconnections import compute_disconnection_events
 from app.lib.fd_types import FlightDebriefDataset
 from app.lib.flight_window import compute_flight_window
 from app.lib.raw_columns_assembly import primary_altitude
-from app.lib.stats_utils import is_truthy_flag
-
-DISCONNECT_EVENT_LABEL = "ניתוק תקשורת"
-
-# Only disconnections of at least this long are logged. Short dropouts are
-# routine and were burying the ones that matter — the log is a record of
-# events worth reviewing, not of every momentary flicker.
-MIN_DISCONNECT_SEC = 180.0
+from app.lib.stats_utils import is_truthy_flag, runs_where
 
 # The `... more than 3m` columns only turn TRUE once the link has ALREADY been
 # down for three minutes, so the TRUE run is the outage minus its first three
 # minutes. Adding this back is what makes the reported duration the real one.
 OVER_3M_HEAD_START_SEC = 180.0
+
+# Matches StaticMapCanvas.tsx's SAT_COUNT_CRITICAL_THRESHOLD — the map colors
+# a point red and the log gets an entry for the same underlying condition, so
+# the two must never drift apart.
+LOW_SATELLITE_THRESHOLD = 4
 
 # `<link> more than 3m` flags: raw column field -> event label. Each rising
 # edge is one long-disconnection event, timestamped at the moment the flag
@@ -68,32 +64,6 @@ def _compute_boolean_runs(flags: list[str], time_sec: np.ndarray) -> list[dict[s
     return runs
 
 
-def _compute_false_runs(flags: list[str], time_sec: np.ndarray) -> list[dict[str, float]]:
-    """Contiguous FALSE runs of an "is up" flag — i.e. its outages. Leading
-    falses before the link ever comes up are skipped: a link that hasn't been
-    established yet has not "dropped"."""
-    runs: list[dict[str, float]] = []
-    current: dict[str, float] | None = None
-    seen_true = False
-    n = min(len(flags), len(time_sec))
-    for i in range(n):
-        if is_truthy_flag(flags[i]):
-            seen_true = True
-            # Recovery: the outage ends at the sample the link came back.
-            if current is not None:
-                current["endTimeSec"] = float(time_sec[i])
-                current = None
-            continue
-        if not seen_true:
-            continue
-        if current is None:
-            current = {"timeSec": float(time_sec[i]), "endTimeSec": float(time_sec[i])}
-            runs.append(current)
-    if current is not None and n > 0:
-        current["endTimeSec"] = float(time_sec[n - 1])
-    return runs
-
-
 def _argmax_finite(values: np.ndarray, lo: int, hi: int) -> int:
     """Index of the maximum finite value in the inclusive [lo, hi] slice, or -1."""
     best = -math.inf
@@ -101,24 +71,6 @@ def _argmax_finite(values: np.ndarray, lo: int, hi: int) -> int:
     for i in range(max(0, lo), min(hi, len(values) - 1) + 1):
         if values[i] > best:  # NaN compares False, so NaNs can never win
             best = float(values[i])
-            best_idx = i
-    return best_idx
-
-
-def _argmin_finite(values: np.ndarray, lo: int, hi: int) -> int:
-    """Index of the minimum finite value in the inclusive [lo, hi] slice, or -1.
-
-    Explicitly finite-guarded. The original walked from index 0 and compared
-    against `values[min_idx]`, so a non-finite first sample pinned the result at
-    index 0 forever (NaN < NaN is False) and the "lowest comm quality" row
-    silently reported the start of the flight.
-    """
-    best = math.inf
-    best_idx = -1
-    for i in range(max(0, lo), min(hi, len(values) - 1) + 1):
-        v = values[i]
-        if math.isfinite(v) and v < best:
-            best = float(v)
             best_idx = i
     return best_idx
 
@@ -160,24 +112,6 @@ def compute_event_log(flight: FlightDebriefDataset) -> list[dict[str, object]]:
     if max_speed_idx >= 0:
         add(float(time_sec[max_speed_idx]), "מהירות מקסימלית")
 
-    min_quality_idx = _argmin_finite(raw.channel1Quality, lo, hi)
-    if min_quality_idx >= 0:
-        add(float(time_sec[min_quality_idx]), "איכות תקשורת הכי נמוכה")
-
-    # --- Takshal: the moment the connection first came up ------------------
-    takshal_runs = _compute_boolean_runs(raw.takshalConnection, time_sec)
-    if takshal_runs:
-        add(takshal_runs[0]["timeSec"], 'חיבור תקש"ל')
-
-    # --- UHF: outages of the link, long ones only ---------------------------
-    # The mapped column is "link is UP", so an outage is a FALSE run. Measured
-    # directly here, so it is filtered against the same threshold rather than
-    # being taken on trust.
-    for run in _compute_false_runs(raw.uhfLink, time_sec):
-        duration = run["endTimeSec"] - run["timeSec"]
-        if duration >= MIN_DISCONNECT_SEC:
-            add(run["timeSec"], "ניתוק UHF", "critical", duration)
-
     # --- Long disconnections, straight from the source's own flags ----------
     # These columns are the authoritative record of a >3 minute outage: the
     # database has already decided the link was down that long. The TRUE run
@@ -192,30 +126,17 @@ def compute_event_log(flight: FlightDebriefDataset) -> list[dict[str, object]]:
                 (run["endTimeSec"] - run["timeSec"]) + OVER_3M_HEAD_START_SEC,
             )
 
-    # --- Quality-threshold comm disconnections, long ones only --------------
-    # A link dipping below the quality threshold for a few seconds is normal
-    # and produced dozens of rows per flight; only sustained losses are logged.
-    for ev in compute_disconnection_events(
-        raw.channel1Quality, raw.lat, raw.lon, time_sec, DISCONNECT_COMPARISON, DISCONNECT_THRESHOLD
+    # --- Low satellite count, contiguous runs only ---------------------------
+    # Mirrors the map's own red-dot condition (StaticMapCanvas.tsx's
+    # SAT_COUNT_CRITICAL_THRESHOLD) — one row per contiguous stretch below the
+    # threshold, not one row per sample.
+    for start, end, worst in runs_where(
+        raw.gpsSatellites, time_sec, lambda v: v < LOW_SATELLITE_THRESHOLD, min
     ):
-        duration = ev.endTimeSec - ev.timeSec
-        if duration >= MIN_DISCONNECT_SEC:
-            add(ev.timeSec, DISCONNECT_EVENT_LABEL, "normal", duration)
-
-    # --- Boolean comm-link loss flags, long ones only -----------------------
-    # These are plain "link is down right now" flags with no duration built in,
-    # so the run length IS the outage and is filtered on directly. Contrast the
-    # `... more than 3m` columns above, where the flag itself already encodes
-    # the three-minute threshold.
-    for flags, label in (
-        (raw.link1Loss, "ניתוק קישור 1"),
-        (raw.link2Loss, "ניתוק קישור 2"),
-        (raw.satLinkLoss, "ניתוק קישור לוויין"),
-    ):
-        for run in _compute_boolean_runs(flags, time_sec):
-            duration = run["endTimeSec"] - run["timeSec"]
-            if duration >= MIN_DISCONNECT_SEC:
-                add(run["timeSec"], label, "normal", duration)
+        # Rounded for display, matching the map tooltip's satellite count
+        # (StaticMapCanvas.tsx: `satCount.toFixed(0)`) — the source column can
+        # carry fractional values, but a satellite count reads as a whole number.
+        add(start, f"מספר לוויינים נמוך ({round(worst):g})", "critical", max(0.0, end - start))
 
     rows.sort(key=lambda r: r["timeSec"])
     return rows

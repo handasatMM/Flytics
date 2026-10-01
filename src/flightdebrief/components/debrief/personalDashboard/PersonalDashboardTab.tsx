@@ -6,9 +6,15 @@ import { loadStorage, saveStorage } from './dashboardPresetsStorage';
 import { DashboardToolbar } from './DashboardToolbar';
 import { DashboardGrid } from './DashboardGrid';
 import { fetchColumnDisplayNames, type ColumnDisplayNames } from '../../../lib/columnDisplayNames';
+import { fetchCodebook, type Codebook } from '../../../lib/columnCodebook';
 
 type Props = {
   flight: FlightDebriefBundle;
+  /** The dashboard-wide selected instant — owned by FlightDebriefView since
+   * both this tab's own graphs AND the always-visible map can set it. */
+  selectedTimeSec: number | null;
+  onSelectTime: (t: number) => void;
+  onClearSelectedTime: () => void;
 };
 
 function isDirty(preset: DashboardPreset | null, cards: DashboardCard[], layout: DashboardLayoutItem[]): boolean {
@@ -36,7 +42,7 @@ function loadInitialState() {
   };
 }
 
-export function PersonalDashboardTab({ flight }: Props) {
+export function PersonalDashboardTab({ flight, selectedTimeSec, onSelectTime, onClearSelectedTime }: Props) {
   const [initial] = useState(loadInitialState);
   const [presets, setPresets] = useState<DashboardPreset[]>(initial.presets);
   const [activePresetId, setActivePresetId] = useState<string | null>(initial.activePresetId);
@@ -44,7 +50,18 @@ export function PersonalDashboardTab({ flight }: Props) {
   const [layout, setLayout] = useState<DashboardLayoutItem[]>(initial.layout);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [displayNames, setDisplayNames] = useState<ColumnDisplayNames>({});
-  useEffect(() => { fetchColumnDisplayNames().then(setDisplayNames); }, []);
+  const [codebook, setCodebook] = useState<Codebook>({});
+  // The toolbar's time-range slider. Ephemeral like selectedTimeSec (the
+  // click-to-filter instant) below — a live view filter, not part of the
+  // saved dashboard configuration, so it resets on leaving the tab rather
+  // than being written into a preset.
+  const [rangeSec, setRangeSec] = useState<readonly [number, number] | null>(null);
+  useEffect(() => { setRangeSec(null); }, [flight]);
+  useEffect(() => {
+    const platform = flight.meta.platformType ?? 'rotary';
+    fetchColumnDisplayNames(platform).then(setDisplayNames);
+    fetchCodebook(platform).then(setCodebook);
+  }, [flight.meta.platformType]);
 
   // Auto-save the live canvas on every change, independent of the named
   // preset flow below - this is what makes switching tabs (which unmounts
@@ -141,6 +158,12 @@ export function PersonalDashboardTab({ flight }: Props) {
         onSaveAs={handleSaveAs}
         onRename={handleRename}
         onDelete={handleDelete}
+        selectedTimeSec={selectedTimeSec}
+        onClearSelectedTime={onClearSelectedTime}
+        flightMinSec={flight.raw.timeSec[0] ?? 0}
+        flightMaxSec={flight.raw.timeSec[flight.raw.timeSec.length - 1] ?? 0}
+        rangeSec={rangeSec}
+        onRangeChange={setRangeSec}
       />
       <DashboardGrid
         cards={cards}
@@ -148,11 +171,15 @@ export function PersonalDashboardTab({ flight }: Props) {
         timeSec={flight.raw.timeSec}
         columnsByName={flight.raw.columnsByName}
         displayNames={displayNames}
+        codebook={codebook}
         editingId={editingId}
         onToggleEdit={(id) => setEditingId((cur) => (cur === id ? null : id))}
         onCardChange={handleCardChange}
         onRemoveCard={handleRemoveCard}
         onLayoutChange={setLayout}
+        selectedTimeSec={selectedTimeSec}
+        rangeSec={rangeSec}
+        onSelectTime={onSelectTime}
       />
     </div>
   );

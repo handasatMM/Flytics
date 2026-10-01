@@ -1,7 +1,7 @@
 import type {
-  ApiErrorBody, DemoFlightsResponse, FlightDebriefBundle, ImportFlightsResponse,
+  ApiErrorBody, DemoFlightsResponse, FlightDebriefBundle, FlightDebriefRole, ImportFlightsResponse,
   ProfileCsvResponse, SavedColumnMapping, SavedColumnDisplayNames, SavedColumnThresholds, RoleBounds,
-  FlightSearchFilters, FlightSearchResponse, DbConfig,
+  SavedColumnCodebook, FlightSearchFilters, FlightSearchResponse, DbConfig,
 } from './apiTypes';
 import type { CsvTextEncoding } from '../../lib/csv/encoding';
 import type { ReportPayload } from './pdfExport';
@@ -65,12 +65,14 @@ export async function importFlightsFromCsv(
 export async function profileCsv(
   file: File,
   encoding: CsvTextEncoding = 'auto',
+  platform: PlatformType = 'rotary',
 ): Promise<ProfileCsvResponse> {
   const formData = new FormData();
   // Same conversion as the import path, so the mapping screen profiles the
   // real columns of a workbook rather than its container bytes.
   formData.append('file', await toCsvFile(file));
   formData.append('encoding', encoding);
+  formData.append('platform', platform);
 
   const res = await fetch('/api/flightdebrief/profile', { method: 'POST', body: formData });
   if (!res.ok) {
@@ -79,9 +81,23 @@ export async function profileCsv(
   return res.json() as Promise<ProfileCsvResponse>;
 }
 
-/** The saved column mapping, or null if none has been saved yet. */
-export async function fetchColumnMapping(): Promise<SavedColumnMapping | null> {
-  const res = await fetch('/api/flightdebrief/column-mapping');
+/** Every role the app can consume, in registry order — one fixed app-wide
+ * list, independent of platform (unlike the mapping/names/thresholds/
+ * codebook stores, which are all per-platform). Also embedded in a profile
+ * response's own `roles` field; this is for screens (the codebook admin tab)
+ * that want the role list without first profiling a file. */
+export async function fetchRoles(): Promise<FlightDebriefRole[]> {
+  const res = await fetch('/api/flightdebrief/roles');
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, `Failed to load the role list (${res.status}).`));
+  }
+  const body = (await res.json()) as { roles: FlightDebriefRole[] };
+  return body.roles;
+}
+
+/** The saved column mapping for one platform, or null if none has been saved yet. */
+export async function fetchColumnMapping(platform: PlatformType): Promise<SavedColumnMapping | null> {
+  const res = await fetch(`/api/flightdebrief/column-mapping?platform=${platform}`);
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, `Failed to load the column mapping (${res.status}).`));
   }
@@ -95,12 +111,13 @@ export async function fetchColumnMapping(): Promise<SavedColumnMapping | null> {
  * is unknown — see the backend's column_mapping_store.
  */
 export async function saveColumnMapping(
-  mapping: Pick<SavedColumnMapping, 'roleByColumn' | 'ignoredColumns'>,
+  mapping: Pick<SavedColumnMapping, 'roleByColumn' | 'ignoredColumns' | 'altitudeUnitByRole'>,
+  platform: PlatformType,
 ): Promise<SavedColumnMapping> {
   const res = await fetch('/api/flightdebrief/column-mapping', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(mapping),
+    body: JSON.stringify({ ...mapping, platform }),
   });
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, `Failed to save the column mapping (${res.status}).`));
@@ -109,9 +126,9 @@ export async function saveColumnMapping(
   return body.mapping;
 }
 
-/** Forgets the saved wiring, so the next upload asks again. */
-export async function clearColumnMapping(): Promise<void> {
-  const res = await fetch('/api/flightdebrief/column-mapping', { method: 'DELETE' });
+/** Forgets the saved wiring for one platform, so the next upload asks again. */
+export async function clearColumnMapping(platform: PlatformType): Promise<void> {
+  const res = await fetch(`/api/flightdebrief/column-mapping?platform=${platform}`, { method: 'DELETE' });
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, `Failed to clear the column mapping (${res.status}).`));
   }
@@ -120,8 +137,8 @@ export async function clearColumnMapping(): Promise<void> {
 /** Admin-side fetch (full shape, for the "שמות בעברית" editor) — see
  * columnDisplayNames.ts for the lighter cached fetch every display surface
  * actually reads from. */
-export async function fetchColumnDisplayNamesAdmin(): Promise<SavedColumnDisplayNames> {
-  const res = await fetch('/api/flightdebrief/column-display-names');
+export async function fetchColumnDisplayNamesAdmin(platform: PlatformType): Promise<SavedColumnDisplayNames> {
+  const res = await fetch(`/api/flightdebrief/column-display-names?platform=${platform}`);
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, `Failed to load the column display names (${res.status}).`));
   }
@@ -131,11 +148,12 @@ export async function fetchColumnDisplayNamesAdmin(): Promise<SavedColumnDisplay
 
 export async function saveColumnDisplayNames(
   labelByColumn: Record<string, string>,
+  platform: PlatformType,
 ): Promise<SavedColumnDisplayNames> {
   const res = await fetch('/api/flightdebrief/column-display-names', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ labelByColumn }),
+    body: JSON.stringify({ labelByColumn, platform }),
   });
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, `Failed to save the column display names (${res.status}).`));
@@ -146,8 +164,8 @@ export async function saveColumnDisplayNames(
 
 /** Admin-configured min/max limits per role — see column_thresholds_store.py
  * and the "מיפוי עמודות" tab's min/max fields. */
-export async function fetchColumnThresholds(): Promise<SavedColumnThresholds> {
-  const res = await fetch('/api/flightdebrief/column-thresholds');
+export async function fetchColumnThresholds(platform: PlatformType): Promise<SavedColumnThresholds> {
+  const res = await fetch(`/api/flightdebrief/column-thresholds?platform=${platform}`);
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, `Failed to load the column thresholds (${res.status}).`));
   }
@@ -157,17 +175,45 @@ export async function fetchColumnThresholds(): Promise<SavedColumnThresholds> {
 
 export async function saveColumnThresholds(
   thresholdsByRole: Record<string, RoleBounds>,
+  platform: PlatformType,
 ): Promise<SavedColumnThresholds> {
   const res = await fetch('/api/flightdebrief/column-thresholds', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ thresholdsByRole }),
+    body: JSON.stringify({ thresholdsByRole, platform }),
   });
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, `Failed to save the column thresholds (${res.status}).`));
   }
   const body = (await res.json()) as { thresholds: SavedColumnThresholds };
   return body.thresholds;
+}
+
+/** Admin read of the codebook (see lib/columnCodebook.ts for the cached
+ * runtime read every non-admin screen uses instead). */
+export async function fetchColumnCodebookAdmin(platform: PlatformType): Promise<SavedColumnCodebook> {
+  const res = await fetch(`/api/flightdebrief/column-codebook?platform=${platform}`);
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, `Failed to load the codebook (${res.status}).`));
+  }
+  const body = (await res.json()) as { codebook: SavedColumnCodebook };
+  return body.codebook;
+}
+
+export async function saveColumnCodebook(
+  labelsByColumn: Record<string, Record<string, string>>,
+  platform: PlatformType,
+): Promise<SavedColumnCodebook> {
+  const res = await fetch('/api/flightdebrief/column-codebook', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ labelsByColumn, platform }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, `Failed to save the codebook (${res.status}).`));
+  }
+  const body = (await res.json()) as { codebook: SavedColumnCodebook };
+  return body.codebook;
 }
 
 /**
@@ -207,7 +253,6 @@ export async function downloadFlightReportPdf(flight: FlightDebriefBundle, paylo
       overview: flight.stats.overview,
       comms: flight.stats.comms,
       battery: flight.stats.battery,
-      components: flight.stats.components,
       fuelEngine: flight.stats.fuelEngine,
       eventLog: flight.stats.eventLog,
       exceedances: flight.stats.exceedances,
@@ -217,7 +262,10 @@ export async function downloadFlightReportPdf(flight: FlightDebriefBundle, paylo
   const res = await fetch('/api/flightdebrief/report-pdf', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ flight: forReport, images: payload.images, dashboard: payload.dashboard }),
+    body: JSON.stringify({
+      flight: forReport, images: payload.images, dashboard: payload.dashboard, chapters: payload.chapters,
+      chartTitles: payload.chartTitles,
+    }),
   });
 
   if (!res.ok) {
@@ -289,6 +337,39 @@ export async function saveReportMapSource(source: string): Promise<string> {
 }
 
 /**
+ * Whether the startup splash animation should play. Read once by the app shell
+ * on boot; an operator toggles it from the admin page.
+ *
+ * Deliberately never throws: the splash is decoration, so a backend that is
+ * slow, down, or serving an older build without this route must not be able to
+ * stop the app from starting. A failed read falls back to "off" — a missing
+ * animation is a far smaller surprise than a boot that hangs on it.
+ */
+export async function fetchSplashEnabled(): Promise<boolean> {
+  try {
+    // The app shell holds an opaque cover until this resolves, so an
+    // unreachable backend would otherwise stall the boot behind fetch's own
+    // (very long) default timeout. Capping it here keeps that guarantee with
+    // the function that makes it rather than leaving it to every caller.
+    const res = await fetch('/api/flightdebrief/splash', { signal: AbortSignal.timeout(1500) });
+    if (!res.ok) return false;
+    return ((await res.json()) as { enabled: boolean }).enabled === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function saveSplashEnabled(enabled: boolean): Promise<boolean> {
+  const res = await fetch('/api/flightdebrief/splash', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error(await parseErrorMessage(res, `Failed to save the splash setting (${res.status}).`));
+  return ((await res.json()) as { enabled: boolean }).enabled;
+}
+
+/**
  * Reads a few rows of one real flight from the database and profiles its
  * columns — the database-side equivalent of `profileCsv`, feeding the same
  * mapping screen. This is what makes the one-to-one wiring cover both sources:
@@ -298,11 +379,14 @@ export async function saveReportMapSource(source: string): Promise<string> {
 export async function profileFromDb(
   tailNumber: string,
   sessionNumber: string,
+  platform: PlatformType = 'rotary',
 ): Promise<ProfileCsvResponse> {
   const res = await fetch('/api/flightdebrief/db/profile', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tailNumber, sessionNumber }),
+    // `platformType`, not `platform` — matches db_route.py's own existing
+    // field name for this concept on /db/search and /db/load.
+    body: JSON.stringify({ tailNumber, sessionNumber, platformType: platform }),
   });
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, `Failed to read columns from the database (${res.status}).`));
@@ -311,13 +395,14 @@ export async function profileFromDb(
 }
 
 /**
- * The column sample saved by the last profileFromDb call, or null if columns
- * have never been read yet. Reading columns is meant to be a one-time
- * action — both the "שמות בעברית" and "מיפוי עמודות" admin tabs start from
- * this on mount instead of each requiring their own fresh database read.
+ * The column sample saved by the last profileFromDb call for one platform, or
+ * null if columns have never been read yet. Reading columns is meant to be a
+ * one-time action — both the "שמות בעברית" and "מיפוי עמודות" admin tabs
+ * start from this on mount instead of each requiring their own fresh
+ * database read.
  */
-export async function fetchSavedProfileSample(): Promise<ProfileCsvResponse | null> {
-  const res = await fetch('/api/flightdebrief/db/profile-sample');
+export async function fetchSavedProfileSample(platform: PlatformType): Promise<ProfileCsvResponse | null> {
+  const res = await fetch(`/api/flightdebrief/db/profile-sample?platform=${platform}`);
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, `Failed to load the saved column sample (${res.status}).`));
   }

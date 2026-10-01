@@ -192,7 +192,7 @@ export function TimeCursorChart({
 }
 
 export function StaticChart({
-  option, height = 220, notMerge = false,
+  option, height = 220, notMerge = false, onPointClick,
 }: {
   option: EChartsOption;
   height?: number;
@@ -201,9 +201,37 @@ export function StaticChart({
    * overwrites series it can match against the previous option, so a
    * series dropped from a shorter array would otherwise linger on screen. */
   notMerge?: boolean;
+  /** Fires with the x-axis data value under the click (same unit as the
+   * series' own x data — milliseconds for a 'time' axis) when the plot area
+   * itself is clicked. Used by the personal dashboard's click-to-filter. */
+  onPointClick?: (xValue: number) => void;
 }) {
   const ref = useRef<ReactECharts>(null);
+  const clickBindingRef = useRef<{ zr: ReturnType<ECharts['getZr']>; handler: (e: { offsetX: number; offsetY: number }) => void } | null>(null);
   const opt = useMemo(() => mergeDefaults(option), [option]);
+
+  // Same reasoning as TimeCursorChart above: echarts-for-react's real
+  // instance only exists once onChartReady fires (and can in principle fire
+  // again), so the click listener is (re)bound there rather than at mount.
+  const handleChartReady = useCallback((inst: ECharts) => {
+    if (clickBindingRef.current) {
+      clickBindingRef.current.zr.off('click', clickBindingRef.current.handler);
+      clickBindingRef.current = null;
+    }
+    if (!onPointClick) return;
+    const zr = inst.getZr();
+    const handleClick = (e: { offsetX: number; offsetY: number }) => {
+      const pixel: [number, number] = [e.offsetX, e.offsetY];
+      if (!inst.containPixel({ gridIndex: 0 }, pixel)) return;
+      const dataPoint = inst.convertFromPixel({ gridIndex: 0 }, pixel) as number[] | null;
+      if (!dataPoint) return;
+      const x = dataPoint[0];
+      if (Number.isFinite(x)) onPointClick(x);
+    };
+    zr.on('click', handleClick);
+    clickBindingRef.current = { zr, handler: handleClick };
+  }, [onPointClick]);
+
   return (
     <div className="chart-zoomable">
       <ReactECharts
@@ -213,6 +241,7 @@ export function StaticChart({
         notMerge={notMerge}
         lazyUpdate
         opts={{ renderer: 'canvas' }}
+        onChartReady={handleChartReady}
       />
       <ZoomControls chartRef={ref} />
     </div>

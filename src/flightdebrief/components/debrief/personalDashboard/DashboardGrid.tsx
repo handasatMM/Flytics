@@ -10,6 +10,7 @@ import { GraphCard } from './cards/GraphCard';
 import { TableCard } from './cards/TableCard';
 import { KpiCard } from './cards/KpiCard';
 import type { ColumnDisplayNames } from '../../../lib/columnDisplayNames';
+import type { Codebook } from '../../../lib/columnCodebook';
 
 const ROW_HEIGHT = 32;
 
@@ -34,33 +35,68 @@ function CloseIcon() {
 }
 
 function CardBody({
-  card, timeSec, columnsByName, displayNames,
+  card, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, rangeSec, onSelectTime,
 }: {
   card: DashboardCard;
   timeSec: number[];
   columnsByName: Record<string, FlightDebriefColumnEntry>;
   displayNames: ColumnDisplayNames;
+  codebook: Codebook;
+  selectedTimeSec: number | null;
+  rangeSec: readonly [number, number] | null;
+  onSelectTime: (t: number) => void;
 }) {
   switch (card.type) {
-    case 'graph': return <GraphCard config={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames} />;
-    case 'table': return <TableCard config={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames} />;
-    case 'kpi': return <KpiCard config={card} columnsByName={columnsByName} displayNames={displayNames} />;
+    case 'graph':
+      return (
+        <GraphCard
+          config={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames}
+          codebook={codebook}
+          selectedTimeSec={selectedTimeSec} rangeSec={rangeSec} onSelectTime={onSelectTime}
+        />
+      );
+    case 'table':
+      return (
+        <TableCard
+          config={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames}
+          codebook={codebook}
+          selectedTimeSec={selectedTimeSec} rangeSec={rangeSec}
+        />
+      );
+    case 'kpi':
+      return (
+        <KpiCard
+          config={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames}
+          codebook={codebook}
+          selectedTimeSec={selectedTimeSec} rangeSec={rangeSec}
+        />
+      );
   }
 }
 
 export function DashboardGrid({
-  cards, layout, timeSec, columnsByName, displayNames, editingId, onToggleEdit, onCardChange, onRemoveCard, onLayoutChange,
+  cards, layout, timeSec, columnsByName, displayNames, codebook,
+  editingId, onToggleEdit, onCardChange, onRemoveCard, onLayoutChange,
+  selectedTimeSec, rangeSec, onSelectTime,
 }: {
   cards: DashboardCard[];
   layout: DashboardLayoutItem[];
   timeSec: number[];
   columnsByName: Record<string, FlightDebriefColumnEntry>;
   displayNames: ColumnDisplayNames;
+  /** Admin-defined raw-value -> label translations, by raw column name. */
+  codebook: Codebook;
   editingId: string | null;
   onToggleEdit: (id: string) => void;
   onCardChange: (card: DashboardCard) => void;
   onRemoveCard: (id: string) => void;
   onLayoutChange: (layout: DashboardLayoutItem[]) => void;
+  /** The dashboard-wide selected instant (from clicking a graph or the map),
+   * and the setter every graph card's click reports into. */
+  selectedTimeSec: number | null;
+  /** The toolbar's time-range slider — null means the whole flight. */
+  rangeSec: readonly [number, number] | null;
+  onSelectTime: (t: number) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -104,7 +140,11 @@ export function DashboardGrid({
                 </span>
               </div>
               <div className="dashboard-card-body" dir="rtl">
-                <CardBody card={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames} />
+                <CardBody
+                  card={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames}
+                  codebook={codebook}
+                  selectedTimeSec={selectedTimeSec} rangeSec={rangeSec} onSelectTime={onSelectTime}
+                />
               </div>
               {editingId === card.id && (
                 <div className="dashboard-card-config-popover" dir="rtl">

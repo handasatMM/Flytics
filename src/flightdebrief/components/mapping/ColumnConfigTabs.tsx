@@ -1,46 +1,66 @@
 import { useEffect, useState } from 'react';
 import { DataConnectionCard } from './DataConnectionCard';
 import { ColumnDisplayNamesCard } from './ColumnDisplayNamesCard';
-import { fetchSavedProfileSample, profileFromDb } from '../../lib/api';
+import { CodebookCard } from './CodebookCard';
+import { fetchSavedProfileSample, profileCsv, profileFromDb } from '../../lib/api';
+import { LogoLoaderInline } from '../../../components/LogoLoader';
 import type { ProfileCsvResponse } from '../../lib/apiTypes';
+import type { PlatformType } from '../../lib/types';
 
-type Tab = 'mapping' | 'names';
+type Tab = 'mapping' | 'names' | 'codebook';
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'names', label: 'שמות בעברית' },
+  { id: 'names', label: 'תרגום שמות עמודות' },
   { id: 'mapping', label: 'מיפוי עמודות' },
+  { id: 'codebook', label: 'מילון' },
 ];
+
+type Props = {
+  platform: PlatformType;
+  /** Where this platform's column sample comes from — rotary/fixedWing/jet
+   * read it from the database; sahron has no DB connection, so its sample
+   * comes from an uploaded CSV instead. Picks between DbFetchPanel and
+   * CsvFetchPanel below; everything past that point (the mapping/names tabs
+   * themselves) is identical regardless of source. */
+  source: 'db' | 'csv';
+};
 
 /**
  * Groups the two column-admin capabilities behind tabs, same `.dialog-tabs`
  * pattern already used in the debrief view. Both tabs share ONE column
- * sample, read from the database only ONCE (saved server-side — see
- * db/profile-sample) — loaded here on mount so both "שמות בעברית" and "מיפוי
- * עמודות" are immediately usable on a fresh page load without any DB round
- * trip; the fetch panel below is only for the FIRST read, or an explicit
- * refresh later if the source schema changes. "שמות בעברית" is the default
- * tab: it's the one an operator reaches for far more often than remapping
- * the wiring.
+ * sample per platform, read only ONCE (saved server-side — see
+ * db/profile-sample or, for sahron, the CSV profile endpoint) — loaded here
+ * on mount so both "שמות בעברית" and "מיפוי עמודות" are immediately usable on
+ * a fresh page load without any re-fetch; the fetch panel below is only for
+ * the FIRST read, or an explicit refresh later if the source schema changes.
+ * "שמות בעברית" is the default tab: it's the one an operator reaches for far
+ * more often than remapping the wiring.
  */
-export function ColumnConfigTabs() {
+export function ColumnConfigTabs({ platform, source }: Props) {
   const [tab, setTab] = useState<Tab>('names');
   const [profile, setProfile] = useState<ProfileCsvResponse | null>(null);
   const [loadingSaved, setLoadingSaved] = useState(true);
 
   useEffect(() => {
-    fetchSavedProfileSample()
-      .then((p) => { if (p) setProfile(p); })
+    setLoadingSaved(true);
+    setProfile(null);
+    fetchSavedProfileSample(platform)
+      .then((p) => setProfile(p))
       .catch(() => {
         // No saved sample yet (or it failed to load) is a normal starting
         // state, not an error worth surfacing — the fetch panel below covers
         // getting one.
       })
       .finally(() => setLoadingSaved(false));
-  }, []);
+  }, [platform]);
 
   return (
     <div>
-      <DbFetchPanel profile={profile} loadingSaved={loadingSaved} onProfile={setProfile} />
+      {source === 'db' ? (
+        <DbFetchPanel platform={platform} profile={profile} loadingSaved={loadingSaved} onProfile={setProfile} />
+      ) : (
+        <CsvFetchPanel platform={platform} profile={profile} loadingSaved={loadingSaved} onProfile={setProfile} />
+      )}
 
       <div className="dialog-tabs">
         {TABS.map((t) => (
@@ -54,7 +74,9 @@ export function ColumnConfigTabs() {
           </button>
         ))}
       </div>
-      {tab === 'mapping' ? <DataConnectionCard profile={profile} /> : <ColumnDisplayNamesCard profile={profile} />}
+      {tab === 'mapping' && <DataConnectionCard platform={platform} profile={profile} />}
+      {tab === 'names' && <ColumnDisplayNamesCard platform={platform} profile={profile} />}
+      {tab === 'codebook' && <CodebookCard platform={platform} profile={profile} />}
     </div>
   );
 }
@@ -70,8 +92,9 @@ export function ColumnConfigTabs() {
  * sample is known without opening it.
  */
 function DbFetchPanel({
-  profile, loadingSaved, onProfile,
+  platform, profile, loadingSaved, onProfile,
 }: {
+  platform: PlatformType;
   profile: ProfileCsvResponse | null;
   loadingSaved: boolean;
   onProfile: (p: ProfileCsvResponse) => void;
@@ -86,7 +109,7 @@ function DbFetchPanel({
     setReading(true);
     setError(null);
     try {
-      onProfile(await profileFromDb(tail.trim(), session.trim()));
+      onProfile(await profileFromDb(tail.trim(), session.trim(), platform));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -106,7 +129,7 @@ function DbFetchPanel({
       {open && (
         <div className="admin-subsection-body">
           {loadingSaved ? (
-            <div className="dc-body-note">בודק אם יש עמודות שמורות…</div>
+            <div className="dc-body-note"><LogoLoaderInline label="בודק אם יש עמודות שמורות…" /></div>
           ) : profile ? (
             <div className="db-ok">
               קיימות {profile.headers.length} עמודות ידועות מתוך "{profile.fileName}". קריאה חוזרת נחוצה
@@ -138,6 +161,88 @@ function DbFetchPanel({
           <div className="dc-hint">
             נקראות מעט שורות בלבד מגיחה אמיתית — רק כדי לזהות את שמות העמודות כפי שמסד הנתונים
             מחזיר אותם בפועל. שום דבר לא נטען.
+          </div>
+          {error && <div className="dc-error">{error}</div>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Same shape and UX as DbFetchPanel above, for a platform with no database
+ * connection (סהרון): the sample comes from a CSV file's headers instead of
+ * a live tail+session query. Revives the previously-dead
+ * POST /api/flightdebrief/profile path (see mapping_route.py's profile_upload)
+ * — the file itself is never imported as a flight, only its column names and
+ * a small sample of values are read.
+ */
+function CsvFetchPanel({
+  platform, profile, loadingSaved, onProfile,
+}: {
+  platform: PlatformType;
+  profile: ProfileCsvResponse | null;
+  loadingSaved: boolean;
+  onProfile: (p: ProfileCsvResponse) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleFetch = async () => {
+    if (!file) return;
+    setReading(true);
+    setError(null);
+    try {
+      onProfile(await profileCsv(file, 'auto', platform));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setReading(false);
+    }
+  };
+
+  return (
+    <section className={`admin-subsection ${open ? 'open' : ''}`}>
+      <button type="button" className="admin-subsection-head" onClick={() => setOpen((v) => !v)}>
+        <span className="admin-section-chevron" aria-hidden="true" />
+        <span className="admin-subsection-title">
+          קריאת עמודות מקובץ CSV לדוגמה
+          {profile && <span className="admin-subsection-badge">{profile.headers.length} עמודות ידועות</span>}
+        </span>
+      </button>
+      {open && (
+        <div className="admin-subsection-body">
+          {loadingSaved ? (
+            <div className="dc-body-note"><LogoLoaderInline label="בודק אם יש עמודות שמורות…" /></div>
+          ) : profile ? (
+            <div className="db-ok">
+              קיימות {profile.headers.length} עמודות ידועות מתוך "{profile.fileName}". העלאה חוזרת נחוצה
+              רק אם סכימת המקור השתנתה.
+            </div>
+          ) : (
+            <div className="dc-body-note">
+              עדיין לא נקראו עמודות — זו פעולה חד-פעמית: העלה קובץ CSV לדוגמה (הקובץ לא ייטען כגיחה,
+              רק שמות עמודותיו יילקחו) והתוצאה תישמר ותשמש גם בלשונית התרגום וגם בלשונית מיפוי
+              העמודות, בלי להעלות שוב.
+            </div>
+          )}
+          <div className="dc-db-sample-row">
+            <input
+              type="file" accept=".csv,text/csv" className="db-input" dir="ltr"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+            <button
+              type="button" className="dc-btn dc-btn-primary"
+              onClick={handleFetch}
+              disabled={reading || !file}
+            >
+              {reading ? 'קורא עמודות…' : profile ? 'קרא מחדש' : 'קרא עמודות'}
+            </button>
+          </div>
+          <div className="dc-hint">
+            הקובץ משמש רק לזיהוי שמות העמודות כפי שמופיעים בו בפועל — שום דבר לא נטען כגיחה.
           </div>
           {error && <div className="dc-error">{error}</div>}
         </div>

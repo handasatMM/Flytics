@@ -109,6 +109,11 @@ FLIGHTDEBRIEF_ROLES: list[RoleSpec] = [
                   "uav_address_rpt"],
         description="אם בקובץ יותר ממספר זנב אחד, הוא יפוצל לגיחה נפרדת לכל זנב.",
     ),
+    RoleSpec(
+        id="sortieId", label="מזהה גיחה", data_type="text", required=False, storage="string", core=True,
+        synonyms=["sortie_id", "sortieid", "sortie", "flight_id", "flightid", "session_number", "sessionnumber"],
+        description="מזהה הגיחה כפי שמדווח במקור — מוצג בכותרת הדוח ובמסך הגיחה.",
+    ),
 
     # ---------------------------------------------------------------------
     # Real-world DB schema (src/flightdebrief/columns.csv). These drive the
@@ -180,5 +185,27 @@ FLIGHTDEBRIEF_ROLES: list[RoleSpec] = [
         storage="Float32", core=True,
         synonyms=["sat comm event count", "sat_comm_event_count", "sat comm disconnect count"],
         description="מונה מצטבר של אירועי ניתוק — הערך האחרון בקובץ הוא סך האירועים בגיחה.",
+    ),
+    # Whether each comms channel was even turned on at that sample — without
+    # this, a channel that's deliberately OFF reads its own loss flag as
+    # "down" (1), and "איכות הקשר" counted that as a real failure across the
+    # whole flight instead of excluding the time it was never meant to be up.
+    RoleSpec(
+        id="mainCommOn", label="תקשורת ראשית פעילה", data_type="boolean", required=False,
+        storage="string", core=True,
+        synonyms=["main comm on", "main_comm_on", "main comm active", "link1 on", "link1_on"],
+        description="דגל בוליאני: האם ערוץ התקשורת הראשי היה פעיל בכלל בדגימה זו. "
+        "משמש לחשב את אחוז \"איכות הקשר\" רק על פני הזמן שבו הערוץ היה אמור לפעול — "
+        "זמן שבו הערוץ כבוי מכוונה אינו נספר כניתוק.",
+    ),
+    RoleSpec(
+        id="secondaryCommOn", label="תקשורת משנית פעילה", data_type="boolean", required=False,
+        storage="string", core=True,
+        synonyms=["secondary comm on", "secondary_comm_on", "secondary comm active", "link2 on", "link2_on"],
+    ),
+    RoleSpec(
+        id="satCommOn", label="תקשורת לוויינית פעילה", data_type="boolean", required=False,
+        storage="string", core=True,
+        synonyms=["sat comm on", "sat_comm_on", "sat comm active", "sat link on", "sat_link_on"],
     ),
 ]

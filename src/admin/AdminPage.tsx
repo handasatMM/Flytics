@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { fetchBuildInfo } from '../flightdebrief/lib/api';
-import { ColumnConfigTabs } from '../flightdebrief/components/mapping/ColumnConfigTabs';
+import { PlatformMappingPage } from '../flightdebrief/components/mapping/PlatformMappingPage';
 import { DbConnectionInfoCard } from '../flightdebrief/components/mapping/DbConnectionInfoCard';
 import { ReportMapSourceCard } from '../flightdebrief/components/mapping/ReportMapSourceCard';
 import { TowersCard } from './TowersCard';
+import { SplashCard } from './SplashCard';
 
 /**
  * Operator settings, reached only by typing the route directly — nothing in
@@ -22,6 +23,11 @@ export function AdminPage({ onExit }: { onExit: () => void }) {
   const [build, setBuild] = useState('…');
   useEffect(() => { fetchBuildInfo().then(setBuild); }, []);
 
+  // "חיבור נתונים" (column mapping/names/thresholds) is a full-page takeover
+  // rather than another inline accordion — it now has its own 4-tab, per-
+  // platform UI (see PlatformMappingPage), too much to expand in place.
+  const [mappingOpen, setMappingOpen] = useState(false);
+
   return (
     <div className="admin-root" dir="rtl">
       <header className="admin-topbar">
@@ -34,43 +40,62 @@ export function AdminPage({ onExit }: { onExit: () => void }) {
       </header>
 
       <main className="admin-main">
-        <div className="admin-head">
-          <h1 className="admin-title">ניהול מערכת</h1>
-          <p className="admin-subtitle">
-            הגדרות תפעוליות. הדף אינו מקושר מתוך האפליקציה — הגישה אליו דרך הכתובת בלבד.
-          </p>
-          <p className="admin-build">גרסת בילד: <span dir="ltr">{build}</span></p>
-        </div>
+        {mappingOpen ? (
+          <PlatformMappingPage onBack={() => setMappingOpen(false)} />
+        ) : (
+          <>
+            <div className="admin-head">
+              <h1 className="admin-title">ניהול מערכת</h1>
+              <p className="admin-subtitle">
+                הגדרות תפעוליות. הדף אינו מקושר מתוך האפליקציה — הגישה אליו דרך הכתובת בלבד.
+              </p>
+              <p className="admin-build">גרסת בילד: <span dir="ltr">{build}</span></p>
+            </div>
 
-        <div className="admin-sections">
-          <AdminSection
-            title="חיבור למסד הנתונים"
-            description="פרטי ההתחברות מוגדרים ממשתני סביבה בלבד — לא ניתנים לעריכה מהדפדפן. כאן רק סטטוס והסבר איך לשנות."
-          >
-            <DbConnectionInfoCard />
-          </AdminSection>
+            <div className="admin-sections">
+              <AdminSection
+                title="חיבור למסד הנתונים"
+                description="פרטי ההתחברות מוגדרים ממשתני סביבה בלבד — לא ניתנים לעריכה מהדפדפן. כאן רק סטטוס והסבר איך לשנות."
+              >
+                <DbConnectionInfoCard />
+              </AdminSection>
 
-          <AdminSection
-            title="חיבור נתונים"
-            description="שיוך העמודות בקובץ המקור לשדות שהמערכת קוראת, וכיצד כל עמודה מוצגת למשתמש בעברית. מוגדר פעם אחת ונשמר בשרת."
-          >
-            <ColumnConfigTabs />
-          </AdminSection>
+              <section className="admin-section">
+                <button type="button" className="admin-section-head" onClick={() => setMappingOpen(true)}>
+                  <span className="admin-section-chevron" aria-hidden="true" />
+                  <span className="admin-section-headtext">
+                    <h2 className="admin-section-title">חיבור נתונים</h2>
+                    <p className="admin-section-desc">
+                      שיוך עמודות המקור לשדות שהמערכת קוראת, שמות תצוגה בעברית, וטווחי חריגה —
+                      בנפרד לכל פלטפורמה. נפתח כעמוד נפרד.
+                    </p>
+                  </span>
+                </button>
+              </section>
 
-          <AdminSection
-            title="מפת רקע לדוח PDF"
-            description="קובע איזו מפה מודפסת בדוח הגיחה, ללא קשר למפה שמוצגת כרגע על המסך."
-          >
-            <ReportMapSourceCard />
-          </AdminSection>
+              <AdminSection
+                title="מפת רקע לדוח PDF"
+                description="קובע איזו מפה מודפסת בדוח הגיחה, ללא קשר למפה שמוצגת כרגע על המסך."
+              >
+                <ReportMapSourceCard />
+              </AdminSection>
 
-          <AdminSection
-            title="תחנות קרקע (מגדלים)"
-            description='רשימת מגדלי הקשר המוצגת במודול "תקשורת קרקעית" — מוגדרת פעם אחת ונשמרת בשרת.'
-          >
-            <TowersCard />
-          </AdminSection>
-        </div>
+              <AdminSection
+                title="תחנות קרקע (מגדלים)"
+                description='רשימת מגדלי הקשר המוצגת במודול "תקשורת קרקעית" — מוגדרת פעם אחת ונשמרת בשרת.'
+              >
+                <TowersCard />
+              </AdminSection>
+
+              <AdminSection
+                title="אנימציית פתיחה"
+                description="אנימציית הלוגו שנפתחת עם האפליקציה. ההגדרה נשמרת בשרת וחלה על כל המשתמשים."
+              >
+                <SplashCard />
+              </AdminSection>
+            </div>
+          </>
+        )}
       </main>
     </div>
   );

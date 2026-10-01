@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from app.lib.column_mapping_store import SavedMapping
+from app.lib.column_mapping_store import ALTITUDE_UNIT_ROLE_IDS, SavedMapping
 from app.lib.csv_encoding import decode_csv_to_string, detect_binary_upload
 from app.lib.csv_parse_dsv import parse_dsv_to_columns
 from app.lib.csv_parse_number import parse_numeric_cell
@@ -42,6 +42,8 @@ from app.lib.stats_utils import has_any_finite
 _SAMPLE_ROWS = 500
 _LINE_SPLIT_RE = re.compile(r"\r\n|\r|\n")
 _EXT_RE = re.compile(r"\.[^.]+$")
+
+METERS_TO_FEET = 3.28084
 
 
 @dataclass
@@ -159,22 +161,38 @@ def _parse_number_safe(v: object) -> float:
 
 # Satellite channel quality (channel3Quality) is a numeric role — averaged,
 # thresholded, and colored as a 0-100 percentage everywhere it's used (see
-# comms_stats.py) — but the real-world source reports it as a three-level
-# word ("High"/"Medium"/"Low") rather than a percentage. Numeric cells still
-# parse normally first (a source that DOES report a real percentage keeps
-# working unchanged); only a value that ISN'T a number falls through to this
-# word mapping, so a typo or genuinely blank cell still ends up NaN rather
-# than being silently misread as "Low".
+# comms_stats.py, StaticMapCanvas.tsx) — but real-world sources report it in
+# one of three different shapes:
+#   - a real 0-100 percentage (kept as-is)
+#   - a three-level WORD ("High"/"Medium"/"Low")
+#   - a three-level SIGNED number (-50/0/50 = low/medium/high, seen on at
+#     least one customer's export)
+# The signed convention can't be told apart from a bare percentage by looking
+# at a single cell in isolation — e.g. a raw "0" means "medium" under the
+# signed convention but "low" under the percentage one. It can only be
+# resolved by looking at the WHOLE column: a real percentage source is never
+# negative, so a single -50 anywhere in the column is an unambiguous signal
+# that every value in it uses the signed convention, not just that one row.
+# (The one case this can't resolve: a column using the signed convention
+# whose value never varies from a flat "medium" — i.e. never actually shows
+# a -50 or a 50 — for the ENTIRE flight. Judged rare enough not to chase.)
 _QUALITY_LEVEL_TO_PERCENT = {"high": 100.0, "medium": 50.0, "low": 0.0}
+_SIGNED_QUALITY_TO_PERCENT = {-50.0: 0.0, 0.0: 50.0, 50.0: 100.0}
 
 
-def _parse_quality_level(v: object) -> float:
-    n = _parse_number_safe(v)
-    if math.isfinite(n):
-        return n
-    if not isinstance(v, str):
-        return math.nan
-    return _QUALITY_LEVEL_TO_PERCENT.get(v.strip().lower(), math.nan)
+def _quality_column(values: list[str]) -> list[float]:
+    parsed = [_parse_number_safe(v) for v in values]
+    signed_scale = any(p == -50.0 for p in parsed if math.isfinite(p))
+
+    out: list[float] = []
+    for n, v in zip(parsed, values):
+        if math.isfinite(n):
+            out.append(_SIGNED_QUALITY_TO_PERCENT.get(n, n) if signed_scale else n)
+        elif isinstance(v, str):
+            out.append(_QUALITY_LEVEL_TO_PERCENT.get(v.strip().lower(), math.nan))
+        else:
+            out.append(math.nan)
+    return out
 
 
 def parse_flights_from_csv(
@@ -332,7 +350,20 @@ def build_flights_from_columns(
         elif storage == "string":
             core_grow[role_id] = list(values)
         elif role_id == "channel3Quality":
-            core_grow[role_id] = [_parse_quality_level(v) for v in values]
+            core_grow[role_id] = _quality_column(values)
+        elif (
+            role_id in ALTITUDE_UNIT_ROLE_IDS
+            and saved_mapping is not None
+            and saved_mapping.altitude_unit_by_role.get(role_id) == "m"
+        ):
+            # Source reports this altitude in meters — converted to feet here,
+            # once, so every consumer downstream (stats, charts, the map,
+            # exceedance thresholds) can keep assuming feet unconditionally,
+            # exactly like every other altitude source already does.
+            core_grow[role_id] = [
+                n * METERS_TO_FEET if math.isfinite(n := _parse_number_safe(v)) else math.nan
+                for v in values
+            ]
         else:
             core_grow[role_id] = [_parse_number_safe(v) for v in values]
 

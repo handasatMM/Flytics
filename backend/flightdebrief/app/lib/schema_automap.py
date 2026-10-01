@@ -37,6 +37,14 @@ def _type_compatible(profile_type: str, role: RoleSpec) -> bool:
     # name matches, and it silently falls through to unmapped "extras".
     if role.data_type == "boolean" and profile_type in ("categorical", "text", "numeric"):
         return True
+    # channel3Quality accepts a three-level word ("High"/"Medium"/"Low", any
+    # case) in addition to a real 0-100 percentage — see _parse_quality_level
+    # in parse_flights_from_csv.py, which already reads both. A source that
+    # reports it as words profiles as categorical/text, not numeric; without
+    # this, such a column would never get auto-matched to the role at all,
+    # even though the parser downstream already knows how to read it.
+    if role.id == "channel3Quality" and profile_type in ("categorical", "text"):
+        return True
     return False
 
 

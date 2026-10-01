@@ -2775,9 +2775,17 @@ select {
 }
 
 .landing-header-logo {
-  width: 2.5rem;
-  height: 2.5rem;
-  object-fit: contain
+  /* Width-driven with automatic height, matching .splash-logo: the startup
+     animation flies the mark here by scaling from one width to the other, so
+     a fixed square box would letterbox the artwork and land it at the wrong
+     size.
+
+     2.25rem, not the 2.5rem the old raster logo used, because that PNG had
+     roughly 17% empty margin baked into it — the same box therefore drew a
+     visibly smaller mark. This SVG's viewBox is trimmed to the artwork, so the
+     number here is the mark's real size and has to come down to match. */
+  width: 2.25rem;
+  height: auto
 }
 
 .landing-header-tag {
@@ -3572,6 +3580,13 @@ select {
   box-sizing: border-box
 }
 
+/* The browser's default calendar-icon glyph is near-black — invisible on
+   this panel's dark background. Invert it to white/light so it's visible. */
+.debrief-date-input::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+  cursor: pointer
+}
+
 .debrief-date-dash {
   color: #475569;
   margin-top: 0.875rem
@@ -3644,6 +3659,27 @@ select {
   padding: 0.4375rem 0.5rem 0.4375rem 1.625rem;
   font-size: 0.75rem;
   box-sizing: border-box
+}
+
+.debrief-csv-upload {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  background: #131c28;
+  border: 1px dashed #2c3a4d;
+  border-radius: 0.375rem;
+  padding: 0.5625rem 0.625rem
+}
+
+.debrief-csv-upload-input {
+  color: #94a3b8;
+  font-size: 0.6875rem
+}
+
+.debrief-csv-upload-name {
+  font-size: 0.6875rem;
+  color: #7dd3fc;
+  word-break: break-all
 }
 
 .debrief-search-btn {
@@ -3763,6 +3799,45 @@ select {
   align-items: stretch;
 }
 
+.pdf-export-buttons {
+  position: relative;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.pdf-chapters-toggle {
+  font-weight: 400;
+}
+
+.pdf-chapters-popover {
+  position: absolute;
+  top: 100%;
+  inset-inline-end: 0;
+  /* Above .debrief-tab-panel (z-index: 500) — both are positioned
+     descendants of .debrief-root at the same stacking level, so a lower
+     value here would render behind that panel instead of over it. */
+  z-index: 600;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  background: #17212e;
+  border: 1px solid #3b82f6;
+  border-radius: 0.55rem;
+  box-shadow: 0 0.5rem 1.5rem rgba(0,0,0,.5);
+  padding: 0.6rem 0.75rem;
+  margin-top: 0.3rem;
+  white-space: nowrap;
+}
+
+.pdf-chapter-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
 .pdf-progress {
   width: 6.5rem;
   height: 0.25rem;
@@ -3834,6 +3909,141 @@ select {
   border-inline-end: 1px solid #1f2937
 }
 
+.dashboard-range-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding-inline-end: 0.75rem;
+  border-inline-end: 1px solid #1f2937
+}
+
+.dashboard-range-slider {
+  position: relative;
+  width: 9rem;
+  height: 1.1rem;
+  /* Forced LTR inside the otherwise-RTL debrief. A native range input follows
+     the writing direction, so in RTL it puts its minimum on the right — which
+     here meant the flight STARTED on the right and ENDED on the left, the
+     opposite of how a timeline reads. Time is the one axis that stays
+     left-to-right regardless of the interface language. The fill below is
+     positioned with logical properties, so it flips with this automatically. */
+  direction: ltr;
+}
+
+.dashboard-range-slider .range-track {
+  position: absolute;
+  top: 50%;
+  inset-inline: 0;
+  height: 0.25rem;
+  margin-top: -0.125rem;
+  background: #1f2937;
+  border-radius: 999px;
+}
+
+.dashboard-range-slider .range-fill {
+  position: absolute;
+  top: 50%;
+  height: 0.25rem;
+  margin-top: -0.125rem;
+  background: #3b82f6;
+  border-radius: 999px;
+}
+
+/* The standard dual-range-input trick: two full-width transparent inputs
+   stacked on the same track, each with pointer events disabled everywhere
+   except its own thumb (via the vendor thumb pseudo-elements below), so each
+   handle can only be grabbed by its own thumb. */
+.dashboard-range-slider .range-input {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  width: 100%;
+  margin: 0;
+  background: transparent;
+  pointer-events: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.dashboard-range-slider .range-input::-webkit-slider-runnable-track {
+  background: transparent;
+}
+
+.dashboard-range-slider .range-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  pointer-events: auto;
+  width: 0.85rem;
+  height: 0.85rem;
+  margin-top: 0.13rem;
+  border-radius: 50%;
+  background: #3b82f6;
+  border: 2px solid #0f1620;
+  cursor: pointer;
+}
+
+.dashboard-range-slider .range-input::-moz-range-track {
+  background: transparent;
+}
+
+.dashboard-range-slider .range-input::-moz-range-thumb {
+  pointer-events: auto;
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  background: #3b82f6;
+  border: 2px solid #0f1620;
+  cursor: pointer;
+}
+
+/* The end handle sits above the start handle by default so it stays
+   reachable when both are dragged near the flight's own end. */
+.dashboard-range-slider .range-input-start { z-index: 2 }
+.dashboard-range-slider .range-input-end { z-index: 3 }
+
+.dashboard-range-times {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.68rem;
+  color: #94a3b8;
+  /* Matches the slider above it: start time on the left, end on the right, so
+     the boxes line up with the handles they belong to. */
+  direction: ltr;
+  white-space: nowrap;
+}
+
+.dashboard-range-time-input {
+  width: 4.2rem;
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.375rem;
+  color: #e2e8f0;
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  padding: 0.2rem 0.35rem;
+  text-align: center;
+}
+
+.dashboard-range-clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  background: transparent;
+  border: none;
+  border-radius: 0.3rem;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 0.65rem;
+  transition: background-color .15s, color .15s
+}
+
+.dashboard-range-clear:hover {
+  color: #e2e8f0;
+  background: #1a2432
+}
+
 .dashboard-add-btn,
 .dashboard-preset-btn {
   background: #131c28;
@@ -3896,6 +4106,40 @@ select {
 .dashboard-preset-icon-btn:hover {
   color: #e2e8f0;
   background: #1a2432
+}
+
+/* Shown once a moment is picked on a graph or the map (see chartTheme.ts's
+   SELECTION_COLOR / StaticMapCanvas's SELECTION_MARKER_COLOR - same blue). */
+.dashboard-time-filter-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: #0c2536;
+  border: 1px solid #38bdf866;
+  border-radius: 0.5rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.6rem;
+  font-size: 0.72rem;
+  color: #7dd3fc
+}
+
+.dashboard-time-filter-chip button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  background: transparent;
+  border: none;
+  border-radius: 0.3rem;
+  color: #7dd3fc;
+  cursor: pointer;
+  font-size: 0.7rem;
+  transition: background-color .15s, color .15s
+}
+
+.dashboard-time-filter-chip button:hover {
+  color: #e2e8f0;
+  background: #38bdf833
 }
 
 .dashboard-preset-bar {
@@ -4880,15 +5124,18 @@ select {
   z-index: 1
 }
 
-.cm-th-role { width: 30% }
-.cm-th-col  { width: 26% }
-.cm-th-sample { width: 20% }
-/* Own classes, not reused from cm-th-sample — these only appear in
-   "configure" mode (2 extra columns on top of the 3 above), and reusing
-   cm-th-sample's width for all three made the widths sum to 156%, so the
-   browser squeezed every column and the input boxes rendered far narrower
-   than intended. */
-.cm-th-min, .cm-th-max { width: 12% }
+.cm-th-role { width: 34% }
+.cm-th-col  { width: 36% }
+.cm-th-unit, .cm-th-min, .cm-th-max { width: 10% }
+
+.cm-unit-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.6875rem;
+  color: #94a3b8;
+  white-space: nowrap
+}
 
 /* Hebrew-translation table (ColumnDisplayNamesCard) reuses .cm-table for its
    look but has only 2 columns, not 5 — its own widths override the mapping
@@ -4905,11 +5152,6 @@ select {
 .cm-table tbody tr {
   border-bottom: 1px solid #1a2333
 }
-
-/* A required-but-unwired row is the one thing blocking the import, so it gets
-   a persistent marker rather than only a message at the top of the dialog. */
-.cm-row-missing { background: rgba(92, 32, 39, 0.22) }
-.cm-row-mapped .cm-role-label { color: #f1f5f9 }
 
 .cm-table td {
   padding: 0.4375rem 0.5rem;
@@ -4934,15 +5176,6 @@ select {
 .cm-role-unit {
   font-weight: 400;
   color: #64748b
-}
-
-.cm-role-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.625rem;
-  color: #52627a;
-  margin-top: 0.125rem;
-  direction: ltr;
-  text-align: start
 }
 
 .cm-role-desc {
@@ -4972,23 +5205,6 @@ select {
   outline: none;
   border-color: #3498db;
   box-shadow: 0 0 0 1px #3498db inset
-}
-
-.cm-sample-type {
-  font-size: 0.625rem;
-  color: #64748b
-}
-
-.cm-sample-values {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.625rem;
-  color: #94a3b8;
-  margin-top: 0.125rem;
-  direction: ltr;
-  text-align: start;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap
 }
 
 .cm-sample-none { color: #475569 }
@@ -5481,6 +5697,231 @@ select {
   box-shadow: 0 0 0 1px #3498db inset
 }
 
+/* ---- Admin: מילון (value dictionary) — master/detail layout ---- */
+
+.codebook-layout {
+  display: flex;
+  gap: 0.9rem;
+  align-items: stretch;
+  min-height: 20rem
+}
+
+.codebook-picker-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: 17rem;
+  flex-shrink: 0
+}
+
+.codebook-picker-list.dashboard-column-picker-list {
+  max-height: none;
+  flex: 1
+}
+
+.codebook-picker-item.dashboard-column-picker-item {
+  padding: 0.5rem 0.7rem;
+  font-size: 0.75rem;
+  gap: 0.5rem
+}
+
+.codebook-picker-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.codebook-picker-item-raw {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.62rem;
+  color: #5b6b83;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.codebook-picker-item-count {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  background: #1e3a5f;
+  color: #93c5fd;
+  font-size: 0.62rem;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 0.05rem 0.4rem;
+  min-width: 1.2rem;
+  text-align: center
+}
+
+.codebook-editor-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  background: #0f1620;
+  border: 1px solid #1f2937;
+  border-radius: 0.6rem;
+  padding: 1.1rem 1.25rem;
+  min-width: 0
+}
+
+.codebook-empty-state {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #64748b;
+  font-size: 0.8rem;
+  line-height: 1.7;
+  padding: 2rem
+}
+
+.codebook-editor-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding-bottom: 0.7rem;
+  border-bottom: 1px solid #1f2937
+}
+
+.codebook-editor-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #f1f5f9
+}
+
+.codebook-editor-subtitle {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  color: #64748b
+}
+
+.codebook-examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem
+}
+
+.codebook-examples-label {
+  font-size: 0.7rem;
+  color: #7c8ba1;
+  margin-inline-end: 0.2rem
+}
+
+.codebook-example-chip {
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-radius: 999px;
+  color: #93c5fd;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  padding: 0.2rem 0.65rem;
+  cursor: pointer;
+  transition: border-color .15s, background-color .15s
+}
+
+.codebook-example-chip:hover:not(:disabled) {
+  border-color: #3b82f6;
+  background: #17233350
+}
+
+.codebook-example-chip:disabled {
+  color: #475569;
+  border-color: #1f2937;
+  cursor: default;
+  opacity: 0.6
+}
+
+.codebook-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  flex: 1;
+  overflow-y: auto
+}
+
+.codebook-rows-empty {
+  color: #64748b;
+  font-size: 0.75rem;
+  text-align: center;
+  padding: 1.25rem 0.5rem;
+  border: 1.5px dashed #2c3a4d;
+  border-radius: 0.5rem
+}
+
+.codebook-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  background: #131c28;
+  border: 1px solid #1f2937;
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.55rem
+}
+
+.codebook-row-value,
+.codebook-row-label {
+  background: #0d141d;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.4rem;
+  color: #f1f5f9;
+  font-size: 0.75rem;
+  padding: 0.35rem 0.55rem;
+  min-width: 0
+}
+
+.codebook-row-value:focus,
+.codebook-row-label:focus {
+  outline: none;
+  border-color: #3498db;
+  box-shadow: 0 0 0 1px #3498db inset
+}
+
+.codebook-row-value {
+  width: 7rem;
+  flex-shrink: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: center
+}
+
+.codebook-row-label {
+  flex: 1
+}
+
+.codebook-row-arrow {
+  color: #475569;
+  font-size: 0.85rem;
+  flex-shrink: 0
+}
+
+.codebook-row-remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0.3rem;
+  color: #64748b;
+  font-size: 0.68rem;
+  cursor: pointer;
+  transition: background-color .15s, color .15s
+}
+
+.codebook-row-remove:hover {
+  color: #f87171;
+  background: #3f1d1d70
+}
+
+.codebook-add-btn {
+  flex: 0 0 auto;
+  align-self: flex-start
+}
+
 .db-sql {
   background: #0d141d;
   border: 1px solid #2c3a4d;
@@ -5781,4 +6222,171 @@ select {
   color: #64748b;
   margin: 0.5rem 0 0;
   font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace
+}
+
+/* ================= Flytics mark + startup intro =================
+   The logo is inline SVG (components/LogoMark.tsx) so the intro can animate
+   individual paths. Every animated path carries pathLength="1", so a draw-on
+   is always dashoffset 1 -> 0 regardless of the path's real length. */
+
+.logo-mark {
+  display: block;
+  overflow: visible
+}
+
+/* Nothing animates unless .is-animating is present, so the header logo and
+   every other ordinary use renders as plain static artwork. */
+.logo-mark.is-animating .lm-ring,
+.logo-mark.is-animating .lm-arc,
+.logo-mark.is-animating .lm-bar,
+.logo-mark.is-animating .lm-swoosh {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: lm-draw 1s cubic-bezier(.45, 0, .2, 1) forwards
+}
+
+.logo-mark.is-animating .lm-ring-a { animation-duration: .85s }
+.logo-mark.is-animating .lm-ring-b { animation-duration: .5s; animation-delay: .5s }
+.logo-mark.is-animating .lm-arc    { animation-duration: .55s }
+.logo-mark.is-animating .lm-bar    { animation-duration: .34s; animation-timing-function: cubic-bezier(.2,.8,.3,1) }
+.logo-mark.is-animating .lm-swoosh-cyan  { animation-duration: .8s; animation-delay: .5s }
+.logo-mark.is-animating .lm-swoosh-blue  { animation-duration: .7s; animation-delay: .58s }
+.logo-mark.is-animating .lm-swoosh-white { animation-duration: .85s; animation-delay: .62s }
+
+@keyframes lm-draw { to { stroke-dashoffset: 0 } }
+
+/* fill-box keeps each blip scaling about its own centre rather than the
+   viewBox origin, which would fling them across the mark. */
+.logo-mark.is-animating .lm-blip {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0);
+  animation: lm-pop .3s cubic-bezier(.3, 1.5, .5, 1) forwards
+}
+
+@keyframes lm-pop { to { transform: scale(1) } }
+
+.logo-mark.is-animating .lm-leg {
+  opacity: 0;
+  animation: lm-fade .4s ease-out .85s forwards
+}
+
+@keyframes lm-fade { to { opacity: 1 } }
+
+/* The plane arrives last, riding in along the swoosh it just drew. Translation
+   is in viewBox units, so it scales with the mark at any rendered size. */
+.logo-mark.is-animating .lm-plane {
+  opacity: 0;
+  animation: lm-fly .58s cubic-bezier(.2, .7, .25, 1) .95s forwards
+}
+
+@keyframes lm-fly {
+  from { opacity: 0; transform: translate(-190px, 150px) }
+  55%  { opacity: 1 }
+  to   { opacity: 1; transform: translate(0, 0) }
+}
+
+/* ---- radar sweep: the loading state (components/LogoLoader.tsx) ---- */
+
+.lm-sweep {
+  /* The beam is drawn around (0,0) and moved into place here rather than being
+     anchored with transform-origin: browsers disagree about where a view-box
+     reference box starts when the viewBox has a non-zero origin (this one
+     begins at 268 224), and getting it wrong flings the beam clean out of the
+     mark. Carrying the translate inside the transform is unambiguous. */
+  transform-origin: 0 0;
+  transform: translate(628px, 583.4px);
+  animation: lm-sweep 1.9s linear infinite
+}
+
+@keyframes lm-sweep {
+  from { transform: translate(628px, 583.4px) rotate(0deg) }
+  to { transform: translate(628px, 583.4px) rotate(360deg) }
+}
+
+.logo-loader {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem
+}
+
+.logo-loader-label {
+  font-size: 0.8125rem;
+  color: #9fb4cc;
+  text-align: center
+}
+
+.logo-loader-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  vertical-align: middle
+}
+
+.logo-loader-inline .logo-mark { flex: 0 0 auto }
+
+/* A still mark says nothing about waiting, so under reduced motion the beam
+   holds its position and breathes instead of spinning. */
+@media (prefers-reduced-motion: reduce) {
+  .lm-sweep {
+    animation: lm-sweep-pulse 1.6s ease-in-out infinite
+  }
+  @keyframes lm-sweep-pulse {
+    0%, 100% { opacity: 0.35 }
+    50% { opacity: 1 }
+  }
+}
+
+/* ---- the splash screen itself (components/SplashScreen.tsx) ----
+   #060c16 matches the app's darkest ground, so the cover held while the
+   setting loads and the animation that replaces it paint the same colour. */
+.splash-hold,
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: #060c16
+}
+
+.splash {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: opacity 420ms ease
+}
+
+/* The ground fades but the logo does not: it flies to the header's logo slot
+   instead, so the mark is continuous across the hand-off. */
+.splash.leaving { opacity: 0; pointer-events: none }
+
+.splash-logo {
+  width: min(34vw, 300px);
+  will-change: transform
+}
+
+.splash-skip {
+  position: absolute;
+  bottom: 1.75rem;
+  right: 1.75rem;
+  padding: 0.4rem 1.1rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: #7f93aa;
+  background: transparent;
+  border: 1px solid rgba(124, 196, 242, 0.22);
+  border-radius: 999px;
+  cursor: pointer;
+  opacity: 0;
+  animation: lm-fade .4s ease-out .9s forwards;
+  transition: color 150ms ease, border-color 150ms ease
+}
+
+.splash-skip:hover { color: #e8f2fb; border-color: rgba(124, 196, 242, .6) }
+
+/* The splash never mounts under this preference (see shouldConsiderSplash in
+   App.tsx); this is belt-and-braces for anything that reaches it another way. */
+@media (prefers-reduced-motion: reduce) {
+  .splash { transition: none }
+  .logo-mark.is-animating * { animation: none !important; opacity: 1; transform: none; stroke-dashoffset: 0 }
 }

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { StaticChart, downsamplePairs } from '../../../../../components/charts/base';
 import {
-  avgMarkLine, chartGrid, lineSeries, meanOf, multiSeriesTooltip,
-  seriesColor, timeAxis, TIME_SCALE, valueAxis, AXIS_LABEL_COLOR,
+  avgMarkLine, chartGrid, lineSeries, meanOf, multiSeriesTooltip, selectionMarkLine,
+  seriesColor, timeAxis, TIME_SCALE, valueAxis, AXIS_LABEL_COLOR, AXIS_FONT_SIZE,
 } from '../../../../lib/chartTheme';
 import type { FlightDebriefColumnEntry } from '../../../../lib/apiTypes';
 import type { GraphCardConfig } from '../dashboardTypes';
 import { MissingColumn } from './MissingColumn';
 import { displayName, type ColumnDisplayNames } from '../../../../lib/columnDisplayNames';
+import { translateValue, type Codebook } from '../../../../lib/columnCodebook';
 
 const MIN_HEIGHT = 140;
 
@@ -31,29 +32,62 @@ function useMeasuredHeight() {
  * pop-out, and a telemetry strip all read as the same chart. */
 function buildOption(
   config: GraphCardConfig, timeSec: number[], columnsByName: Record<string, FlightDebriefColumnEntry>,
-  displayNames: ColumnDisplayNames,
+  displayNames: ColumnDisplayNames, codebook: Codebook,
+  selectedTimeSec: number | null, rangeSec: readonly [number, number] | null,
 ) {
   const isSingle = config.columns.length === 1;
   const times = Float64Array.from(timeSec, (t) => t * TIME_SCALE);
+  const selectionMs = selectedTimeSec !== null ? selectedTimeSec * TIME_SCALE : null;
 
   const series = config.columns.map((col, i) => {
     const values = columnsByName[col].values as number[];
     const color = seriesColor(i);
+    // Both markers live on the same series' markLine — ECharts only allows
+    // one per series, but its `data` array can mix a horizontal (yAxis) entry
+    // with a vertical (xAxis) one freely. Attached to the first series only;
+    // a markLine draws across the whole plot regardless of which series owns it.
+    const markLineData = [
+      ...(isSingle ? avgMarkLine(meanOf(values))?.data ?? [] : []),
+      ...(i === 0 ? selectionMarkLine(selectionMs)?.data ?? [] : []),
+    ];
     return {
       ...lineSeries({ name: displayName(displayNames, col), color, data: downsamplePairs(times, values) }),
       // A lone series reads well as a wash under its own line; several series
-      // skip the fill so overlapping washes don't muddy the comparison. The
-      // average marker is likewise only legible when there's one line.
-      ...(isSingle
-        ? { areaStyle: { color, opacity: 0.1 }, markLine: avgMarkLine(meanOf(values)) }
+      // skip the fill so overlapping washes don't muddy the comparison.
+      ...(isSingle ? { areaStyle: { color, opacity: 0.1 } } : {}),
+      ...(markLineData.length > 0
+        ? { markLine: { silent: true, symbol: ['none', 'none'] as [string, string], animation: false, data: markLineData } }
         : {}),
     };
   });
 
+  // A single-column graph whose column carries a dictionary (see the "מילון"
+  // admin tab) plots the same raw numbers as always, but labels the y-axis
+  // ticks with their meaning instead of the bare code — e.g. a flight-mode
+  // column reads "אוטומטי"/"ידני" up the axis instead of "15"/"0". Only
+  // meaningful with one series: two differently-coded columns sharing an
+  // axis would have their ticks collide.
+  const singleColumn = isSingle ? config.columns[0] : undefined;
+  const singleCodebook = singleColumn ? codebook[singleColumn] : undefined;
+  const yAxis = singleCodebook
+    ? valueAxis({
+      axisLabel: {
+        color: AXIS_LABEL_COLOR, fontSize: AXIS_FONT_SIZE,
+        formatter: (v: number) => translateValue(codebook, singleColumn!, v),
+      },
+    })
+    : valueAxis();
+
   return {
     grid: chartGrid(isSingle ? 0 : 1),
-    xAxis: timeAxis(),
-    yAxis: valueAxis(),
+    // Cropping the visible window (rather than slicing the series data) keeps
+    // this a plain zoom: the same downsampled series is reused, ECharts just
+    // clips to [start, end] — no separate resampling path to keep in sync
+    // with the un-cropped one.
+    xAxis: rangeSec
+      ? { ...timeAxis(), min: rangeSec[0] * TIME_SCALE, max: rangeSec[1] * TIME_SCALE }
+      : timeAxis(),
+    yAxis,
     tooltip: multiSeriesTooltip({}),
     ...(isSingle
       ? {}
@@ -69,12 +103,26 @@ function buildOption(
 }
 
 export function GraphCard({
-  config, timeSec, columnsByName, displayNames,
+  config, timeSec, columnsByName, displayNames, codebook = {},
+  selectedTimeSec = null, rangeSec = null, onSelectTime,
 }: {
   config: GraphCardConfig;
   timeSec: number[];
   columnsByName: Record<string, FlightDebriefColumnEntry>;
   displayNames: ColumnDisplayNames;
+  /** Admin-defined raw-value -> label translations, by raw column name —
+   * used to label the y-axis of a single-column graph whose column has a
+   * dictionary. */
+  codebook?: Codebook;
+  /** The dashboard-wide selected instant (from clicking any graph or the
+   * map), drawn here as a vertical marker — null when nothing is selected. */
+  selectedTimeSec?: number | null;
+  /** The toolbar's time-range slider: crops the x-axis to [startSec, endSec]
+   * instead of showing the whole flight — null shows everything. */
+  rangeSec?: readonly [number, number] | null;
+  /** Clicking the plot reports the clicked moment (elapsed/absolute seconds,
+   * matching `timeSec`'s own unit) so every other card can filter to it. */
+  onSelectTime?: (timeSec: number) => void;
 }) {
   // One wrapper stays mounted across every state (empty/missing/chart) so
   // ResizeObserver attaches once and keeps tracking - if the ref'd element
@@ -91,7 +139,14 @@ export function GraphCard({
   } else if (missing.length > 0) {
     content = <MissingColumn columns={missing} displayNames={displayNames} />;
   } else if (height > 0) {
-    content = <StaticChart height={height} option={buildOption(config, timeSec, columnsByName, displayNames)} notMerge />;
+    content = (
+      <StaticChart
+        height={height}
+        option={buildOption(config, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, rangeSec)}
+        notMerge
+        onPointClick={onSelectTime ? (xMs) => onSelectTime(xMs / TIME_SCALE) : undefined}
+      />
+    );
   }
 
   return (

@@ -30,7 +30,6 @@ export function CommsTab({ flight, commsSubTab, onSelectCommsSubTab }: Props) {
   // הקשר", was outright wrong: a double-negation bug displayed an
   // 80%-healthy link as 20%).
   const channel: CommsChannelStats = flight.stats.comms[commsSubTab];
-  const avgSatellites = commsSubTab === 'sat' ? flight.stats.comms.sat.avgSatellites : null;
 
   return (
     <div>
@@ -71,8 +70,7 @@ export function CommsTab({ flight, commsSubTab, onSelectCommsSubTab }: Props) {
           label="סה״כ אירועי ניתוק תקשורת"
           value={channel.totalDisconnectEvents !== null ? `${channel.totalDisconnectEvents}` : '—'}
         />
-        <StatTile label="עוצמת תקשורת ממוצעת" value={channel.avgStrength.toFixed(1)} />
-        {avgSatellites !== null && <StatTile label="מספר לווינים ממוצע" value={avgSatellites.toFixed(1)} />}
+        {commsSubTab === 'main' && <StatTile label="עוצמת תקשורת ממוצעת" value={channel.avgStrength.toFixed(1)} />}
       </div>
     </div>
   );

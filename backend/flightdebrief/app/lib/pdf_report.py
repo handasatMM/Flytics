@@ -60,6 +60,11 @@ _LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "mate.png"
 
 _PLATFORM_LABELS = {"fixedWing": "כוכב", "rotary": "שובל", "jet": "זיק"}
 
+# Matches pdfExport.ts's ReportChapter — the report's 4 possible sections.
+# `chapters=None` (the API default, also every existing/older caller) means
+# "everything", same as before this selection existed.
+_ALL_CHAPTERS = {"overview", "eventlog", "comms", "personaldashboard"}
+
 PAGE_SIZE = A4
 _MARGIN = 16 * mm
 _CONTENT_W = PAGE_SIZE[0] - 2 * _MARGIN
@@ -314,17 +319,21 @@ def build_report_pdf(
     flight: dict,
     images: dict[str, str | None],
     dashboard: list | None = None,
+    chapters: list[str] | set[str] | None = None,
+    chart_titles: dict[str, str] | None = None,
 ) -> bytes:
     _ensure_fonts()
     meta = flight.get("meta", {})
     stats = flight.get("stats", {})
     overview = stats.get("overview", {})
     comms = stats.get("comms", {})
-    battery = stats.get("battery")
-    components = stats.get("components", [])
-    fuel_engine = stats.get("fuelEngine", {})
     event_log = stats.get("eventLog", [])
     exceedances = stats.get("exceedances", [])
+    selected = (set(chapters) & _ALL_CHAPTERS) if chapters is not None else _ALL_CHAPTERS
+    # See pdfExport.ts's ReportChartTitles — a translated column name for
+    # each of the 3 charts whose source role is unambiguous, or the fixed
+    # Hebrew name. Absent entirely (an older client) falls back the same way.
+    chart_titles = chart_titles or {}
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -374,63 +383,109 @@ def build_report_pdf(
     story.append(Table([[""]], colWidths=[_CONTENT_W], rowHeights=[0.6], style=TableStyle([("LINEBELOW", (0, 0), (-1, -1), 1, colors.black)])))
     story.append(Spacer(1, 10))
 
-    # --- Section 1: Flight Data --------------------------------------------
+    # Each section's body is built into its own block first (heading excluded
+    # — its number depends on how many EARLIER chapters were selected) and
+    # collected below, then joined with exactly one PageBreak between two
+    # consecutive rendered sections: none at the very start, none trailing
+    # the last one, regardless of which subset the operator checked.
+    sections: list[tuple[str, list]] = []
+
+    # --- Flight Data -----------------------------------------------------
     # The report carries the three tabs that hold real flight data. The
     # personal dashboard is deliberately absent: its cards are whatever the
     # viewer happened to assemble, not part of the flight record.
-    story += _section_heading(1, "נתוני גיחה")
-    story.append(
-        _stat_table(
-            [
-                # Same values, same order as the Flight Info tiles on screen.
-                ("משך גיחה", _fmt_hms(overview.get("durationSec"))),
-                ("גובה מקסימלי", _num(overview.get("maxAltitudeFt"), 0, " ft")),
-                ("מהירות קרקעית ממוצעת", _num(overview.get("avgGroundSpeedKmh"), 0, " קשר")),
-                ("צריכת דלק בגיחה", _num(overview.get("fuelUsedL"), 1, " L")),
-                ("צריכת דלק ממוצעת", _num(overview.get("avgFuelConsumptionLph"), 1, " L/h")),
-                ("כמות דלק בנחיתה", _num(overview.get("fuelAtLandingL"), 1, " L")),
-                ("מרחק גיחה", _num(overview.get("distanceKm"), 1, ' ק"מ')),
-                ("מתח מטוס ממוצע", _num(overview.get("avgBatteryV"), 2, " V")),
-                ("משך המראה (ריצת קרקע)", _fmt_hms(overview.get("takeoffDurationSec"))),
-                ("מהירות מרבית", _num(overview.get("maxSpeedKmh"), 0, " קשר")),
-                ("מס ניתוקי תקשורת", _num(overview.get("disconnectCount"), 0)),
-            ]
+    if "overview" in selected:
+        block: list = []
+        block.append(
+            _stat_table(
+                [
+                    # Same values, same order as the Flight Info tiles on screen.
+                    ("משך גיחה", _fmt_hms(overview.get("durationSec"))),
+                    ("גובה מקסימלי", _num(overview.get("maxAltitudeFt"), 0, " ft")),
+                    ("מהירות קרקעית ממוצעת", _num(overview.get("avgGroundSpeedKmh"), 0, " קשר")),
+                    ("צריכת דלק בגיחה", _num(overview.get("fuelUsedL"), 1, " L")),
+                    ("צריכת דלק ממוצעת", _num(overview.get("avgFuelConsumptionLph"), 1, " L/h")),
+                    ("כמות דלק בנחיתה", _num(overview.get("fuelAtLandingL"), 1, " L")),
+                    ("מרחק גיחה", _num(overview.get("distanceKm"), 1, ' ק"מ')),
+                    ("מתח מטוס ממוצע", _num(overview.get("avgBatteryV"), 2, " V")),
+                    ("משך המראה (ריצת קרקע)", _fmt_hms(overview.get("takeoffDurationSec"))),
+                    ("מהירות מרבית", _num(overview.get("maxSpeedKmh"), 0, " קשר")),
+                    ("מס ניתוקי תקשורת", _num(overview.get("disconnectCount"), 0)),
+                ]
+            )
         )
-    )
-    # חריגות בגיחה — text only, exceedances only, same as the on-screen card:
-    # what crossed its limit and by how much (already baked into each
-    # label by range_exceedance.py), nothing else. Genuinely omitted, not a
-    # placeholder sentence, when nothing exceeded.
-    if exceedances:
-        story.append(Spacer(1, 6))
-        story.append(_p("חריגות בגיחה", "figure_title"))
-        for ev in exceedances:
-            story.append(_p(ev.get("label", ""), "note"))
-    # Stated plainly when the airborne window could not be derived, so the
-    # figures above are never mistaken for flight-only measurements.
-    if overview.get("windowFromWow") is False:
-        story.append(Spacer(1, 6))
-        story.append(_p('לא שויכה עמודת "משקל על גלגלים" — הנתונים מחושבים על כל הקובץ.', "caption"))
+        # חריגות בגיחה — text only, exceedances only, same as the on-screen card:
+        # what crossed its limit and by how much (already baked into each
+        # label by range_exceedance.py), nothing else. Genuinely omitted, not a
+        # placeholder sentence, when nothing exceeded.
+        if exceedances:
+            block.append(Spacer(1, 6))
+            block.append(_p("חריגות בגיחה", "figure_title"))
+            for ev in exceedances:
+                block.append(_p(ev.get("label", ""), "note"))
+        # Stated plainly when the airborne window could not be derived, so the
+        # figures above are never mistaken for flight-only measurements.
+        if overview.get("windowFromWow") is False:
+            block.append(Spacer(1, 6))
+            block.append(_p('לא שויכה עמודת "משקל על גלגלים" — הנתונים מחושבים על כל הקובץ.', "caption"))
 
-    story += _chart_block(next_fig(), images.get("map"), "מסלול טיסה", max_height=90 * mm)
-    # One graph per tile that opens one on screen, in the same order.
-    story += _chart_block(next_fig(), images.get("altitude"), "גובה לאורך זמן")
-    story += _chart_block(next_fig(), images.get("speed"), "מהירות קרקעית לאורך זמן")
-    story += _chart_block(next_fig(), images.get("fuelLevel"), "מפלס דלק לאורך זמן")
-    story += _chart_block(next_fig(), images.get("fuelRate"), "קצב צריכת דלק לאורך זמן")
-    story += _chart_block(next_fig(), images.get("battery"), "מתח מטוס לאורך זמן")
-    story.append(PageBreak())
+        block += _chart_block(next_fig(), images.get("map"), "מסלול טיסה", max_height=90 * mm)
+        # One graph per tile that opens one on screen, in the same order.
+        block += _chart_block(next_fig(), images.get("altitude"), f"{chart_titles.get('altitude', 'גובה')} לאורך זמן")
+        block += _chart_block(next_fig(), images.get("speed"), f"{chart_titles.get('speed', 'מהירות')} לאורך זמן")
+        block += _chart_block(next_fig(), images.get("fuelLevel"), "מפלס דלק לאורך זמן")
+        block += _chart_block(next_fig(), images.get("fuelRate"), "קצב צריכת דלק לאורך זמן")
+        block += _chart_block(next_fig(), images.get("battery"), f"{chart_titles.get('battery', 'מתח')} לאורך זמן")
+        sections.append(("נתוני גיחה", block))
 
-    # --- Section 2: Event Log ----------------------------------------------
-    story += _section_heading(2, "לוג אירועים")
-    if event_log:
-        rows = [[_p("סוג אירוע", "note"), _p("משך", "note"), _p("זמן האירוע", "note")]]
-        for ev in sorted(event_log, key=lambda e: e.get("timeSec", 0)):
-            label = ev.get("label", "")
-            dur = ev.get("durationSec")
-            rows.append([_p(_fmt_clock(ev.get("timeSec"))), _p(_fmt_hms(dur) if dur is not None else "—"), _p(label)])
-        t = Table(rows, colWidths=[_CONTENT_W * 0.25, _CONTENT_W * 0.25, _CONTENT_W * 0.5], repeatRows=1)
-        t.setStyle(
+    # --- Event Log ---------------------------------------------------------
+    if "eventlog" in selected:
+        block = []
+        if event_log:
+            rows = [[_p("סוג אירוע", "note"), _p("משך", "note"), _p("זמן האירוע", "note")]]
+            for ev in sorted(event_log, key=lambda e: e.get("timeSec", 0)):
+                label = ev.get("label", "")
+                dur = ev.get("durationSec")
+                rows.append([_p(_fmt_clock(ev.get("timeSec"))), _p(_fmt_hms(dur) if dur is not None else "—"), _p(label)])
+            t = Table(rows, colWidths=[_CONTENT_W * 0.25, _CONTENT_W * 0.25, _CONTENT_W * 0.5], repeatRows=1)
+            t.setStyle(
+                TableStyle(
+                    [
+                        ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
+                        ("LINEBELOW", (0, 0), (-1, 0), 1, colors.black),
+                        ("LINEBELOW", (0, 1), (-1, -1), 0.3, _LINE_GRAY),
+                        ("TOPPADDING", (0, 0), (-1, -1), 4),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                    ]
+                )
+            )
+            block.append(t)
+        else:
+            block.append(_not_available("לא נרשמו אירועים בגיחה זו."))
+        sections.append(("לוג אירועים", block))
+
+    # --- Communications ------------------------------------------------------
+    # Same per-channel breakdown, and same comms_stats.py output, as the
+    # on-screen Comms tab — no separate calculation to keep in sync.
+    if "comms" in selected:
+        block = []
+        channel_rows = [
+            [_p("ערוץ", "note"), _p("ניתוקים ממושכים", "note"), _p("איכות הקשר", "note"),
+             _p("סה״כ אירועי ניתוק", "note"), _p("עוצמה ממוצעת", "note")],
+        ]
+        for key, label in (("main", "ראשי"), ("secondary", "משני"), ("sat", "לוויני")):
+            ch = comms.get(key, {})
+            channel_rows.append([
+                _p(label),
+                _p(_num(ch.get("sustainedDisconnectCount"), 0)),
+                _p(_num(ch.get("qualityPct"), 1, "%")),
+                _p(_num(ch.get("totalDisconnectEvents"), 0)),
+                _p(_num(ch.get("avgStrength"), 1)),
+            ])
+        ct = Table(channel_rows, colWidths=[_CONTENT_W / 5] * 5, repeatRows=1)
+        ct.setStyle(
             TableStyle(
                 [
                     ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
@@ -443,96 +498,61 @@ def build_report_pdf(
                 ]
             )
         )
-        story.append(t)
-    else:
-        story.append(_not_available("לא נרשמו אירועים בגיחה זו."))
-    story.append(PageBreak())
+        block.append(ct)
+        sat_sats = comms.get("sat", {}).get("avgSatellites")
+        if sat_sats is not None:
+            block.append(Spacer(1, 6))
+            block.append(_p(f"מספר לווינים ממוצע (לוויני): {_num(sat_sats, 1)}", "note"))
 
-    # --- Section 3: Communications ------------------------------------------
-    # Same per-channel breakdown, and same comms_stats.py output, as the
-    # on-screen Comms tab — no separate calculation to keep in sync.
-    story += _section_heading(3, "תקשורת")
-    channel_rows = [
-        [_p("ערוץ", "note"), _p("ניתוקים ממושכים", "note"), _p("איכות הקשר", "note"),
-         _p("סה״כ אירועי ניתוק", "note"), _p("עוצמה ממוצעת", "note")],
-    ]
-    for key, label in (("main", "ראשי"), ("secondary", "משני"), ("sat", "לוויני")):
-        ch = comms.get(key, {})
-        channel_rows.append([
-            _p(label),
-            _p(_num(ch.get("sustainedDisconnectCount"), 0)),
-            _p(_num(ch.get("qualityPct"), 1, "%")),
-            _p(_num(ch.get("totalDisconnectEvents"), 0)),
-            _p(_num(ch.get("avgStrength"), 1)),
-        ])
-    ct = Table(channel_rows, colWidths=[_CONTENT_W / 5] * 5, repeatRows=1)
-    ct.setStyle(
-        TableStyle(
-            [
-                ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
-                ("LINEBELOW", (0, 0), (-1, 0), 1, colors.black),
-                ("LINEBELOW", (0, 1), (-1, -1), 0.3, _LINE_GRAY),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-            ]
-        )
-    )
-    story.append(ct)
-    sat_sats = comms.get("sat", {}).get("avgSatellites")
-    if sat_sats is not None:
-        story.append(Spacer(1, 6))
-        story.append(_p(f"מספר לווינים ממוצע (לוויני): {_num(sat_sats, 1)}", "note"))
+        block += _chart_block(next_fig(), images.get("comms"), "איכות ערוצי תקשורת לאורך זמן")
 
-    story += _chart_block(next_fig(), images.get("comms"), "איכות ערוצי תקשורת לאורך זמן")
+        # One connectivity trail per communication method: the same route each
+        # time, with that method's own outages drawn heavy. A single combined map
+        # could only ever speak for one of the three.
+        comms_maps = [
+            ("commsMapMain", "ראשי"),
+            ("commsMapSecondary", "משני"),
+            ("commsMapSat", "לוויני"),
+        ]
+        drawn_any = False
+        for key, label in comms_maps:
+            if images.get(key):
+                block += _chart_block(
+                    next_fig(), images.get(key), f"מסלול קישוריות — {label}", max_height=80 * mm
+                )
+                drawn_any = True
+        if drawn_any:
+            block.append(_p("קו עבה מסמן קטעים שבהם הקישור היה מנותק.", "caption"))
+        sections.append(("תקשורת", block))
 
-    # One connectivity trail per communication method: the same route each
-    # time, with that method's own outages drawn heavy. A single combined map
-    # could only ever speak for one of the three.
-    comms_maps = [
-        ("commsMapMain", "ראשי"),
-        ("commsMapSecondary", "משני"),
-        ("commsMapSat", "לוויני"),
-    ]
-    drawn_any = False
-    for key, label in comms_maps:
-        if images.get(key):
-            story += _chart_block(
-                next_fig(), images.get(key), f"מסלול קישוריות — {label}", max_height=80 * mm
-            )
-            drawn_any = True
-    if drawn_any:
-        story.append(_p("קו עבה מסמן קטעים שבהם הקישור היה מנותק.", "caption"))
-
-    # --- Section 4: Personal dashboard ---------------------------------------
+    # --- Personal dashboard ---------------------------------------------------
     # The viewer's own cards, rebuilt from their configuration rather than
     # screenshotted — KPIs and tables arrive as values so they print as crisp,
-    # selectable text, and only graphs are images.
+    # selectable text, and only graphs are images. Omitted entirely (not just
+    # emptied) when there are no cards, same as before chapter selection
+    # existed — an empty dashboard isn't a section worth a heading and a page.
     cards = dashboard or []
-    if cards:
-        story.append(PageBreak())
-        story += _section_heading(4, "דאשבורד אישי")
-
+    if "personaldashboard" in selected and cards:
+        block = []
         kpis = [c for c in cards if c.get("kind") == "kpi"]
         if kpis:
-            story.append(_stat_table([(c.get("title") or c.get("subLabel") or "—",
+            block.append(_stat_table([(c.get("title") or c.get("subLabel") or "—",
                                        f'{c.get("value", "—")}') for c in kpis]))
-            story.append(Spacer(1, 4))
+            block.append(Spacer(1, 4))
             for c in kpis:
-                story.append(_p(f'{c.get("title", "")} — {c.get("subLabel", "")}', "caption"))
+                block.append(_p(f'{c.get("title", "")} — {c.get("subLabel", "")}', "caption"))
 
         for card in cards:
             kind = card.get("kind")
             if kind == "graph" and card.get("image"):
-                story += _chart_block(next_fig(), card.get("image"), card.get("title") or "גרף")
+                block += _chart_block(next_fig(), card.get("image"), card.get("title") or "גרף")
             elif kind == "table":
                 columns = card.get("columns") or []
                 rows = card.get("rows") or []
                 if not columns:
                     continue
-                story.append(Spacer(1, 6))
-                story.append(_p(card.get("title") or "טבלה", "figure_title"))
+                block.append(Spacer(1, 6))
+                block.append(_p(card.get("title") or "טבלה", "figure_title"))
                 data = [[_p(str(c), "note") for c in columns]]
                 for row in rows:
                     data.append([_p(str(v)) for v in row])
@@ -551,14 +571,21 @@ def build_report_pdf(
                         ]
                     )
                 )
-                story.append(t_card)
-                total = card.get("totalRows")
-                if isinstance(total, int) and total > len(rows):
-                    story.append(_p(f"מדגם של {len(rows)} שורות מתוך {total:,}", "caption"))
+                block.append(t_card)
+                total_rows = card.get("totalRows")
+                if isinstance(total_rows, int) and total_rows > len(rows):
+                    block.append(_p(f"מדגם של {len(rows)} שורות מתוך {total_rows:,}", "caption"))
             elif kind == "missing":
-                story.append(Spacer(1, 6))
-                story.append(_p(card.get("title") or "—", "figure_title"))
-                story.append(_not_available(f'העמודה אינה קיימת בגיחה זו: {card.get("note", "—")}'))
+                block.append(Spacer(1, 6))
+                block.append(_p(card.get("title") or "—", "figure_title"))
+                block.append(_not_available(f'העמודה אינה קיימת בגיחה זו: {card.get("note", "—")}'))
+        sections.append(("דאשבורד אישי", block))
+
+    for i, (title, block) in enumerate(sections, start=1):
+        if i > 1:
+            story.append(PageBreak())
+        story += _section_heading(i, title)
+        story += block
 
     doc.build(story, onFirstPage=_draw_first_page, onLaterPages=lambda c, d: _draw_later_page(c, d, meta))
     return buf.getvalue()

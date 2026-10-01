@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FlightDebriefRole, ProfileCsvResponse, ProfiledColumn, RoleBounds } from '../../lib/apiTypes';
+import type { PlatformType } from '../../lib/types';
 import { ColumnCombobox } from './ColumnCombobox';
 import { displayName, fetchColumnDisplayNames, type ColumnDisplayNames } from '../../lib/columnDisplayNames';
 import { fetchColumnThresholds, saveColumnThresholds } from '../../lib/api';
@@ -7,12 +8,19 @@ import { fetchColumnThresholds, saveColumnThresholds } from '../../lib/api';
 /** Sentinel for "this role has no column in this file". */
 const UNMAPPED = '';
 
+/** The only two roles a unit toggle applies to — see column_mapping_store.py's
+ * ALTITUDE_UNIT_ROLE_IDS (kept in sync by hand; small and stable enough that a
+ * shared constant across languages isn't worth the extra plumbing). */
+const ALTITUDE_UNIT_ROLE_IDS = new Set(['altitude', 'altitudeGps']);
+
 export type ColumnMappingResult = {
   roleByColumn: Record<string, string>;
   ignoredColumns: string[];
+  altitudeUnitByRole: Record<string, string>;
 };
 
 type Props = {
+  platform: PlatformType;
   profile: ProfileCsvResponse;
   /** Called with the finished wiring — saves it server-side. */
   onConfirm: (mapping: ColumnMappingResult) => void;
@@ -38,12 +46,12 @@ type Props = {
  * list is for columns that should be dropped entirely.
  */
 export function ColumnMappingDialog({
-  profile, onConfirm, busy, error,
+  platform, profile, onConfirm, busy, error,
 }: Props) {
   const { roles, columns, savedMapping } = profile;
 
   const [names, setNames] = useState<ColumnDisplayNames>({});
-  useEffect(() => { fetchColumnDisplayNames().then(setNames); }, []);
+  useEffect(() => { fetchColumnDisplayNames(platform).then(setNames); }, [platform]);
 
   // Min/max limits (see "חריגות בגיחה") are an admin-only concept, edited
   // right here alongside the mapping since both are keyed by role — kept in
@@ -58,8 +66,8 @@ export function ColumnMappingDialog({
   const [thresholdsSaved, setThresholdsSaved] = useState(false);
   const [thresholdsError, setThresholdsError] = useState<string | null>(null);
   useEffect(() => {
-    fetchColumnThresholds().then((t) => setThresholds(t.thresholdsByRole));
-  }, []);
+    fetchColumnThresholds(platform).then((t) => setThresholds(t.thresholdsByRole));
+  }, [platform]);
 
   const setBound = (roleId: string, key: 'min' | 'max', raw: string) => {
     const value = raw.trim() === '' ? null : Number(raw);
@@ -73,7 +81,7 @@ export function ColumnMappingDialog({
   const saveThresholds = async () => {
     setThresholdsBusy(true); setThresholdsError(null); setThresholdsSaved(false);
     try {
-      const saved = await saveColumnThresholds(thresholds);
+      const saved = await saveColumnThresholds(thresholds, platform);
       setThresholds(saved.thresholdsByRole);
       setThresholdsSaved(true);
     } catch (e) {
@@ -108,6 +116,13 @@ export function ColumnMappingDialog({
 
   const [ignored, setIgnored] = useState<Set<string>>(
     () => new Set(savedMapping?.ignoredColumns?.filter((c) => columnByName.has(c)) ?? []),
+  );
+
+  // "m" for an altitude role whose source reports meters instead of the app's
+  // own feet — converted once at parse time (see METERS_TO_FEET in
+  // parse_flights_from_csv.py). Absent means "already feet", the default.
+  const [altitudeUnitByRole, setAltitudeUnitByRole] = useState<Record<string, string>>(
+    () => savedMapping?.altitudeUnitByRole ?? {},
   );
   const [showOnlyMapped, setShowOnlyMapped] = useState(false);
 
@@ -185,7 +200,7 @@ export function ColumnMappingDialog({
     for (const [roleId, column] of Object.entries(columnByRole)) {
       if (column) out[column] = roleId;
     }
-    onConfirm({ roleByColumn: out, ignoredColumns: [...ignored] });
+    onConfirm({ roleByColumn: out, ignoredColumns: [...ignored], altitudeUnitByRole });
     void saveThresholds();
   };
 
@@ -240,7 +255,7 @@ export function ColumnMappingDialog({
             <tr>
               <th className="cm-th-role">שדה במערכת</th>
               <th className="cm-th-col">עמודה בקובץ</th>
-              <th className="cm-th-sample">דוגמה מהנתונים</th>
+              <th className="cm-th-unit">יחידת מקור</th>
               <th className="cm-th-min">מינימום</th>
               <th className="cm-th-max">מקסימום</th>
             </tr>
@@ -248,19 +263,14 @@ export function ColumnMappingDialog({
           <tbody>
             {visibleRoles.map((role) => {
               const picked = columnByRole[role.id] ?? UNMAPPED;
-              const profileForPicked = picked ? columnByName.get(picked) : undefined;
               return (
-                <tr
-                  key={role.id}
-                  className={`${role.required && !picked ? 'cm-row-missing' : ''} ${picked ? 'cm-row-mapped' : ''}`}
-                >
+                <tr key={role.id}>
                   <td className="cm-cell-role">
                     <div className="cm-role-label">
                       {role.required && <span className="cm-required">★</span>}
                       {role.label}
                       {role.unit && <span className="cm-role-unit"> ({role.unit})</span>}
                     </div>
-                    <div className="cm-role-id">{role.id}</div>
                     {role.description && <div className="cm-role-desc">{role.description}</div>}
                   </td>
                   <td className="cm-cell-col">
@@ -277,17 +287,24 @@ export function ColumnMappingDialog({
                       }}
                     />
                   </td>
-                  <td className="cm-cell-sample">
-                    {profileForPicked ? (
-                      <>
-                        <div className="cm-sample-type">{profileForPicked.inferredType}</div>
-                        <div className="cm-sample-values" title={profileForPicked.examples.join(', ')}>
-                          {profileForPicked.examples.slice(0, 3).join(' · ') || '—'}
-                        </div>
-                      </>
-                    ) : (
-                      <span className="cm-sample-none">—</span>
-                    )}
+                  <td className="cm-cell-unit">
+                    {ALTITUDE_UNIT_ROLE_IDS.has(role.id) ? (
+                      <label className="cm-unit-toggle">
+                        <input
+                          type="checkbox"
+                          checked={altitudeUnitByRole[role.id] === 'm'}
+                          disabled={busy}
+                          onChange={(e) => {
+                            setAltitudeUnitByRole((prev) => {
+                              const next = { ...prev };
+                              if (e.target.checked) next[role.id] = 'm'; else delete next[role.id];
+                              return next;
+                            });
+                          }}
+                        />
+                        מטרים
+                      </label>
+                    ) : <span className="cm-sample-none">—</span>}
                   </td>
                   <td className="cm-cell-min">
                     {role.dataType === 'numeric' ? (

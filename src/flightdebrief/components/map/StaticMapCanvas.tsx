@@ -54,6 +54,10 @@ const MAX_DOTS_PER_SEGMENT = 1500;
 // flown path, so it must never render as a normal continuous trail.
 const TIME_GAP_THRESHOLD_SEC = 3 * 60;
 
+// Dark grey rather than literal black - the map background (#10171f) is
+// already near-black, so true #000000 would be almost invisible against it.
+const TIME_GAP_LINE_COLOR = '#3a3a3a';
+
 // ---- Selected event-log marker ----
 
 const EVENT_MARKER_COLOR = '#ff0000';
@@ -64,6 +68,15 @@ const EVENT_MARKER_RADIUS = 11;
  * than this, but a flight fit to its full route (zoom 6-8 on a long flight)
  * is too far out to make a single point meaningful - this is the floor. */
 const EVENT_PAN_MIN_ZOOM = 12;
+
+// ---- Personal dashboard click-to-filter marker ----
+
+// chartTheme.ts's SELECTION_COLOR. The matching line on the graphs is a white
+// hairline rather than this blue - it has to sit quietly among the plotted
+// series - but on the map the marker is a dot on a photographic basemap, where
+// white would simply disappear.
+const SELECTION_MARKER_COLOR = '#38bdf8';
+const SELECTION_MARKER_RADIUS = 9;
 
 function formatGapDuration(sec: number): string {
   const totalMin = Math.round(sec / 60);
@@ -78,7 +91,27 @@ const SIGNAL_GOOD = '#2ecc71';
 const SIGNAL_MID = '#eab308';
 const SIGNAL_BAD = '#ef4444';
 const SIGNAL_MUTED = '#4b5d76';
-const SECONDARY_GRAY = '#8fa3ba';
+// Was '#8fa3ba' — too close to the map's own dark palette to read at a glance.
+const SECONDARY_GRAY = '#22d3ee';
+// Pure, saturated red — deliberately more intense than SIGNAL_BAD, so a
+// too-few-satellites alert reads as a distinct, more urgent condition than
+// merely low signal quality (same reasoning as EVENT_MARKER_COLOR's own
+// "big and unmistakable" red elsewhere on this map).
+const SAT_COUNT_CRITICAL_COLOR = '#ff0000';
+const SAT_COUNT_CRITICAL_THRESHOLD = 4;
+
+/** channel3Quality is always a normalized 0/50/100 number by the time it
+ * reaches here (see _quality_column in parse_flights_from_csv.py — text
+ * "High"/"Medium"/"Low" and a signed -50/0/50 source are both converted to
+ * this same 0-100 scale server-side), so it's bucketed the same way any
+ * other quality percentage is, just with wide margins around the exact
+ * three expected values rather than tight equality checks. */
+function satQualityColor(q: number | null): { color: string; muted: boolean; label: string | null } {
+  if (q === null) return { color: SIGNAL_MUTED, muted: true, label: null };
+  if (q <= 25) return { color: SIGNAL_BAD, muted: false, label: 'נמוכה' };
+  if (q <= 75) return { color: SIGNAL_MID, muted: false, label: 'בינונית' };
+  return { color: SIGNAL_GOOD, muted: false, label: 'גבוהה' };
+}
 
 function isFailValue(raw: number | string | null | undefined): boolean {
   if (raw === null || raw === undefined) return false;
@@ -109,7 +142,7 @@ function angleRowHtml(label: string, angleDeg: number | null): string {
   return `<div style="display:flex;align-items:center;gap:4px;margin-top:2px">
     <span>${label}: ${angleDeg.toFixed(0)}°</span>
     <svg width="13" height="13" viewBox="0 0 16 16" style="transform:rotate(${angleDeg}deg)">
-      <path d="M8 1 L11.5 9 L8 6.8 L4.5 9 Z" fill="#e2e8f0"/>
+      <path d="M8 1 L11.5 9 L8 6.8 L4.5 9 Z" fill="#1e293b"/>
     </svg>
   </div>`;
 }
@@ -150,8 +183,10 @@ function buildCommsDotStyles(
   const strength = columnForRole(flight, 'channel1Quality');
   const secConn = columnForRole(flight, 'link2Loss');
   const satQuality = columnForRole(flight, 'channel3Quality');
+  const satellites = columnForRole(flight, 'gpsSatellites');
   const upperAngle = columnForRole(flight, 'antennaAngleUpper');
   const underAngle = columnForRole(flight, 'antennaAngleLower');
+  const onCol = columnForRole(flight, COMMS_ON_ROLE[mode]);
 
   const connectedStrengths = validIdx
     .filter((i) => !isFailValue(rawValueAt(mainConn, i)))
@@ -165,8 +200,8 @@ function buildCommsDotStyles(
     const mainFailed = isFailValue(rawValueAt(mainConn, i));
     const s = numericValueAt(strength, i);
     const alt = altitude[i];
-    const satRaw = rawValueAt(satQuality, i);
-    const satText = typeof satRaw === 'string' && satRaw.trim() ? satRaw : '—';
+    const satQ = satQualityColor(numericValueAt(satQuality, i));
+    const satCount = numericValueAt(satellites, i);
 
     let baseTooltip = `
       <div>עוצמת קליטה ראשית: ${s !== null ? s.toFixed(1) : '—'}</div>
@@ -175,7 +210,10 @@ function buildCommsDotStyles(
       ${angleRowHtml('זווית אנטנה תחתונה', numericValueAt(underAngle, i))}
     `;
     if (mode === 'sat') {
-      baseTooltip = `<div>איכות לוויין: ${satText}</div>` + baseTooltip;
+      baseTooltip = `
+        <div>איכות לוויין: ${satQ.label ?? '—'}</div>
+        <div>מספר לוויינים: ${satCount !== null ? satCount.toFixed(0) : '—'}</div>
+      ` + baseTooltip;
     }
 
     let color: string;
@@ -188,9 +226,28 @@ function buildCommsDotStyles(
       muted = secFailed;
       color = secFailed ? SIGNAL_MUTED : SECONDARY_GRAY;
     } else {
-      const q = typeof satRaw === 'string' ? satRaw.trim().toLowerCase() : '';
-      color = q === 'high' ? SIGNAL_GOOD : q === 'medium' ? SIGNAL_MID : q === 'low' ? SIGNAL_BAD : SIGNAL_MUTED;
-      muted = color === SIGNAL_MUTED;
+      color = satQ.color;
+      muted = satQ.muted;
+    }
+
+    // Too few satellites for a reliable fix overrides the ordinary
+    // quality-based color — a distinct, more urgent red than SIGNAL_BAD
+    // (used for merely low signal quality), since a sub-4-satellite fix is a
+    // navigation-accuracy concern regardless of how good the link otherwise
+    // reads. Sat tab only — main/secondary have no satellite-count concept.
+    if (mode === 'sat' && satCount !== null && satCount < SAT_COUNT_CRITICAL_THRESHOLD) {
+      color = SAT_COUNT_CRITICAL_COLOR;
+      muted = false;
+    }
+
+    // Deliberately-off overrides everything above (including the low-satellite
+    // alert) — same neutral grey as "no data", but the tooltip still says
+    // which one it actually was.
+    const off = isKnownOff(onCol, i);
+    if (off) {
+      color = SIGNAL_MUTED;
+      muted = true;
+      baseTooltip = `<div>הערוץ כבוי</div>` + baseTooltip;
     }
 
     styles.set(i, { color, muted, tooltipHtml: baseTooltip });
@@ -207,6 +264,29 @@ const COMMS_CONN_ROLE: Record<CommsSubTab, string> = {
   secondary: 'link2Loss',
   sat: 'satLinkLoss',
 };
+
+// Whether the channel was even switched on at that sample (see comms_stats.py
+// for the same on/off-aware fix on the "איכות הקשר" percentage). The loss
+// flag above reads "1" during a deliberate OFF period too — without this, a
+// point where the channel was simply off is indistinguishable from one where
+// it genuinely failed, both on the map and in the quality stat.
+const COMMS_ON_ROLE: Record<CommsSubTab, string> = {
+  main: 'mainCommOn',
+  secondary: 'secondaryCommOn',
+  sat: 'satCommOn',
+};
+
+/** True only when an "on" column is actually mapped AND says this sample was
+ * off — distinguishing "known off" from "no on/off signal available", which
+ * must fall through to the old loss-flag-only behavior unchanged. */
+function isKnownOff(onCol: FlightDebriefColumnEntry | null, i: number): boolean {
+  if (!onCol) return false;
+  const raw = rawValueAt(onCol, i);
+  if (raw === null) return false;
+  const s = typeof raw === 'number' ? String(raw) : raw.trim().toLowerCase();
+  if (s === '') return false;
+  return !(s === '1' || s === 'true');
+}
 
 /** Per-sample dot colour for a comms sub-tab.
  *
@@ -243,9 +323,14 @@ export function buildRouteSegments(
  * gap - since the currently-viewed channel had no signal there. */
 export function buildCommsBlankSet(mode: CommsSubTab, validIdx: number[], flight: FlightDebriefBundle): Set<number> {
   const conn = columnForRole(flight, COMMS_CONN_ROLE[mode]);
+  const on = columnForRole(flight, COMMS_ON_ROLE[mode]);
   const blank = new Set<number>();
   for (const i of validIdx) {
-    if (isFailValue(rawValueAt(conn, i))) blank.add(i);
+    // A deliberately-off point is a real GPS fix with nothing to say about
+    // this channel — shown (see buildCommsDotStyles' muted-grey override
+    // below), not treated as a gap the way a genuine failure is. Only blank
+    // it when the channel was actually meant to be live.
+    if (isFailValue(rawValueAt(conn, i)) && !isKnownOff(on, i)) blank.add(i);
   }
   return blank;
 }
@@ -267,13 +352,25 @@ type Props = {
    * onto the configured basemaps, so the PDF export can temporarily force a
    * specific one (see mapWmsLayer.ts's MapLayerHandle). */
   onMapReady?: (map: LeafletMap | null, layers: MapLayerHandle | null) => void;
+  /** The personal dashboard's selected instant (from clicking a graph or the
+   * map itself) — draws a marker at that time's nearest fix. Null/undefined
+   * draws nothing. */
+  selectedTimeSec?: number | null;
+  /** When given, clicking anywhere on the map resolves to the geographically
+   * nearest real fix and reports ITS timestamp — the map's half of the
+   * personal dashboard's click-to-filter. Undefined leaves the map exactly as
+   * inert to clicks as it always was (used on every tab but the dashboard). */
+  onSelectTime?: (timeSec: number) => void;
 };
 
-export function StaticMapCanvas({ flight, commsMode = null, selectedEvent = null, onMapReady }: Props) {
+export function StaticMapCanvas({
+  flight, commsMode = null, selectedEvent = null, onMapReady, selectedTimeSec = null, onSelectTime,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const routeLayerRef = useRef<LayerGroup | null>(null);
   const eventLayerRef = useRef<LayerGroup | null>(null);
+  const selectionLayerRef = useRef<LayerGroup | null>(null);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -354,11 +451,14 @@ export function StaticMapCanvas({ flight, commsMode = null, selectedEvent = null
 
     // Consecutive rendered samples whose timestamps jump by more than the
     // threshold, OR that have one or more comms-blanked samples removed
-    // between them, are not a real flown path across that stretch: no line
-    // is drawn across it, just a gap in the trail. Only a genuine timestamp
-    // gap gets an explanatory tooltip on its bounding dots.
+    // between them, are not a real flown path across that stretch: the normal
+    // colored trail never bridges it. A genuine timestamp gap (not a
+    // comms-blank one - that's a different, deliberate omission) instead gets
+    // its own short straight-line connector in a dedicated gap color, drawn
+    // separately below, plus an explanatory tooltip on its bounding dots.
     const gapBreakAfter = new Set<number>();
     const gapDurationByIdx = new Map<number, number>();
+    const timeGapPairs: [number, number][] = [];
     for (let k = 0; k < renderIdx.length - 1; k++) {
       const a = renderIdx[k];
       const b = renderIdx[k + 1];
@@ -370,6 +470,7 @@ export function StaticMapCanvas({ flight, commsMode = null, selectedEvent = null
           const dur = timeSec[b] - timeSec[a];
           gapDurationByIdx.set(a, dur);
           gapDurationByIdx.set(b, dur);
+          timeGapPairs.push([a, b]);
         }
       }
     }
@@ -428,9 +529,25 @@ export function StaticMapCanvas({ flight, commsMode = null, selectedEvent = null
         if (gapDuration !== undefined) {
           dot.bindTooltip(`אין נתונים במשך ${formatGapDuration(gapDuration)}`, { sticky: true });
         } else if (commsStyle?.tooltipHtml) {
-          dot.bindTooltip(commsStyle.tooltipHtml, { sticky: true, direction: 'top' });
+          // `direction: 'top'` was fighting `sticky: true` — that combination
+          // is meant for a tooltip anchored to a fixed point, and Leaflet's
+          // offset math for it doesn't apply cleanly to one that's supposed
+          // to follow the cursor, which is what made it sit visibly left of
+          // the actual pointer. Leaving direction unset lets Leaflet pick
+          // sticky-appropriate positioning on its own.
+          dot.bindTooltip(commsStyle.tooltipHtml, { sticky: true });
         }
       }
+    }
+
+    // A genuine timestamp gap (>3min) gets its own straight connector in a
+    // dedicated dark-grey color, instead of just a break in the trail - drawn
+    // once per gap here, independent of the segment loop above, so it's never
+    // duplicated or skipped at a flight-phase/mode boundary.
+    for (const [a, b] of timeGapPairs) {
+      new Polyline([[lat[a], lon[a]], [lat[b], lon[b]]], {
+        color: TIME_GAP_LINE_COLOR, weight: commsMode ? 1.5 : 2.5, opacity: 0.85, lineCap: 'round', interactive: false,
+      }).addTo(group);
     }
 
     const allPts = validIdx.map((i): [number, number] => [lat[i], lon[i]]);
@@ -498,6 +615,60 @@ export function StaticMapCanvas({ flight, commsMode = null, selectedEvent = null
     // view doesn't yank the operator back out to a fixed zoom level.
     map.setView(markerLatLng, Math.max(map.getZoom(), EVENT_PAN_MIN_ZOOM), { animate: true });
   }, [flight, selectedEvent]);
+
+  // Personal dashboard click-to-filter, map half: clicking anywhere resolves
+  // to the geographically nearest real fix (not the nearest to the click in
+  // time — the operator is pointing at a place on the route) and reports
+  // that fix's own timestamp. Most dots are non-interactive (see the perf
+  // note above the route-drawing loop), so this listens on the map itself
+  // rather than requiring a click to land exactly on a rendered dot.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !flight || !onSelectTime) return;
+    const { lat, lon, timeSec } = flight.raw;
+
+    const handleClick = (e: { latlng: { distanceTo: (p: [number, number]) => number } }) => {
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      for (let i = 0; i < lat.length; i++) {
+        if (!Number.isFinite(lat[i]) || !Number.isFinite(lon[i])) continue;
+        const dist = e.latlng.distanceTo([lat[i], lon[i]]);
+        if (dist < bestDist) { bestDist = dist; bestIdx = i; }
+      }
+      if (bestIdx >= 0) onSelectTime(timeSec[bestIdx]);
+    };
+    map.on('click', handleClick);
+    return () => { map.off('click', handleClick); };
+  }, [flight, onSelectTime]);
+
+  // Personal dashboard click-to-filter, marker half: a marker at the fix
+  // nearest the selected instant — same blue as the matching line drawn on
+  // every dashboard graph. Deliberately does not pan/zoom on its own (unlike
+  // the event marker above): this fires on every graph click too, and the
+  // clicked point is generally already on screen.
+  useEffect(() => {
+    const map = mapRef.current;
+    selectionLayerRef.current?.remove();
+    selectionLayerRef.current = null;
+    if (!map || !flight || selectedTimeSec === null) return;
+
+    const { lat, lon, timeSec } = flight.raw;
+    let markerIdx: number | null = null;
+    let bestDiff = Infinity;
+    for (let i = 0; i < timeSec.length; i++) {
+      if (!Number.isFinite(lat[i]) || !Number.isFinite(lon[i])) continue;
+      const diff = Math.abs(timeSec[i] - selectedTimeSec);
+      if (diff < bestDiff) { bestDiff = diff; markerIdx = i; }
+    }
+    if (markerIdx === null) return;
+
+    const group = new LayerGroup().addTo(map);
+    new CircleMarker([lat[markerIdx], lon[markerIdx]], {
+      radius: SELECTION_MARKER_RADIUS, color: '#ffffff', weight: 2,
+      fillColor: SELECTION_MARKER_COLOR, fillOpacity: 1,
+    }).addTo(group);
+    selectionLayerRef.current = group;
+  }, [flight, selectedTimeSec]);
 
   return (
     <div className="map-root">

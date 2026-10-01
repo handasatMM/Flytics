@@ -1,11 +1,12 @@
 import type { Bbox } from '../../lib/types';
 
-export type PlatformType = 'fixedWing' | 'rotary' | 'jet';
+export type PlatformType = 'fixedWing' | 'rotary' | 'jet' | 'sahron';
 
 export const PLATFORM_LABELS: Record<PlatformType, string> = {
   fixedWing: 'כוכב',
   rotary: 'שובל',
   jet: 'זיק',
+  sahron: 'סהרון',
 };
 
 /** Blank when the platform genuinely isn't known (no platform-type column in

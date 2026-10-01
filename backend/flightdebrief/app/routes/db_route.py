@@ -23,7 +23,7 @@ from __future__ import annotations
 import time
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Query
 from starlette.concurrency import run_in_threadpool
 
 from app.lib.applog import log
@@ -48,6 +48,12 @@ MAX_RANGE_DAYS = 366
 # Only this platform has data behind it today. The UI disables the others; this
 # rejects them too, so the screen is the convenience and not the only guard.
 SUPPORTED_PLATFORMS = {"rotary"}
+
+# Separate from SUPPORTED_PLATFORMS above: this one gates "has a DB connection
+# whose columns can be profiled," not "has real search/load data" — deliberately
+# excludes sahron, which has no DB connection at all (its column sample comes
+# from an uploaded CSV instead, via POST /api/flightdebrief/profile).
+DB_PROFILE_PLATFORMS = {"fixedWing", "rotary", "jet"}
 
 # Rows read when profiling columns for the mapping screen. Only enough to infer
 # each column's type and show a few example values — never the whole flight.
@@ -283,7 +289,7 @@ async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
             row_count=row_count,
             file_name=f"{payload.get('tailNumber')} · {payload.get('sessionNumber')}",
             platform_type_override=platform or None,
-            saved_mapping=load_mapping(),
+            saved_mapping=load_mapping(platform or "rotary"),
             source_total_row_count=total_row_count,
         )
         tp_parse = time.perf_counter()
@@ -301,12 +307,12 @@ async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
     return {"flights": result}
 
 
-def _roles_and_saved_mapping_tail() -> dict[str, object]:
+def _roles_and_saved_mapping_tail(platform: str) -> dict[str, object]:
     """The two parts of a profile response that must always be freshly
     computed, never cached alongside the column sample — a remembered sample
     would otherwise show a stale role list after fd_roles.py changes, or a
     stale wiring status after the mapping is edited from the other tab."""
-    saved = load_mapping()
+    saved = load_mapping(platform)
     return {
         "roles": [
             {
@@ -339,6 +345,10 @@ async def profile_from_db(payload: dict = Body(...)) -> dict[str, object]:
     same saved sample afterward via GET .../db/profile-sample, instead of
     each needing its own fresh database round trip.
     """
+    platform = str(payload.get("platformType") or "rotary").strip()
+    if platform not in DB_PROFILE_PLATFORMS:
+        raise HttpError(400, "UNSUPPORTED_PLATFORM", f'Platform "{platform}" has no database connection to profile.')
+
     config = load_config()
     if not config.configured:
         raise HttpError(
@@ -379,7 +389,7 @@ async def profile_from_db(payload: dict = Body(...)) -> dict[str, object]:
         for p in profiles
     ]
 
-    save_column_sample(SavedColumnSample(
+    save_column_sample(platform, SavedColumnSample(
         file_name=file_name, encoding_used="utf-8", row_count=row_count, headers=headers, columns=columns,
     ))
 
@@ -389,16 +399,16 @@ async def profile_from_db(payload: dict = Body(...)) -> dict[str, object]:
         "rowCount": row_count,
         "headers": headers,
         "columns": columns,
-        **_roles_and_saved_mapping_tail(),
+        **_roles_and_saved_mapping_tail(platform),
     }
 
 
 @router.get("/api/flightdebrief/db/profile-sample")
-async def profile_sample() -> dict[str, object]:
+async def profile_sample(platform: str = Query("rotary")) -> dict[str, object]:
     """The last-saved column sample (see db/profile above), or `null` if
     columns have never been read yet — lets both admin tabs start from the
     same one-time read without hitting the database again."""
-    sample = load_column_sample()
+    sample = load_column_sample(platform)
     if sample is None:
         return {"profile": None}
     return {
@@ -408,7 +418,7 @@ async def profile_sample() -> dict[str, object]:
             "rowCount": sample.row_count,
             "headers": sample.headers,
             "columns": sample.columns,
-            **_roles_and_saved_mapping_tail(),
+            **_roles_and_saved_mapping_tail(platform),
         },
     }
 

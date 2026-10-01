@@ -50,11 +50,29 @@ async def report_pdf(body: dict[str, Any] = Body(...)) -> Response:
     if not isinstance(dashboard, list):
         raise HttpError(400, "INVALID_BODY", '"dashboard" must be a list of card objects.')
 
+    # Which report sections the operator checked in the chapters dropdown
+    # (see pdfExport.ts's ReportChapter). Absent entirely (an older client, or
+    # a direct API call) means "everything" — build_report_pdf's own default.
+    chapters = body.get("chapters")
+    if chapters is not None and not (isinstance(chapters, list) and all(isinstance(c, str) for c in chapters)):
+        raise HttpError(400, "INVALID_BODY", '"chapters" must be a list of strings.')
+
+    # Base titles for the altitude/speed/battery charts — a translated column
+    # name (see pdfExport.ts's ReportChartTitles) when the admin set one for
+    # this flight's own mapping, the fixed Hebrew name otherwise. Absent
+    # entirely (an older client, or a direct API call) falls back to
+    # build_report_pdf's own fixed captions.
+    chart_titles = body.get("chartTitles")
+    if chart_titles is not None and not (
+        isinstance(chart_titles, dict) and all(isinstance(v, str) for v in chart_titles.values())
+    ):
+        raise HttpError(400, "INVALID_BODY", '"chartTitles" must be an object of strings.')
+
     # reportlab's page-building is synchronous CPU work — off the event loop
     # for the same reason as the DB/import routes (see db_route.py's module
     # docstring): otherwise it blocks every other request this pod has to
     # answer, health checks included, for as long as it takes to run.
-    pdf_bytes = await run_in_threadpool(build_report_pdf, flight, images, dashboard)
+    pdf_bytes = await run_in_threadpool(build_report_pdf, flight, images, dashboard, chapters, chart_titles)
 
     tail = (flight.get("meta") or {}).get("tailNumber", "flight")
     date = (flight.get("meta") or {}).get("date", "")

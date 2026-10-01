@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="268 224 798 716">
+  <defs>
+    <linearGradient id="ring" x1="0.62" y1="0" x2="0.38" y2="1">
+      <stop offset="0" stop-color="#0043fb"/>
+      <stop offset="0.5" stop-color="#005cfe"/>
+      <stop offset="1" stop-color="#0b86ff"/>
+    </linearGradient>
+    <linearGradient id="legGrad" gradientUnits="userSpaceOnUse" x1="828" y1="760" x2="1011" y2="907">
+      <stop offset="0" stop-color="#0a6cff"/>
+      <stop offset="1" stop-color="#1f8dff"/>
+    </linearGradient>
+
+    <!-- The radar arcs are brightest where they emerge on the left and fade
+         out toward the upper right. One gradient in user space fades them all
+         consistently by x, which is what the artwork does. -->
+    <linearGradient id="arcFade" gradientUnits="userSpaceOnUse" x1="370" y1="0" x2="790" y2="0">
+      <stop offset="0" stop-color="#22d7ff" stop-opacity="1"/>
+      <stop offset="0.55" stop-color="#22d7ff" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#22d7ff" stop-opacity="0.35"/>
+    </linearGradient>
+
+    <linearGradient id="trailWhite" gradientUnits="userSpaceOnUse" x1="430" y1="880" x2="900" y2="820">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.45" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#a9d6f6"/>
+    </linearGradient>
+    <linearGradient id="trailBlue" gradientUnits="userSpaceOnUse" x1="495" y1="700" x2="890" y2="435">
+      <stop offset="0" stop-color="#0a4fe0" stop-opacity="0"/>
+      <stop offset="0.3" stop-color="#0d5cf5"/>
+      <stop offset="1" stop-color="#1f8dff"/>
+    </linearGradient>
+    <linearGradient id="trailCyan" gradientUnits="userSpaceOnUse" x1="400" y1="880" x2="800" y2="460">
+      <stop offset="0" stop-color="#00c8ff"/>
+      <stop offset="0.5" stop-color="#22d7ff"/>
+      <stop offset="1" stop-color="#7fe6ff"/>
+    </linearGradient>
+
+    <linearGradient id="wingGrad" gradientUnits="userSpaceOnUse" x1="719" y1="449" x2="1055" y2="331">
+      <stop offset="0" stop-color="#dbe7f5"/>
+      <stop offset="0.4" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="bodyGrad" gradientUnits="userSpaceOnUse" x1="811" y1="582" x2="1055" y2="331">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef5ff"/>
+    </linearGradient>
+  </defs>
+
+  <!-- ===== Q ring: centre (628, 583.4), centreline R 327.2, stroke 50.5 ===== -->
+  <g fill="none" stroke="url(#ring)" stroke-width="50.5">
+    <path d="M 329.1 716.5 A 327.2 327.2 0 0 1 851.2 344.2"/>
+    <path d="M 922.1 440.0 A 327.2 327.2 0 0 1 911.4 747.0"/>
+  </g>
+
+  <!-- ===== Q leg: five-vertex chevron, contour-traced from the artwork.
+       (903,800) is a shallow concave notch on the inner edge. ===== -->
+  <path d="M 881 743 L 828 802 L 932 907 L 1011 907 L 903 800 Z" fill="url(#legGrad)"/>
+
+  <!-- ===== radar: four arcs at R 67/125/188/255, each a different weight,
+       all fading out toward the upper right ===== -->
+  <g fill="none" stroke="url(#arcFade)" stroke-linecap="round">
+    <path stroke-width="5"   d="M 386.9 666.4 A 255 255 0 0 1 795.3 390.9"/>
+    <path stroke-width="3"   d="M 446.4 632.1 A 188 188 0 0 1 722.0 420.6"/>
+    <path stroke-width="2.2" d="M 504.2 600.8 A 125 125 0 0 1 674.8 467.5"/>
+    <path stroke-width="2"   d="M 565.0 560.5 A  67  67 0 0 1 657.4 523.2"/>
+  </g>
+  <!-- sweep tick at the top of the outer arc, and the marker tick on the
+       big blip at (446,407) -->
+  <g fill="none" stroke="#22d7ff" stroke-linecap="round">
+    <path stroke-width="9" d="M 629 309 L 629 349"/>
+    <path stroke-width="7" d="M 446 407 L 431 392"/>
+  </g>
+  <g fill="#22d7ff">
+    <circle cx="446" cy="407" r="14"/>
+    <circle cx="397" cy="476" r="11"/>
+    <circle cx="630" cy="396" r="13"/>
+    <circle cx="629" cy="459" r="12"/>
+    <circle cx="628" cy="516" r="10"/>
+    <circle cx="492" cy="452" r="6"/>
+    <circle cx="537" cy="499" r="7"/>
+    <circle cx="579" cy="537" r="5"/>
+    <circle cx="501" cy="575" r="5"/>
+  </g>
+
+  <!-- ===== bar pins ===== -->
+  <g stroke="#22d7ff" stroke-width="7.5" fill="none">
+    <path d="M 521 786 V 920"/>
+    <path d="M 561 824 V 925"/>
+    <path d="M 598 760 V 928"/>
+    <path d="M 637 703 V 928"/>
+    <path d="M 675 784 V 925"/>
+    <path d="M 713 732 V 922"/>
+    <path d="M 750 642 V 915"/>
+    <path d="M 788 701 V 905"/>
+    <path d="M 826 738 V 885"/>
+  </g>
+  <g fill="#22d7ff">
+    <circle cx="521" cy="786" r="10"/><circle cx="561" cy="824" r="10"/>
+    <circle cx="598" cy="760" r="10"/><circle cx="637" cy="703" r="11"/>
+    <circle cx="675" cy="784" r="10"/><circle cx="713" cy="732" r="10"/>
+    <circle cx="750" cy="642" r="11"/><circle cx="788" cy="701" r="10"/>
+    <circle cx="826" cy="738" r="10"/>
+  </g>
+
+  <!-- ===== swoosh: three parallel ribbons.
+       Cyan runs outermost and tapers to a point at (437,894); a narrow blue
+       accent sits between it and the white, but only over the upper run —
+       it has faded out by the time the curve reaches the bottom left. ===== -->
+  <path d="M 790 455 Q 660 530 550 607 Q 402 713 348 796 Q 334 852 437 894"
+        fill="none" stroke="url(#trailCyan)" stroke-width="44" stroke-linecap="round"/>
+  <path d="M 890 435 Q 765 505 670 560 Q 570 620 495 700"
+        fill="none" stroke="url(#trailBlue)" stroke-width="19" stroke-linecap="round"/>
+  <path d="M 855 492 Q 700 560 560 650 Q 442 730 423 826 Q 418 893 560 906
+           Q 702 919 814 876 Q 863 855 897 830"
+        fill="none" stroke="url(#trailWhite)" stroke-width="50"/>
+
+  <!-- ===== paper plane: two facets, contour-traced. They meet at (897,430)
+       and open out to the lower left, and the blue ribbon shows through that
+       V — which is what gives the dart its fold. ===== -->
+  <path d="M 1055 331 L 894 478 L 811 582 L 814 512 L 897 430 Z" fill="url(#bodyGrad)"/>
+  <path d="M 1055 331 L 897 430 L 790 475 L 719 449 Z" fill="url(#wingGrad)"/>
+</svg>

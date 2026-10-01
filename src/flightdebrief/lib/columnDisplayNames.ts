@@ -5,23 +5,26 @@
  * keeps using the raw column name as the actual data key everywhere else;
  * this only swaps what text renders for it.
  *
- * Fetched once per page load and reused by every consumer, same caching
- * shape as mapConfig.ts's fetchMapConfig — there is exactly one answer for
- * the whole app, and re-fetching per component would just be N identical
- * requests racing each other. Never throws: a missing/unreachable backend
- * just means every column falls back to its raw name, same as before this
- * existed.
+ * Fetched once per platform per page load and reused by every consumer, same
+ * caching shape as mapConfig.ts's fetchMapConfig — there is exactly one
+ * answer per platform for the whole app, and re-fetching per component would
+ * just be N identical requests racing each other. Never throws: a
+ * missing/unreachable backend just means every column falls back to its raw
+ * name, same as before this existed.
  */
+
+import type { PlatformType } from './types';
 
 export type ColumnDisplayNames = Record<string, string>;
 
 const EMPTY: ColumnDisplayNames = {};
 
-let cached: Promise<ColumnDisplayNames> | null = null;
+const cache = new Map<PlatformType, Promise<ColumnDisplayNames>>();
 
-export function fetchColumnDisplayNames(): Promise<ColumnDisplayNames> {
-  if (!cached) {
-    cached = fetch('/api/flightdebrief/column-display-names')
+export function fetchColumnDisplayNames(platform: PlatformType): Promise<ColumnDisplayNames> {
+  let entry = cache.get(platform);
+  if (!entry) {
+    entry = fetch(`/api/flightdebrief/column-display-names?platform=${platform}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((body: { names?: { labelByColumn?: ColumnDisplayNames } } | null) => (
         body?.names?.labelByColumn && typeof body.names.labelByColumn === 'object'
@@ -29,8 +32,9 @@ export function fetchColumnDisplayNames(): Promise<ColumnDisplayNames> {
           : EMPTY
       ))
       .catch(() => EMPTY);
+    cache.set(platform, entry);
   }
-  return cached;
+  return entry;
 }
 
 /** The Hebrew label for a column, or the raw name itself when nothing was

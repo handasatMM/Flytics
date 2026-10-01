@@ -1,7 +1,19 @@
 import * as XLSX from 'xlsx';
 import { parseDateAndTimeToSeconds, parseTsToSeconds } from '../../../lib/geo/time';
-import { normalizeName } from '../../../lib/schema/roles';
+import { exactRoleMatch, normalizeName } from '../../../lib/schema/roles';
+import { SUPERNOVA_ROLES } from '../schema/roles';
 import type { ExcelSheetInfo } from './parseWorkbook';
+
+/**
+ * GPS position is authoritative on the Navigation tab — when both tabs carry
+ * a lat/lon-like column, the merge below keeps Navigation's copy under the
+ * plain header name (so the auto-mapper's exact-match pass picks it) and
+ * demotes Telemetry's copy instead of the other way around.
+ */
+function isPositionColumn(header: string): boolean {
+  const roleId = exactRoleMatch(header, SUPERNOVA_ROLES);
+  return roleId === 'lat' || roleId === 'lon';
+}
 
 function readSheetRows(ws: XLSX.WorkSheet): Record<string, string>[] {
   const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, {
@@ -101,14 +113,21 @@ function mergeNavColumns(
   telemetryHeaders: string[],
   navHeaders: string[],
 ): Record<string, string> {
-  const out = { ...telemetryRow };
+  const navNorm = new Set(navHeaders.map((h) => normalizeName(h)));
+  const out: Record<string, string> = {};
+  for (const h of telemetryHeaders) {
+    const nk = normalizeName(h);
+    const outKey = navNorm.has(nk) && isPositionColumn(h) ? `Tel ${h}` : h;
+    out[outKey] = telemetryRow[h] ?? '';
+  }
   if (!navRow) return out;
 
   const telNorm = new Set(telemetryHeaders.map((h) => normalizeName(h)));
   for (const h of navHeaders) {
     const nk = normalizeName(h);
     if (NAV_SKIP_KEYS.has(nk)) continue;
-    const outKey = telNorm.has(nk) ? `Nav ${h}` : h;
+    const collides = telNorm.has(nk);
+    const outKey = collides ? (isPositionColumn(h) ? h : `Nav ${h}`) : h;
     out[outKey] = navRow[h] ?? '';
   }
   return out;
@@ -181,12 +200,16 @@ export function joinSheetsByTimeProximity(
     }
   };
 
-  for (const h of telHeaders) pushHeader(h);
+  const navHeaderNorms = new Set(navHeaders.map((h) => normalizeName(h)));
+  for (const h of telHeaders) {
+    const nk = normalizeName(h);
+    pushHeader(navHeaderNorms.has(nk) && isPositionColumn(h) ? `Tel ${h}` : h);
+  }
   for (const h of navHeaders) {
     const nk = normalizeName(h);
     if (NAV_SKIP_KEYS.has(nk)) continue;
     const telHas = telHeaders.some((th) => normalizeName(th) === nk);
-    pushHeader(telHas ? `Nav ${h}` : h);
+    pushHeader(telHas ? (isPositionColumn(h) ? h : `Nav ${h}`) : h);
   }
 
   const indexed = telemetryRows.map((row, i) => ({

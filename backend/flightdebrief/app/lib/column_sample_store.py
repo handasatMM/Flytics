@@ -32,10 +32,21 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.lib.fd_types import PlatformType
+
 STORE_VERSION = 1
 
+# This bare path is also the pre-multi-platform LEGACY file (see
+# _platform_path/load_column_sample below) — rotary transparently keeps
+# reading it until its first save under the new per-platform layout.
 _DEFAULT_PATH = Path(__file__).resolve().parents[2] / "data" / "column_sample.json"
 STORE_PATH = Path(os.environ.get("FLIGHTDEBRIEF_COLUMN_SAMPLE_PATH", _DEFAULT_PATH))
+
+
+def _platform_path(platform: PlatformType) -> Path:
+    """One file per platform rather than one shared platform-keyed object —
+    see the same note in column_mapping_store.py's _platform_path."""
+    return STORE_PATH.with_name(f"{STORE_PATH.stem}.{platform}{STORE_PATH.suffix}")
 
 
 @dataclass
@@ -59,11 +70,14 @@ class SavedColumnSample:
         }
 
 
-def load_column_sample() -> SavedColumnSample | None:
-    """The last-saved column sample, or None if nothing was ever read (or the
-    file is missing/corrupt) — never raises."""
+def load_column_sample(platform: PlatformType) -> SavedColumnSample | None:
+    """The last-saved column sample for one platform, or None if nothing was
+    ever read (or the file is missing/corrupt) — never raises."""
+    path = _platform_path(platform)
+    if not path.exists() and platform == "rotary" and STORE_PATH.exists():
+        path = STORE_PATH  # automatic migration, same as column_mapping_store
     try:
-        text = STORE_PATH.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
     except (OSError, ValueError):
         return None
     try:
@@ -88,15 +102,16 @@ def load_column_sample() -> SavedColumnSample | None:
     )
 
 
-def save_column_sample(sample: SavedColumnSample) -> SavedColumnSample:
+def save_column_sample(platform: PlatformType, sample: SavedColumnSample) -> SavedColumnSample:
     sample.updated_at = int(time.time())
-    STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    path = _platform_path(platform)
+    path.parent.mkdir(parents=True, exist_ok=True)
 
-    fd, tmp_path = tempfile.mkstemp(dir=str(STORE_PATH.parent), suffix=".tmp")
+    fd, tmp_path = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(sample.to_json(), fh, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, STORE_PATH)
+        os.replace(tmp_path, path)
     except BaseException:
         try:
             os.unlink(tmp_path)

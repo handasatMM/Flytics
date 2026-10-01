@@ -40,6 +40,33 @@ def _percent_true(flags: list[str]) -> float | None:
     return (true_count / len(valid)) * 100
 
 
+def _percent_true_when_on(loss_flag: list[str], on_flag: list[str]) -> float | None:
+    """Same as _percent_true, but counted only across samples where the
+    channel was actually on. A sample where the channel was deliberately OFF
+    is excluded entirely rather than folded into the total — the old
+    calculation read an off channel's own loss flag as "down" (it reads 1
+    whether the link failed or was simply never turned on), which made
+    "איכות הקשר" report a real failure for time the channel was never meant
+    to be up at all.
+
+    Falls back to _percent_true (every sample counts) when `on_flag` is
+    entirely blank — i.e. no "channel on" column has been wired in the
+    one-to-one mapping for this channel yet — so an operator who hasn't
+    mapped one still gets a real number instead of a blank card.
+    """
+    has_on_signal = any((v or "").strip() != "" for v in on_flag)
+    if not has_on_signal:
+        return _percent_true(loss_flag)
+    valid = [
+        loss for loss, on in zip(loss_flag, on_flag)
+        if (loss or "").strip() != "" and (on or "").strip() != "" and is_truthy_flag(on)
+    ]
+    if not valid:
+        return None
+    true_count = sum(1 for loss in valid if is_truthy_flag(loss))
+    return (true_count / len(valid)) * 100
+
+
 def _last_finite(arr: np.ndarray) -> float | None:
     """Walks backward from the end — these are running/cumulative counters
     (increment once per event, never reset), so the last valid reading IS
@@ -52,8 +79,9 @@ def _last_finite(arr: np.ndarray) -> float | None:
 
 def _channel_stats(
     loss_flag: list[str], over3m_flag: list[str], strength: np.ndarray, event_count: np.ndarray,
+    on_flag: list[str],
 ) -> dict[str, object]:
-    percent_down = _percent_true(loss_flag)
+    percent_down = _percent_true_when_on(loss_flag, on_flag)
     return {
         # "ניתוקים ממושכים" — a disconnect sustained past 3 minutes; the
         # *Over3m column only turns TRUE once already down that long, so
@@ -79,11 +107,16 @@ def _channel_stats(
 
 def compute_comms_stats(flight: FlightDebriefDataset) -> dict[str, object]:
     raw = flight.raw
-    main = _channel_stats(raw.link1Loss, raw.mainCommLossOver3m, raw.channel1Quality, raw.mainCommEventCount)
-    secondary = _channel_stats(
-        raw.link2Loss, raw.secondaryCommLossOver3m, raw.channel2Quality, raw.secondaryCommEventCount
+    main = _channel_stats(
+        raw.link1Loss, raw.mainCommLossOver3m, raw.channel1Quality, raw.mainCommEventCount, raw.mainCommOn,
     )
-    sat = _channel_stats(raw.satLinkLoss, raw.satLinkLossOver3m, raw.channel3Quality, raw.satCommEventCount)
+    secondary = _channel_stats(
+        raw.link2Loss, raw.secondaryCommLossOver3m, raw.channel2Quality, raw.secondaryCommEventCount,
+        raw.secondaryCommOn,
+    )
+    sat = _channel_stats(
+        raw.satLinkLoss, raw.satLinkLossOver3m, raw.channel3Quality, raw.satCommEventCount, raw.satCommOn,
+    )
     # sat-only extra: average satellite count.
     sat["avgSatellites"] = avg_finite(raw.gpsSatellites)
 

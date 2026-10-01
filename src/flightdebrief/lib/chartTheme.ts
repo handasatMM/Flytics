@@ -95,6 +95,12 @@ export function multiSeriesTooltip(unitByName: Record<string, string | undefined
   return {
     trigger: 'axis' as const,
     confine: true,
+    // Mounted on <body> (fixed-position) instead of inside the chart's own
+    // container div — otherwise a card with several plotted columns grows a
+    // tooltip taller than the card, and the card's own `overflow: auto`
+    // visually clips the rows that spill past its edge even though the
+    // formatter below did build all of them.
+    appendTo: () => document.body,
     axisPointer: { type: 'line' as const, lineStyle: { color: AXIS_LABEL_COLOR } },
     formatter: (params: unknown) => {
       const list = (Array.isArray(params) ? params : [params]) as {
@@ -136,6 +142,38 @@ export function avgMarkLine(value: number, label = 'ממוצע') {
         fontSize: AXIS_FONT_SIZE,
         position: 'insideEndTop' as const,
       },
+    }],
+  };
+}
+
+/** Selection color for the personal dashboard's "you clicked this moment"
+ * marker ON THE MAP. The matching line on the graphs is deliberately NOT this
+ * colour — see selectionMarkLine below — but a white dot would vanish against
+ * a light basemap, so the map keeps the blue. */
+export const SELECTION_COLOR = '#38bdf8';
+
+/**
+ * Vertical marker at one specific instant, for the personal dashboard's
+ * click-to-filter: clicking a point on a graph or the map picks one moment,
+ * and every card (including this line on every other graph) reflects it.
+ * Returns undefined when there's nothing selected, so callers can spread it
+ * away with no special-casing.
+ */
+export function selectionMarkLine(timeMs: number | null) {
+  if (timeMs === null || !Number.isFinite(timeMs)) return undefined;
+  return {
+    silent: true,
+    symbol: ['none', 'none'] as [string, string],
+    animation: false,
+    data: [{
+      xAxis: timeMs,
+      // The same hairline the satcom and Supernova charts use for their time
+      // cursor (see components/charts/base.tsx): plain white, 1px, slightly
+      // translucent, and no label. It used to be a heavier blue line carrying
+      // a "רגע נבחר" caption, which fought the data for attention and made
+      // this module's charts look unlike every other chart in the app.
+      lineStyle: { color: '#ffffff', width: 1, type: 'solid' as const, opacity: 0.75 },
+      label: { show: false },
     }],
   };
 }

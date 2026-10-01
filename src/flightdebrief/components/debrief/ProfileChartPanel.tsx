@@ -53,15 +53,37 @@ export function ProfileChartPanel({
 }: Props) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [names, setNames] = useState<ColumnDisplayNames>({});
-  useEffect(() => { fetchColumnDisplayNames().then(setNames); }, []);
+  useEffect(() => {
+    fetchColumnDisplayNames(flight.meta.platformType ?? 'rotary').then(setNames);
+  }, [flight.meta.platformType]);
 
   const altitudeValues = flight.raw.altitudeSeries.find((s) => s.id === altitudeSourceId)?.values
     ?? flight.raw.altitude;
 
+  // A translated column name (see "תרגום שמות עמודות") replaces a built-in
+  // metric's fixed Hebrew name wherever the admin bothered to set one — the
+  // whole point of the translation is that it's what the operator actually
+  // calls that reading. Resolved via the SAME mapping this specific flight
+  // was parsed with (flight.meta.mapping), not a fresh fetch of whatever the
+  // platform's mapping happens to be right now, so a chart never disagrees
+  // with the file it was actually built from. Only altitude/speed/battery
+  // resolve to exactly one source column each; fuel level can come from
+  // either of two roles depending on the file (see fuel_liters in
+  // fuel_engine_stats.py) and fuel RATE isn't a column at all — it's a
+  // derived series — so both keep their fixed names.
+  const roleByColumn = flight.meta.mapping?.roleByColumn ?? {};
+  const columnByRole: Record<string, string> = {};
+  for (const [column, roleId] of Object.entries(roleByColumn)) columnByRole[roleId] = column;
+  const titleFor = (roleId: string, fixedName: string): string => {
+    const column = columnByRole[roleId];
+    return column && names[column] ? names[column] : fixedName;
+  };
+  const altitudeRoleId = altitudeSourceId === 'gps' ? 'altitudeGps' : 'altitude';
+
   const builtIns: BuiltInSeries[] = [
-    { metric: 'altitude', name: 'גובה', unit: 'ft', values: altitudeValues },
-    { metric: 'speed', name: 'מהירות', unit: 'קשר', values: flight.raw.speedKmh },
-    { metric: 'battery', name: 'מתח', unit: 'V', values: flight.raw.batteryVoltage },
+    { metric: 'altitude', name: titleFor(altitudeRoleId, 'גובה'), unit: 'ft', values: altitudeValues },
+    { metric: 'speed', name: titleFor('speedKmh', 'מהירות'), unit: 'קשר', values: flight.raw.speedKmh },
+    { metric: 'battery', name: titleFor('batteryVoltage', 'מתח'), unit: 'V', values: flight.raw.batteryVoltage },
     { metric: 'fuel', name: 'מפלס דלק', unit: 'L', values: flight.raw.fuelLiters },
     {
       metric: 'fuelRate',

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LogoMark } from './components/LogoMark';
 import { fetchBuildInfo } from './flightdebrief/lib/api';
 
 export type LandingChoice = 'supernova' | 'satcom' | 'groundcom' | 'flightdebrief';
@@ -76,7 +77,9 @@ export default function Landing({ onChoose }: Props) {
 
       <header className="landing-header">
         <div className="landing-header-brand">
-          <img src="/new-logo.png" alt="" className="landing-header-logo" />
+          {/* The same component the splash animates, so the mark the intro
+              flies into place is identical artwork, not a lookalike. */}
+          <LogoMark className="landing-header-logo" />
           <span>Flytics</span>
         </div>
         <div className="landing-header-tag">

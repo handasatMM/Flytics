@@ -112,11 +112,6 @@ export type CommsStats = {
   sat: CommsChannelStats & { avgSatellites: number };
 };
 
-export type ComponentStatus = {
-  label: string;
-  ok: boolean;
-};
-
 export type BatteryStats = {
   initialV: number;
   finalV: number;
@@ -132,8 +127,6 @@ export type FuelEngineStats = {
   capacityL: number;
   fuelAtTakeoffL: number;
   fuelAtLandingL: number;
-  avgEngineLoad?: number;
-  avgFuelTemp?: number;
 };
 
 export type FlightModeSegment = {
@@ -160,9 +153,6 @@ export type FlightDebriefStatsBundle = {
    * be reliably filtered back out of. */
   exceedances: EventLogRow[];
   comms: CommsStats;
-  /** Empty when the source file has no component-fault columns at all — the
-   * UI shows a "TBD" placeholder rather than 4 fabricated statuses. */
-  components: ComponentStatus[];
   /** `null` when the source file has no battery column at all — the UI shows
    * a "TBD" placeholder rather than a zeroed-out chart. */
   battery: BatteryStats | null;
@@ -226,6 +216,10 @@ export type SavedColumnMapping = {
   roleByColumn: Record<string, string>;
   /** Columns deliberately dropped — not even kept as dashboard extras. */
   ignoredColumns: string[];
+  /** Role id -> "m", for an altitude role (altitude/altitudeGps) whose source
+   * is in meters and gets converted to feet at parse time. Absent (or any
+   * other value) means "already feet" — the overwhelmingly common case. */
+  altitudeUnitByRole: Record<string, string>;
 };
 
 export type SavedColumnDisplayNames = {
@@ -240,6 +234,14 @@ export type SavedColumnThresholds = {
   version: number;
   updatedAt: number | null;
   thresholdsByRole: Record<string, RoleBounds>;
+};
+
+/** Keyed by raw column name, same as SavedColumnDisplayNames — any column the
+ * DB/file has, not just ones wired to an app role. */
+export type SavedColumnCodebook = {
+  version: number;
+  updatedAt: number | null;
+  labelsByColumn: Record<string, Record<string, string>>;
 };
 
 export type ProfileCsvResponse = {

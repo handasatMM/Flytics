@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { LogoLoaderInline } from '../LogoLoader';
 import type { EChartsOption } from 'echarts';
 import type { AircraftDataset } from '../../lib/types';
 import { fieldByKey } from '../../lib/analysis/fields';
@@ -99,7 +100,7 @@ export function MlInsightsCards({ aircraftList }: Props) {
       )}
 
       {enabled && state.status === 'loading' && (
-        <div className="ml-insights-status">Training model…</div>
+        <div className="ml-insights-status"><LogoLoaderInline label="Training model…" /></div>
       )}
 
       {enabled && state.status === 'error' && (

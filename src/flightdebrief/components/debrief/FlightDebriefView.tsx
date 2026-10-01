@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Map as LeafletMap } from 'leaflet';
 import { StaticMapCanvas } from '../map/StaticMapCanvas';
 import { AiExploreButton } from '../AiExploreButton';
 import { PHASE_COLORS, PHASE_LABELS } from '../../lib/flightPhases';
 import { platformLabel } from '../../lib/types';
 import { downloadFlightReportPdf, fetchReportMapSource } from '../../lib/api';
-import { captureFlightReport } from '../../lib/pdfExport';
+import { captureFlightReport, REPORT_CHAPTERS, type ReportChapter } from '../../lib/pdfExport';
+import { fetchCodebook, type Codebook } from '../../lib/columnCodebook';
 import type { MapLayerHandle } from '../../../lib/mapWmsLayer';
 import { formatSeconds } from '../../../lib/geo/time';
 import type { FlightDebriefBundle, FlightModeSegment } from '../../lib/apiTypes';
@@ -58,11 +59,34 @@ export function FlightDebriefView({ flight, onBack }: Props) {
   // so a stale marker never lingers on the map somewhere the operator isn't
   // looking.
   const [selectedEventIndex, setSelectedEventIndex] = useState<number | null>(null);
+  // The personal dashboard's click-to-filter instant — owned here since both
+  // the always-visible map AND the dashboard's own graph cards can set it,
+  // and the map should only react to clicks while that tab is actually open.
+  const [selectedTimeSec, setSelectedTimeSec] = useState<number | null>(null);
   // 0..1. Only covers the client-side capture phase (map + charts) — that is
   // where nearly all the wall-clock time actually goes (see pdfExport.ts);
   // the one network request afterward is comparatively quick and has no
   // progress signal of its own to report.
   const [pdfProgress, setPdfProgress] = useState(0);
+  // Which of the 4 report sections to include — all checked by default, so
+  // clicking the download button straight away still produces the full
+  // report exactly as before this selector existed.
+  const [pdfChapters, setPdfChapters] = useState<Set<ReportChapter>>(
+    () => new Set(REPORT_CHAPTERS.map((c) => c.id)),
+  );
+  const [chaptersOpen, setChaptersOpen] = useState(false);
+  const chaptersRef = useRef<HTMLDivElement>(null);
+  const [codebook, setCodebook] = useState<Codebook>({});
+  useEffect(() => {
+    fetchCodebook(flight.meta.platformType ?? 'rotary').then(setCodebook);
+  }, [flight.meta.platformType]);
+  // The codebook is keyed by raw column name (any DB column, not just a
+  // mapped role — see lib/columnCodebook.ts). The flight-mode legend reads
+  // `raw.flightMode`, a ROLE's value, so it resolves that role's currently-
+  // mapped column here first — via THIS flight's own mapping, not a fresh
+  // fetch, so the legend never disagrees with the file it was built from.
+  const flightModeColumn = Object.entries(flight.meta.mapping?.roleByColumn ?? {})
+    .find(([, roleId]) => roleId === 'flightMode')?.[0];
   const mapWrapperRef = useRef<HTMLDivElement>(null);
   // The live Leaflet instance, so the PDF export can project coordinates with
   // the map's own transform instead of screenshotting its SVG overlay.
@@ -76,6 +100,27 @@ export function FlightDebriefView({ flight, onBack }: Props) {
   const modeSegments = flight.stats.flightModeSegments;
 
   useEffect(() => { setSelectedEventIndex(null); }, [flight]);
+  useEffect(() => { setSelectedTimeSec(null); }, [flight]);
+
+  // Closes the chapters popover on any click outside it — same behavior as
+  // a native <select>, so it doesn't stay stuck open once the operator has
+  // made their choice and moved on.
+  useEffect(() => {
+    if (!chaptersOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (chaptersRef.current && !chaptersRef.current.contains(e.target as Node)) setChaptersOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [chaptersOpen]);
+
+  const toggleChapter = useCallback((id: ReportChapter) => {
+    setPdfChapters((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
   useEffect(() => { if (tab !== 'eventlog') setSelectedEventIndex(null); }, [tab]);
 
   const toggleProfileMetric = (metric: ChartMetric) => {
@@ -108,6 +153,7 @@ export function FlightDebriefView({ flight, onBack }: Props) {
         flight, mapWrapperRef.current, mapInstanceRef.current,
         (done, total) => setPdfProgress(done / total),
         { layers: mapLayersRef.current, forceBaseName: reportMapSource },
+        pdfChapters,
       );
       const blob = await downloadFlightReportPdf(flight, payload);
       const url = URL.createObjectURL(blob);
@@ -131,16 +177,42 @@ export function FlightDebriefView({ flight, onBack }: Props) {
         <button type="button" className="back-btn" onClick={onBack}>חזרה לחיפוש</button>
         <span className="debrief-view-title">נתוני טיסה</span>
         <div className="pdf-export-control">
-          <button
-            type="button"
-            className="back-btn"
-            onClick={handleDownloadPdf}
-            disabled={pdfState === 'generating'}
-          >
-            {pdfState === 'generating'
-              ? `מייצר PDF… ${Math.round(pdfProgress * 100)}%`
-              : pdfState === 'error' ? 'שגיאה — נסה שוב' : 'הורדת דוח PDF'}
-          </button>
+          <div className="pdf-export-buttons" ref={chaptersRef}>
+            <button
+              type="button"
+              className="back-btn"
+              onClick={handleDownloadPdf}
+              disabled={pdfState === 'generating' || pdfChapters.size === 0}
+              title={pdfChapters.size === 0 ? 'יש לבחור לפחות פרק אחד' : undefined}
+            >
+              {pdfState === 'generating'
+                ? `מייצר PDF… ${Math.round(pdfProgress * 100)}%`
+                : pdfState === 'error' ? 'שגיאה — נסה שוב' : 'הורדת דוח PDF'}
+            </button>
+            <button
+              type="button"
+              className="back-btn pdf-chapters-toggle"
+              onClick={() => setChaptersOpen((o) => !o)}
+              aria-expanded={chaptersOpen}
+              title="בחירת פרקים לדוח"
+            >
+              פרקים ▾
+            </button>
+            {chaptersOpen && (
+              <div className="pdf-chapters-popover">
+                {REPORT_CHAPTERS.map((ch) => (
+                  <label key={ch.id} className="pdf-chapter-option">
+                    <input
+                      type="checkbox"
+                      checked={pdfChapters.has(ch.id)}
+                      onChange={() => toggleChapter(ch.id)}
+                    />
+                    {ch.label}
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
           {pdfState === 'generating' && (
             <div className="pdf-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pdfProgress * 100)}>
               <div className="pdf-progress-fill" style={{ width: `${Math.round(pdfProgress * 100)}%` }} />
@@ -175,6 +247,10 @@ export function FlightDebriefView({ flight, onBack }: Props) {
             commsMode={tab === 'comms' ? commsSubTab : null}
             selectedEvent={selectedEventIndex != null ? flight.stats.eventLog[selectedEventIndex] : null}
             onMapReady={(map, layers) => { mapInstanceRef.current = map; mapLayersRef.current = layers; }}
+            // Only wired up on the personal dashboard tab — on every other tab
+            // the map keeps its existing behaviour untouched.
+            selectedTimeSec={tab === 'personaldashboard' ? selectedTimeSec : null}
+            onSelectTime={tab === 'personaldashboard' ? setSelectedTimeSec : undefined}
           />
         </div>
 
@@ -324,7 +400,16 @@ export function FlightDebriefView({ flight, onBack }: Props) {
                     {dedupeModeLegend(modeSegments).map(({ value, colorHex }) => (
                       <span key={value ?? 'gap'} className="debrief-phases-legend-item">
                         <span className="debrief-phases-legend-swatch" style={{ background: colorHex }} />
-                        {value === null ? '—' : `מצב ${value}`}
+                        {/* Admin-defined dictionary label when one is set for
+                            this value on the mapped flight-mode column (see
+                            PlatformMappingPage's "מילון" tab) — "מצב <n>"
+                            otherwise, same as before the dictionary existed.
+                            Not translateValue()'s own bare-number fallback:
+                            this legend's fallback has always been "מצב <n>",
+                            not the raw value alone. */}
+                        {value === null
+                          ? '—'
+                          : (flightModeColumn && codebook[flightModeColumn]?.[String(value)]) || `מצב ${value}`}
                       </span>
                     ))}
                   </div>
@@ -370,7 +455,12 @@ export function FlightDebriefView({ flight, onBack }: Props) {
               onSelectCommsSubTab={setCommsSubTab}
             />
           ) : tab === 'personaldashboard' ? (
-            <PersonalDashboardTab flight={flight} />
+            <PersonalDashboardTab
+              flight={flight}
+              selectedTimeSec={selectedTimeSec}
+              onSelectTime={setSelectedTimeSec}
+              onClearSelectedTime={() => setSelectedTimeSec(null)}
+            />
           ) : (
             <div className="debrief-tab-placeholder">בבנייה</div>
           )}

@@ -38,7 +38,31 @@ export type ReportDashboardCard =
   | { kind: 'graph'; title: string; image: string }
   | { kind: 'missing'; title: string; note: string };
 
-export type ReportPayload = { images: ReportImages; dashboard: ReportDashboardCard[] };
+/** The PDF's 4 sections, matched 1:1 to pdf_report.py's build_report_pdf —
+ * exactly the subset of app tabs the report ever includes (navigation and
+ * מטע"דים carry no report section of their own). */
+export type ReportChapter = 'overview' | 'eventlog' | 'comms' | 'personaldashboard';
+
+export const REPORT_CHAPTERS: { id: ReportChapter; label: string }[] = [
+  { id: 'overview', label: 'נתוני גיחה' },
+  { id: 'eventlog', label: 'לוג אירועים' },
+  { id: 'comms', label: 'תקשורת' },
+  { id: 'personaldashboard', label: 'דאשבורד אישי' },
+];
+
+/** Base titles for the 3 fixed charts whose source column can be resolved
+ * unambiguously (altitude/speed/battery) — a translated column name when the
+ * admin set one, the fixed Hebrew name otherwise. pdf_report.py appends
+ * "לאורך זמן" itself. Fuel level/rate aren't included (see their callers'
+ * comments) and keep pdf_report.py's own fixed captions. */
+export type ReportChartTitles = { altitude: string; speed: string; battery: string };
+
+export type ReportPayload = {
+  images: ReportImages;
+  dashboard: ReportDashboardCard[];
+  chapters: ReportChapter[];
+  chartTitles: ReportChartTitles;
+};
 
 // ---------------------------------------------------------------------------
 // Output budget.
@@ -399,6 +423,18 @@ function projectRoute(
   return points;
 }
 
+/** Drops the route-projection cache above. It's already reset at the start of
+ * every `captureFlightReport` call, but until then it holds one flight's
+ * whole projected route (one entry per row) AND a reference to its Leaflet
+ * map instance — if the operator exports a PDF once and then just moves on
+ * to another flight without exporting again, that reference would otherwise
+ * sit in memory for the rest of the session. Called from the "leave this
+ * flight" path (FlightDebriefApp's backToSearch) so it never outlives the
+ * flight it belongs to. */
+export function resetPdfExportCaches(): void {
+  projectionCache = null;
+}
+
 /**
  * Flattens the captured map to a pale grey basemap for print.
  *
@@ -655,13 +691,17 @@ export async function captureFlightReport(
   // force-switch and captures the current basemap, same fail-soft handling
   // as everywhere else in this file.
   mapOptions?: { layers: MapLayerHandle | null; forceBaseName: string | null },
+  // Which report sections the operator checked in the chapters dropdown.
+  // Defaults to all 4 so every other caller (there is only the one today)
+  // keeps generating a full report without having to pass this explicitly.
+  chapters: Set<ReportChapter> = new Set(REPORT_CHAPTERS.map((c) => c.id)),
 ): Promise<ReportPayload> {
   const { raw, stats } = flight;
   const images: ReportImages = {};
   projectionCache = null;
   // Cached module-wide (see columnDisplayNames.ts) - cheap to fetch again
   // here even if another component on screen already triggered it.
-  const displayNames = await fetchColumnDisplayNames();
+  const displayNames = await fetchColumnDisplayNames(flight.meta.platformType ?? 'rotary');
 
   // Every chart, fixed or from the dashboard, is built as an independent
   // task FIRST and run together via Promise.all further down, instead of one
@@ -676,23 +716,49 @@ export async function captureFlightReport(
   // the server is comparatively cheap (see pdf_report.py).
   const chartTasks: (() => Promise<void>)[] = [];
 
+  const wantsOverview = chapters.has('overview');
+  const wantsComms = chapters.has('comms');
+
+  // A translated column name (see "תרגום שמות עמודות") replaces a fixed
+  // chart's generic caption wherever the admin bothered to set one — same
+  // treatment, same 3-metric scope (fuel level can come from either of two
+  // roles, fuel rate isn't a column at all), as the on-screen pop-out panel
+  // (ProfileChartPanel.tsx). Resolved via THIS flight's own mapping (not
+  // whatever the platform's mapping happens to be right now) so the report
+  // never disagrees with the file it was actually built from. The backend
+  // has no raw column data of its own (see forReport's trimmed payload in
+  // api.ts) — only base titles cross the wire; pdf_report.py appends "לאורך
+  // זמן" itself so both the fixed and translated captions share one format.
+  const roleByColumn = flight.meta.mapping?.roleByColumn ?? {};
+  const columnByRole: Record<string, string> = {};
+  for (const [column, roleId] of Object.entries(roleByColumn)) columnByRole[roleId] = column;
+  const titleFor = (roleId: string, fixedName: string): string => {
+    const column = columnByRole[roleId];
+    return column && displayNames[column] ? displayNames[column] : fixedName;
+  };
+  const chartTitles = {
+    altitude: titleFor(raw.altitudeSeries[0]?.id === 'gps' ? 'altitudeGps' : 'altitude', 'גובה'),
+    speed: titleFor('speedKmh', 'מהירות'),
+    battery: titleFor('batteryVoltage', 'מתח'),
+  };
+
   const altitudeSource = raw.altitudeSeries[0]?.values ?? raw.altitude;
-  if (hasAnyFinite(altitudeSource)) {
+  if (wantsOverview && hasAnyFinite(altitudeSource)) {
     chartTasks.push(async () => {
       images.altitude = await captureChartImage(lineOption(toPairs(raw.timeSec, altitudeSource), PRINT_SERIES_COLORS.altitude, 'ft'));
     });
   }
-  if (hasAnyFinite(raw.speedKmh)) {
+  if (wantsOverview && hasAnyFinite(raw.speedKmh)) {
     chartTasks.push(async () => {
       images.speed = await captureChartImage(lineOption(toPairs(raw.timeSec, raw.speedKmh), PRINT_SERIES_COLORS.speed, 'קשר'));
     });
   }
-  if (hasAnyFinite(raw.fuelLiters)) {
+  if (wantsOverview && hasAnyFinite(raw.fuelLiters)) {
     chartTasks.push(async () => {
       images.fuelLevel = await captureChartImage(lineOption(toPairs(raw.timeSec, raw.fuelLiters), PRINT_SERIES_COLORS.fuelLevel, 'L'));
     });
   }
-  if (stats.fuelConsumptionSeries.length > 0) {
+  if (wantsOverview && stats.fuelConsumptionSeries.length > 0) {
     chartTasks.push(async () => {
       images.fuelRate = await captureChartImage(lineOption(
         downsamplePairs(
@@ -702,16 +768,16 @@ export async function captureFlightReport(
         ), PRINT_SERIES_COLORS.fuelRate, 'L/h'));
     });
   }
-  if (stats.battery && hasAnyFinite(raw.batteryVoltage)) {
+  if (wantsOverview && stats.battery && hasAnyFinite(raw.batteryVoltage)) {
     chartTasks.push(async () => {
       images.battery = await captureChartImage(lineOption(toPairs(raw.timeSec, raw.batteryVoltage), PRINT_SERIES_COLORS.battery, 'V'));
     });
   }
 
   const commsSeries: { name: string; pairs: [number, number][]; dash: 'solid' | 'dashed' | 'dotted' }[] = [];
-  if (hasAnyFinite(raw.channel1Quality)) commsSeries.push({ name: 'ערוץ 1', pairs: toPairs(raw.timeSec, raw.channel1Quality), dash: 'solid' });
-  if (hasAnyFinite(raw.channel2Quality)) commsSeries.push({ name: 'ערוץ 2', pairs: toPairs(raw.timeSec, raw.channel2Quality), dash: 'dashed' });
-  if (hasAnyFinite(raw.channel3Quality)) commsSeries.push({ name: 'ערוץ 3', pairs: toPairs(raw.timeSec, raw.channel3Quality), dash: 'dotted' });
+  if (wantsComms && hasAnyFinite(raw.channel1Quality)) commsSeries.push({ name: 'ערוץ 1', pairs: toPairs(raw.timeSec, raw.channel1Quality), dash: 'solid' });
+  if (wantsComms && hasAnyFinite(raw.channel2Quality)) commsSeries.push({ name: 'ערוץ 2', pairs: toPairs(raw.timeSec, raw.channel2Quality), dash: 'dashed' });
+  if (wantsComms && hasAnyFinite(raw.channel3Quality)) commsSeries.push({ name: 'ערוץ 3', pairs: toPairs(raw.timeSec, raw.channel3Quality), dash: 'dotted' });
   if (commsSeries.length > 0) {
     chartTasks.push(async () => {
       images.comms = await captureChartImage({
@@ -727,20 +793,28 @@ export async function captureFlightReport(
     });
   }
 
-  const { cards: dashboard, graphTasks } = buildDashboardTasks(flight, displayNames);
+  const { cards: dashboard, graphTasks } = chapters.has('personaldashboard')
+    ? buildDashboardTasks(flight, displayNames)
+    : { cards: [] as ReportDashboardCard[], graphTasks: [] as (() => Promise<void>)[] };
 
-  // The map capture is 5 heavy synchronous steps in a row (base-map
+  // The map capture is up to 5 heavy synchronous steps in a row (base-map
   // rasterisation, then a route projection + JPEG encode per map variant —
   // main route plus 3 comms trails), each of which can run long enough on a
-  // large flight to visibly stall the tab. Counted as 5 progress units, not
-  // 1, and interleaved with `yieldToBrowser` below (see there for why) so the
-  // page actually gets to paint the growing percentage and stay responsive
-  // to input between each step instead of locking up for the whole phase.
-  const total = (mapEl ? 2 + COMMS_METHODS.length : 0) + chartTasks.length + graphTasks.length;
+  // large flight to visibly stall the tab. Counted as up to 5 progress units,
+  // not 1, and interleaved with `yieldToBrowser` below (see there for why) so
+  // the page actually gets to paint the growing percentage and stay
+  // responsive to input between each step instead of locking up for the whole
+  // phase. Only the sub-steps whose chapter is actually wanted run at all —
+  // the main route belongs to "overview", the 3 comms trails to "comms", and
+  // the shared base-map rasterisation only happens when at least one of them
+  // is wanted.
+  const mapSubUnits = (wantsOverview ? 1 : 0) + (wantsComms ? COMMS_METHODS.length : 0);
+  const wantsMap = mapEl && mapSubUnits > 0;
+  const total = (wantsMap ? 1 + mapSubUnits : 0) + chartTasks.length + graphTasks.length;
   let done = 0;
   const tick = () => onProgress?.(++done, Math.max(total, 1));
 
-  if (mapEl) {
+  if (wantsMap) {
     // Puts the WHOLE route in view before capturing (a long flight's on-screen
     // pan/zoom at the moment "download PDF" was clicked otherwise clips the
     // trail at the image edges — the capture is just a screenshot of whatever
@@ -782,26 +856,30 @@ export async function captureFlightReport(
       const base = await captureBaseMap(mapEl);
       tick();
       if (base) {
-        await yieldToBrowser();
-        images.map = mapWithRoute(base, mapEl, map, flight, null, null);
-        tick();
-
-        // One trail per communication method, from the SAME rasterised basemap.
-        const validIdx: number[] = [];
-        for (let i = 0; i < raw.lat.length; i++) {
-          if (Number.isFinite(raw.lat[i]) && Number.isFinite(raw.lon[i])) validIdx.push(i);
-        }
-        for (const { mode, imageKey } of COMMS_METHODS) {
+        if (wantsOverview) {
           await yieldToBrowser();
-          const down = buildCommsBlankSet(mode, validIdx, flight);
-          images[imageKey] = mapWithRoute(base, mapEl, map, flight, down, mode);
+          images.map = mapWithRoute(base, mapEl, map, flight, null, null);
           tick();
         }
+
+        if (wantsComms) {
+          // One trail per communication method, from the SAME rasterised basemap.
+          const validIdx: number[] = [];
+          for (let i = 0; i < raw.lat.length; i++) {
+            if (Number.isFinite(raw.lat[i]) && Number.isFinite(raw.lon[i])) validIdx.push(i);
+          }
+          for (const { mode, imageKey } of COMMS_METHODS) {
+            await yieldToBrowser();
+            const down = buildCommsBlankSet(mode, validIdx, flight);
+            images[imageKey] = mapWithRoute(base, mapEl, map, flight, down, mode);
+            tick();
+          }
+        }
       } else {
-        // No base to draw trails onto — the main-route and 3 comms-map units
-        // still count toward `total`, so mark them all done rather than
-        // leaving the progress bar stuck short of 100%.
-        for (let i = 0; i < 1 + COMMS_METHODS.length; i++) tick();
+        // No base to draw trails onto — the wanted map sub-units still count
+        // toward `total`, so mark them all done rather than leaving the
+        // progress bar stuck short of 100%.
+        for (let i = 0; i < mapSubUnits; i++) tick();
       }
     } finally {
       restore?.();
@@ -811,5 +889,5 @@ export async function captureFlightReport(
   await Promise.all([...chartTasks, ...graphTasks].map((task) => task().then(tick)));
 
   projectionCache = null;
-  return { images, dashboard };
+  return { images, dashboard, chapters: [...chapters], chartTitles };
 }

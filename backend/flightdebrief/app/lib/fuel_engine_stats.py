@@ -1,5 +1,4 @@
-"""Ported from src/flightdebrief/lib/fuelEngineStats.ts, extended for the
-real-world schema's engine load / fuel temperature readings."""
+"""Ported from src/flightdebrief/lib/fuelEngineStats.ts."""
 
 from __future__ import annotations
 
@@ -8,7 +7,7 @@ import math
 import numpy as np
 
 from app.lib.fd_types import FlightDebriefDataset, FlightDebriefRawColumns
-from app.lib.stats_utils import avg_finite, has_any_finite
+from app.lib.stats_utils import has_any_finite
 
 _DEFAULT_CAPACITY_L = 220.0
 
@@ -42,16 +41,11 @@ def compute_fuel_engine_stats(flight: FlightDebriefDataset) -> dict[str, float]:
     # Unguarded against NaN, same as the original — battery_stats guards, this doesn't.
     takeoff_pct = float(fuel_percent[0]) if len(fuel_percent) else 0.0
     landing_pct = float(fuel_percent[-1]) if len(fuel_percent) else 0.0
-    stats: dict[str, float] = {
+    return {
         "capacityL": capacity_l,
         "fuelAtTakeoffL": (takeoff_pct / 100) * capacity_l,
         "fuelAtLandingL": (landing_pct / 100) * capacity_l,
     }
-    if has_any_finite(raw.engineLoad):
-        stats["avgEngineLoad"] = avg_finite(raw.engineLoad)
-    if has_any_finite(raw.fuelTemp):
-        stats["avgFuelTemp"] = avg_finite(raw.fuelTemp)
-    return stats
 
 
 def compute_fuel_consumption_series(flight: FlightDebriefDataset) -> list[list[float]]:

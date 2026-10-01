@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LogoLoaderInline } from '../../../components/LogoLoader';
 import { fetchDbConfig } from '../../lib/api';
 import type { DbConfig } from '../../lib/apiTypes';
 
@@ -19,7 +20,7 @@ export function DbConnectionInfoCard() {
     <div className="db-card">
       <div className="db-status-row">
         <span className={`dc-status ${config?.configured ? 'on' : 'off'}`}>
-          {config === null ? '…' : config.configured ? 'מחובר' : 'לא מוגדר'}
+          {config === null ? <LogoLoaderInline size={16} /> : config.configured ? 'מחובר' : 'לא מוגדר'}
         </span>
         {config?.updatedAt && (
           <span className="dc-updated">עודכן {new Date(config.updatedAt * 1000).toLocaleString('he-IL')}</span>

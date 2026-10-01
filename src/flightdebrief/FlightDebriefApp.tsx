@@ -3,6 +3,7 @@ import { useFlightDebriefStore } from './features/aircraft/store';
 import { FlightSearchScreen } from './components/search/FlightSearchScreen';
 import { UploadStatusScreen } from './components/search/UploadStatusScreen';
 import { FlightDebriefView } from './components/debrief/FlightDebriefView';
+import { resetPdfExportCaches } from './lib/pdfExport';
 import type { FlightSearchRow } from './lib/apiTypes';
 import type { PlatformType } from './lib/types';
 
@@ -19,6 +20,7 @@ type ViewState =
 export default function FlightDebriefApp({ onBack }: Props) {
   const [view, setView] = useState<ViewState>({ kind: 'search' });
   const flight = useFlightDebriefStore((s) => (view.kind === 'debrief' ? s.flights[view.flightId] : null));
+  const removeFlight = useFlightDebriefStore((s) => s.removeFlight);
 
   // Owned here rather than inside FlightSearchScreen: that screen unmounts
   // when a result is opened (the conditional render below swaps it out for
@@ -32,7 +34,17 @@ export default function FlightDebriefApp({ onBack }: Props) {
   const [tailNumber, setTailNumber] = useState('');
   const [rows, setRows] = useState<FlightSearchRow[] | null>(null);
 
-  const backToSearch = () => setView({ kind: 'search' });
+  // Frees the flight's full dataset — raw columns, computed stats, everything
+  // that was shipped from the backend for it — the moment it's no longer
+  // being viewed. Without this, loading flight after flight over one working
+  // session accumulates every one of them in the store simultaneously, even
+  // though only the current one is ever on screen; this is the only place a
+  // flight ever stops being viewed, since the debrief view has no other exit.
+  const backToSearch = () => {
+    if (view.kind === 'debrief') removeFlight(view.flightId);
+    resetPdfExportCaches();
+    setView({ kind: 'search' });
+  };
 
   if (view.kind === 'loading') {
     return <UploadStatusScreen variant="loading" />;

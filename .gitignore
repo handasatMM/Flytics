@@ -5,3 +5,23 @@ tools/tiles.mbtiles
 public/tiles
 deploy/
 wms-map-test/
+
+# Flight Debrief admin runtime state — per-deployment configuration written
+# the first time an admin sets it up (column mapping, translations, value
+# codebook, exceedance thresholds, the saved column sample, the report
+# basemap choice), never seed data. Committing one bakes a specific
+# tester's/customer's setup into every other clone or deployment — that's
+# exactly why columns used to show up here with no live DB connection.
+backend/flightdebrief/data/column_mapping*.json
+backend/flightdebrief/data/column_sample*.json
+backend/flightdebrief/data/column_display_names*.json
+backend/flightdebrief/data/column_thresholds*.json
+backend/flightdebrief/data/column_codebook*.json
+backend/flightdebrief/data/report_map_source.json
+backend/flightdebrief/data/splash.json
+
+# Concept and source video kept locally, not versioned. Both are superseded by
+# public/logo-mark.svg - the splash and the loading indicator are vector now -
+# and together they are ~8MB that every clone would carry forever.
+sample-data/*.mp4
+public/*.mp4

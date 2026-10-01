@@ -7,50 +7,20 @@ shows a selected event's location (StaticMapCanvas.tsx) already resolves
 lat/lon by nearest timestamp independently of what's stored on the event, so
 an exceedance event only needs a time range.
 
-Unlike the comms-disconnect detector's 3-minute floor (MIN_DISCONNECT_SEC in
-event_log.py), no minimum duration is applied here — a hard limit being
-crossed even briefly is still worth flagging.
+Unlike overview_stats.py's comms-disconnect count, no minimum duration is
+applied here — a hard limit being crossed even briefly is still worth
+flagging.
 """
 
 from __future__ import annotations
 
-import math
-
-import numpy as np
-
 from app.lib.fd_roles import FLIGHTDEBRIEF_ROLES
 from app.lib.fd_types import FlightDebriefDataset
+from app.lib.stats_utils import runs_where
 
 _ROLE_LABEL = {r.id: r.label for r in FLIGHTDEBRIEF_ROLES}
 
 Bounds = dict[str, float | None]
-
-
-def _runs_where(values: np.ndarray, time_sec: np.ndarray, is_bad, extreme) -> list[tuple[float, float, float]]:
-    """[(startTimeSec, endTimeSec, worstValue), ...] for each contiguous run
-    where `is_bad(value)` holds at a finite value and a finite timestamp.
-    `worstValue` is whichever sample in the run `extreme` (`min` or `max`)
-    picks — the deepest point of the excursion, so the label can say how far
-    past the limit it actually got, not just that it crossed it."""
-    runs: list[tuple[float, float, float]] = []
-    start: float | None = None
-    end = 0.0
-    worst = 0.0
-    for i in range(len(values)):
-        v = float(values[i])
-        t = float(time_sec[i])
-        active = math.isfinite(v) and math.isfinite(t) and is_bad(v)
-        if active:
-            worst = v if start is None else extreme(worst, v)
-            if start is None:
-                start = t
-            end = t
-        elif start is not None:
-            runs.append((start, end, worst))
-            start = None
-    if start is not None:
-        runs.append((start, end, worst))
-    return runs
 
 
 def compute_range_exceedance_events(
@@ -73,7 +43,7 @@ def compute_range_exceedance_events(
         min_v, max_v = bounds.get("min"), bounds.get("max")
 
         if min_v is not None:
-            for start, end, worst in _runs_where(values, time_sec, lambda v, m=min_v: v < m, min):
+            for start, end, worst in runs_where(values, time_sec, lambda v, m=min_v: v < m, min):
                 events.append({
                     "timeSec": start,
                     "durationSec": max(0.0, end - start),
@@ -81,7 +51,7 @@ def compute_range_exceedance_events(
                     "severity": "critical",
                 })
         if max_v is not None:
-            for start, end, worst in _runs_where(values, time_sec, lambda v, m=max_v: v > m, max):
+            for start, end, worst in runs_where(values, time_sec, lambda v, m=max_v: v > m, max):
                 events.append({
                     "timeSec": start,
                     "durationSec": max(0.0, end - start),

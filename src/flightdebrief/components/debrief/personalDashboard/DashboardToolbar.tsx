@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import type { DashboardCardType, DashboardPreset } from './dashboardTypes';
+import { formatClockTime } from '../../../../lib/geo/time';
+import { DashboardTimeRangeSlider } from './DashboardTimeRangeSlider';
 
 function GraphIcon() {
   return (
@@ -43,6 +45,7 @@ const ADD_BUTTONS: { type: DashboardCardType; label: string; icon?: () => JSX.El
 
 export function DashboardToolbar({
   onAddCard, presets, activePresetId, dirty, onSelectPreset, onSave, onSaveAs, onRename, onDelete,
+  selectedTimeSec, onClearSelectedTime, flightMinSec, flightMaxSec, rangeSec, onRangeChange,
 }: {
   onAddCard: (type: DashboardCardType) => void;
   presets: DashboardPreset[];
@@ -53,6 +56,17 @@ export function DashboardToolbar({
   onSaveAs: (name: string) => void;
   onRename: (name: string) => void;
   onDelete: () => void;
+  /** Set once a moment has been picked on a graph or the map — shown as a
+   * clearable chip so the operator always has a visible way back to the
+   * whole-flight view. */
+  selectedTimeSec: number | null;
+  onClearSelectedTime: () => void;
+  /** The flight's own first/last timestamp — the range slider's fixed bounds. */
+  flightMinSec: number;
+  flightMaxSec: number;
+  /** null means "whole flight" (the slider's default, both handles at the ends). */
+  rangeSec: readonly [number, number] | null;
+  onRangeChange: (range: readonly [number, number] | null) => void;
 }) {
   const [savingAsName, setSavingAsName] = useState<string | null>(null);
   const [renamingName, setRenamingName] = useState<string | null>(null);
@@ -73,6 +87,12 @@ export function DashboardToolbar({
           </button>
         ))}
       </div>
+
+      {flightMaxSec > flightMinSec && (
+        <DashboardTimeRangeSlider
+          minSec={flightMinSec} maxSec={flightMaxSec} range={rangeSec} onChange={onRangeChange}
+        />
+      )}
 
       <div className="dashboard-preset-bar">
         <select
@@ -136,6 +156,13 @@ export function DashboardToolbar({
           <button type="button" className="dashboard-preset-icon-btn" title="מחק" onClick={onDelete}><TrashIcon /></button>
         )}
       </div>
+
+      {selectedTimeSec !== null && (
+        <div className="dashboard-time-filter-chip">
+          <span>מוצג רגע: {formatClockTime(selectedTimeSec)}</span>
+          <button type="button" onClick={onClearSelectedTime} title="נקה בחירת זמן — חזרה לתצוגת כל הגיחה">✕</button>
+        </div>
+      )}
     </div>
   );
 }

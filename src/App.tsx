@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Landing, { type LandingChoice } from './Landing';
 import SatelliteCommsApp from './apps/SatelliteCommsApp';
 import SupernovaApp from './supernova/SupernovaApp';
 import GroundComApp from './groundcom/GroundComApp';
 import FlightDebriefApp from './flightdebrief/FlightDebriefApp';
 import { AdminPage } from './admin/AdminPage';
+import { SplashScreen } from './components/SplashScreen';
+import { fetchSplashEnabled } from './flightdebrief/lib/api';
 import { initAnalytics, trackScreen } from './lib/matomoTracker';
 
 // Hash-based routing (no router dependency needed for 4 screens) — keeps the choice
@@ -62,9 +64,69 @@ function readChoiceFromHash(): LandingChoice | null {
   return HASH_TO_CHOICE[window.location.hash] ?? null;
 }
 
+/**
+ * Splash lifecycle. `checking` holds an opaque cover while the server setting
+ * is read, so the landing page can't flash into view a moment before the
+ * animation covers it again; the app itself mounts underneath throughout, so
+ * the splash costs no startup time.
+ */
+type SplashPhase = 'checking' | 'playing' | 'done';
+
+/** Per-tab, not per-browser: the splash is a "the app just started" moment, so
+ * it should return on a genuinely new session (a new tab, a new day) but not
+ * on every reload while someone is working. sessionStorage draws that line
+ * exactly, and it never leaves the viewer's own tab. */
+const SPLASH_SESSION_KEY = 'flytics.splashPlayed';
+
+/**
+ * The reasons to skip the splash that are knowable before asking the server —
+ * checked first so the common case (already seen it this session) costs
+ * nothing and shows no cover at all.
+ */
+function shouldConsiderSplash(): boolean {
+  // An operator opening /admin directly is going there to change a setting,
+  // very possibly this one. Making them sit through the animation first —
+  // including when they're turning it off — would be its own small joke.
+  if (isAdminRoute()) return false;
+
+  // Honours the same OS-level preference the rest of the app's animation
+  // already respects (see the prefers-reduced-motion block in index.css).
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+
+  try {
+    return sessionStorage.getItem(SPLASH_SESSION_KEY) !== '1';
+  } catch {
+    // Storage can throw outright (private mode, site data blocked). Treating
+    // that as "not played yet" fails toward showing the animation, which is
+    // the harmless direction.
+    return true;
+  }
+}
+
 export default function App() {
   const [choice, setChoice] = useState<LandingChoice | null>(() => readChoiceFromHash());
   const [admin, setAdmin] = useState(isAdminRoute);
+  const [splash, setSplash] = useState<SplashPhase>(() => (shouldConsiderSplash() ? 'checking' : 'done'));
+
+  // Only reached when nothing local already ruled the splash out. fetchSplashEnabled
+  // swallows its own failures and times out, so this always settles.
+  useEffect(() => {
+    if (splash !== 'checking') return;
+    let cancelled = false;
+    void fetchSplashEnabled().then((enabled) => {
+      if (!cancelled) setSplash(enabled ? 'playing' : 'done');
+    });
+    return () => { cancelled = true; };
+  }, [splash]);
+
+  const finishSplash = useCallback(() => {
+    try {
+      sessionStorage.setItem(SPLASH_SESSION_KEY, '1');
+    } catch {
+      // Unwritable storage costs a replay on the next reload, nothing more.
+    }
+    setSplash('done');
+  }, []);
 
   useEffect(() => {
     const onNavigate = () => {
@@ -109,10 +171,22 @@ export default function App() {
     setChoice(readChoiceFromHash());
   };
 
-  if (admin) return <AdminPage onExit={exitAdmin} />;
-  if (choice === 'satcom') return <SatelliteCommsApp onBack={backToLanding} />;
-  if (choice === 'supernova') return <SupernovaApp onBack={backToLanding} />;
-  if (choice === 'groundcom') return <GroundComApp onBack={backToLanding} />;
-  if (choice === 'flightdebrief') return <FlightDebriefApp onBack={backToLanding} />;
-  return <Landing onChoose={choose} />;
+  const screen = admin ? <AdminPage onExit={exitAdmin} />
+    : choice === 'satcom' ? <SatelliteCommsApp onBack={backToLanding} />
+    : choice === 'supernova' ? <SupernovaApp onBack={backToLanding} />
+    : choice === 'groundcom' ? <GroundComApp onBack={backToLanding} />
+    : choice === 'flightdebrief' ? <FlightDebriefApp onBack={backToLanding} />
+    : <Landing onChoose={choose} />;
+
+  // The splash overlays the real screen rather than replacing it, so the app
+  // mounts and settles behind the animation instead of only starting once it
+  // has finished. Both overlay states paint the same ground, so swapping the
+  // cover for the video is invisible.
+  return (
+    <>
+      {screen}
+      {splash === 'checking' && <div className="splash-hold" aria-hidden="true" />}
+      {splash === 'playing' && <SplashScreen onDone={finishSplash} />}
+    </>
+  );
 }

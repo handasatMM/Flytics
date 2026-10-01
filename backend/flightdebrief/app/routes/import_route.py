@@ -13,7 +13,7 @@ from app.lib.parse_flights_from_csv import parse_flights_from_csv
 from app.routes.mapping_route import parse_mapping_form_field
 
 _ALLOWED_ENCODINGS = ["auto", "utf-8", "windows-1255", "windows-1252", "iso-8859-8"]
-_ALLOWED_PLATFORM_TYPES = ["fixedWing", "rotary", "jet"]
+_ALLOWED_PLATFORM_TYPES = ["fixedWing", "rotary", "jet", "sahron"]
 _MAX_FILE_SIZE = 200 * 1024 * 1024
 
 router = APIRouter()
@@ -54,7 +54,7 @@ async def import_flights(
 
     saved_mapping = parse_mapping_form_field(mapping)
     if saved_mapping is None and useSavedMapping:
-        saved_mapping = load_mapping()
+        saved_mapping = load_mapping(platformType or "rotary")
 
     # Parsing a large CSV and building every flight's stats bundle is real CPU
     # work that can run for a while — done directly on the event loop, it

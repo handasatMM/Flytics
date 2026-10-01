@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
+import { LogoLoaderInline } from '../../../components/LogoLoader';
 import { clearColumnMapping, fetchColumnMapping, saveColumnMapping } from '../../lib/api';
 import type { ProfileCsvResponse, SavedColumnMapping } from '../../lib/apiTypes';
+import type { PlatformType } from '../../lib/types';
 import { ColumnMappingDialog } from './ColumnMappingDialog';
 import type { ColumnMappingResult } from './ColumnMappingDialog';
 
 type Props = {
-  /** The shared DB column sample from ColumnConfigTabs' fetch panel — the
+  platform: PlatformType;
+  /** The shared column sample from ColumnConfigTabs' fetch panel — the
    * mapping module renders as soon as this exists. Null before the operator
    * has fetched anything yet. */
   profile: ProfileCsvResponse | null;
@@ -14,13 +17,13 @@ type Props = {
 /**
  * The standing entry point for wiring the app to a data source.
  *
- * Deliberately DB-only, not file-upload: the app is configured to read real
- * flights from the database, so the one-to-one mapping's column-name side
- * must come from the database's own schema. The column sample itself is read
- * once, shared with the "שמות בעברית" tab, via ColumnConfigTabs' own fetch
- * panel — this card no longer has its own separate "read columns" action.
+ * The column sample itself is read once per platform — from the database for
+ * rotary/fixedWing/jet, from an uploaded CSV for sahron (see
+ * ColumnConfigTabs' `source` prop and its DbFetchPanel/CsvFetchPanel) — and
+ * shared with the "שמות בעברית" tab. This card doesn't care which source
+ * produced the sample, only wires roles once one exists.
  */
-export function DataConnectionCard({ profile }: Props) {
+export function DataConnectionCard({ platform, profile }: Props) {
   const [mapping, setMapping] = useState<SavedColumnMapping | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -28,38 +31,38 @@ export function DataConnectionCard({ profile }: Props) {
 
   useEffect(() => {
     let cancelled = false;
-    fetchColumnMapping()
+    fetchColumnMapping(platform)
       .then((m) => { if (!cancelled) setMapping(m); })
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [platform]);
 
   const handleSave = useCallback(async (result: ColumnMappingResult) => {
     setBusy(true);
     setError(null);
     try {
-      setMapping(await saveColumnMapping(result));
+      setMapping(await saveColumnMapping(result, platform));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [platform]);
 
   const handleClear = useCallback(async () => {
     if (!window.confirm('לנתק את חיבור הנתונים? טעינות גיחה הבאות יבקשו לשייך עמודות מחדש.')) return;
     setBusy(true);
     setError(null);
     try {
-      await clearColumnMapping();
+      await clearColumnMapping(platform);
       setMapping(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [platform]);
 
   const wireCount = mapping ? Object.keys(mapping.roleByColumn).length : 0;
   const connected = wireCount > 0;
@@ -69,7 +72,7 @@ export function DataConnectionCard({ profile }: Props) {
       <div className="dc-card">
         <div className="dc-header">
           <span className={`dc-status ${connected ? 'on' : 'off'}`}>
-            {loading ? '…' : connected ? 'מחובר' : 'לא מוגדר'}
+            {loading ? <LogoLoaderInline size={16} /> : connected ? 'מחובר' : 'לא מוגדר'}
           </span>
           {connected && (
             <button type="button" className="dc-btn dc-btn-ghost" onClick={handleClear} disabled={busy}>
@@ -79,7 +82,7 @@ export function DataConnectionCard({ profile }: Props) {
         </div>
 
         {loading ? (
-          <div className="dc-body-note">בודק חיבור…</div>
+          <div className="dc-body-note"><LogoLoaderInline label="בודק חיבור…" /></div>
         ) : connected ? (
           <div className="dc-summary">
             <div className="dc-summary-row">
@@ -109,6 +112,7 @@ export function DataConnectionCard({ profile }: Props) {
 
       {profile ? (
         <ColumnMappingDialog
+          platform={platform}
           profile={profile}
           busy={busy}
           error={error}
@@ -117,7 +121,7 @@ export function DataConnectionCard({ profile }: Props) {
       ) : (
         <div className="dc-card">
           <div className="dc-body-note">
-            לחץ על "קריאת עמודות ממסד הנתונים" למעלה כדי לראות את עמודות הקובץ ולהתחיל לשייך.
+            קרא את עמודות המקור למעלה כדי לראות את עמודות הקובץ ולהתחיל לשייך.
           </div>
         </div>
       )}

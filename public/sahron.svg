@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Generic top-down UAV silhouette — deliberately plain/unspecified (no
+       antenna mast, sensor turret, or other model-specific detail), unlike
+       the photographed real airframes used for the other platform icons. -->
+  <g fill="#b9c2cc">
+    <!-- fuselage -->
+    <path d="M47 8 C51 8 54 12 54 18 L54 74 C54 82 51 90 50 92 C49 90 46 82 46 74 L46 18 C46 12 49 8 47 8 Z" />
+    <!-- main wing -->
+    <path d="M2 48 L46 42 L46 54 L2 58 C0.5 58 0.5 48 2 48 Z" />
+    <path d="M98 48 L54 42 L54 54 L98 58 C99.5 58 99.5 48 98 48 Z" />
+    <!-- tail plane -->
+    <path d="M18 80 L46 74 L46 80 L18 86 C17 86 17 80.5 18 80 Z" />
+    <path d="M82 80 L54 74 L54 80 L82 86 C83 86 83 80.5 82 80 Z" />
+    <!-- nose sensor pod -->
+    <circle cx="50" cy="14" r="4.5" />
+  </g>
+</svg>

@@ -108,12 +108,10 @@ def _build_flight(s: _Seed) -> FlightDebriefDataset:
     channel1_quality = np.zeros(n, dtype=np.float32)
     channel2_quality = np.zeros(n, dtype=np.float32)
     channel3_quality = np.zeros(n, dtype=np.float32)
-    gps_blocked: list[str] = [""] * n
     gps_satellites = np.zeros(n, dtype=np.float32)
     tail_number = [s.tailNumber] * n
     sortie_id = [s.sortieId] * n
     platform_type = [s.platformType] * n
-    component_faults: list[list[str]] = [["false"] * n for _ in range(4)]
     fuel_capacity_liters = np.zeros(n, dtype=np.float32)
 
     day_start_sec = _iso_to_epoch_local(s.date, 8, 0, 0) + s.seed
@@ -129,12 +127,23 @@ def _build_flight(s: _Seed) -> FlightDebriefDataset:
     ch1_dips = _scatter_windows(rand, n, 3, 4, 7) + _scatter_windows(rand, n, 16, 1, 2)
     ch2_dips = _scatter_windows(rand, n, 2, 1, 3)
     gps_block_windows = _scatter_windows(rand, n, 2, 2, 4)
-
-    faulty_component_idx = math.floor(rand() * 4) if rand() < 0.5 else -1
-    fault_window = _scatter_windows(rand, n, 1, 3, 8)[0] if faulty_component_idx >= 0 else None
-    if fault_window:
-        for i in range(fault_window["start"], fault_window["start"] + fault_window["len"]):
-            component_faults[faulty_component_idx][i] = "true"
+    # Secondary/satellite link failures — real customer data has these; demo
+    # data didn't, so link2Loss/satLinkLoss were always blank and the comms
+    # tab's secondary/satellite sub-tabs never had a real failure state to show.
+    link2_fail_windows = _scatter_windows(rand, n, 2, 3, 6)
+    sat_fail_windows = _scatter_windows(rand, n, 2, 2, 5)
+    # Deliberately-OFF windows (channel powered down on purpose, not failed) —
+    # the source data's own loss flag reads "1" during these too (that's the
+    # real-world quirk this fix is for), which is exactly what makes this a
+    # meaningful test: the OLD quality-% calc would count these as failures,
+    # the NEW one (comms_stats._percent_true_when_on) must exclude them.
+    main_off_windows = _scatter_windows(rand, n, 1, 20, 35)
+    sat_off_windows = _scatter_windows(rand, n, 1, 15, 25)
+    # One deliberate >3min data outage per flight (row-index gap; the actual
+    # multi-minute jump is added to time_sec below), to exercise the map's
+    # timestamp-gap trail rendering.
+    gap_after_idx = math.floor(n * 0.4)
+    gap_offset_sec = 260
 
     capacity_l = 90 + rand() * 30 if s.platformType == "rotary" else 200 + rand() * 60
     fuel_capacity_liters.fill(capacity_l)
@@ -145,7 +154,7 @@ def _build_flight(s: _Seed) -> FlightDebriefDataset:
     cur_lon = s.startLon
 
     for i in range(n):
-        time_sec[i] = day_start_sec + i * step_sec
+        time_sec[i] = day_start_sec + i * step_sec + (gap_offset_sec if i >= gap_after_idx else 0)
         t = i / n
         climb_phase = min(1.0, t / 0.12)
         descent_phase = min(1.0, (1 - t) / 0.15)
@@ -173,10 +182,17 @@ def _build_flight(s: _Seed) -> FlightDebriefDataset:
 
         channel1_quality[i] = 10 + rand() * 25 if _in_any_window(ch1_dips, i) else 70 + rand() * 25
         channel2_quality[i] = 30 + rand() * 20 if _in_any_window(ch2_dips, i) else 82 + rand() * 15
-        channel3_quality[i] = 92 + rand() * 8
+        # Split into thirds (high/medium/low) rather than a flat 92-100 band —
+        # gives the satellite tab's map coloring a clear, visually-checkable
+        # green/yellow/red progression along the route instead of always green.
+        if t < 1 / 3:
+            channel3_quality[i] = 88 + rand() * 10
+        elif t < 2 / 3:
+            channel3_quality[i] = 45 + rand() * 10
+        else:
+            channel3_quality[i] = 5 + rand() * 15
 
         in_gps_block = _in_any_window(gps_block_windows, i)
-        gps_blocked[i] = "true" if in_gps_block else "false"
         gps_satellites[i] = rand() * 2 if in_gps_block else 7 + rand() * 5
 
     raw = FlightDebriefRawColumns(
@@ -191,31 +207,27 @@ def _build_flight(s: _Seed) -> FlightDebriefDataset:
         channel1Quality=channel1_quality,
         channel2Quality=channel2_quality,
         channel3Quality=channel3_quality,
-        gpsBlocked=gps_blocked,
         gpsSatellites=gps_satellites,
         tailNumber=tail_number,
         sortieId=sortie_id,
         platformType=platform_type,
-        component1Fault=component_faults[0],
-        component2Fault=component_faults[1],
-        component3Fault=component_faults[2],
-        component4Fault=component_faults[3],
         fuelCapacityLiters=fuel_capacity_liters,
         # Demo flights use the generic/legacy schema only — none of the
         # real-world telemetry fields apply, so these are all empty/NaN.
         altitudeGps=np.full(n, np.nan, dtype=np.float64),
-        altitudeReported=np.full(n, np.nan, dtype=np.float64),
         fuelLevelAbs=np.full(n, np.nan, dtype=np.float32),
-        fuelTemp=np.full(n, np.nan, dtype=np.float32),
-        engineLoad=np.full(n, np.nan, dtype=np.float32),
         flightMode=np.full(n, np.nan, dtype=np.float32),
-        link1Loss=[""] * n,
-        link2Loss=[""] * n,
-        satLinkLoss=[""] * n,
-        gps1Fail=[""] * n,
-        gps2Fail=[""] * n,
-        insGpsFail=[""] * n,
-        gpsJammingAlert=[""] * n,
+        # "0"/"1" rather than blank — blank is excluded from the quality-%
+        # calculation entirely (see comms_stats._percent_true), which used to
+        # leave the secondary/satellite "איכות הקשר" card always showing "—".
+        # A channel's own loss flag reads "1" during its OFF window too — the
+        # real-world quirk _percent_true_when_on exists to correctly exclude.
+        link1Loss=["1" if _in_any_window(ch1_dips, i) or _in_any_window(main_off_windows, i) else "0" for i in range(n)],
+        link2Loss=["1" if _in_any_window(link2_fail_windows, i) else "0" for i in range(n)],
+        satLinkLoss=["1" if _in_any_window(sat_fail_windows, i) or _in_any_window(sat_off_windows, i) else "0" for i in range(n)],
+        mainCommOn=["0" if _in_any_window(main_off_windows, i) else "1" for i in range(n)],
+        secondaryCommOn=["1"] * n,
+        satCommOn=["0" if _in_any_window(sat_off_windows, i) else "1" for i in range(n)],
         extras={},
     )
 
