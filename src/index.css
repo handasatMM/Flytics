@@ -3812,10 +3812,43 @@ select {
   border-bottom: 1px solid #1f2937
 }
 
-.debrief-view-title {
-  font-size: 0.875rem;
-  font-weight: 700;
-  color: #f1f5f9
+/* The header mixes a one-line button, a dropdown trigger and a two-line AI
+   button, so left to size themselves they settle at three different heights.
+   2.25rem is the tallest of the three (the AI button, whose label and caption
+   stack) - the others grow to meet it rather than it shrinking, so no text
+   has to be clipped. Scoped to this header: the same buttons appear on the
+   search screen, where they do not sit side by side. */
+.debrief-view-header .back-btn,
+.debrief-view-header .ai-explore-btn {
+  height: 2.25rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center
+}
+
+/* The back button sits next to two filled controls that DO something to the
+   flight. Giving it the same solid treatment made all three read as a row of
+   equal choices, so this one is deliberately quieter - no fill, a softer
+   border, and an arrow pointing the way out (physically right, in an RTL
+   header). It brightens on hover so it still reads as clickable. */
+.debrief-view-header .debrief-back-btn {
+  gap: 0.4rem;
+  background: transparent;
+  border-color: #27364a;
+  color: #94a3b8;
+  font-weight: 500
+}
+
+.debrief-view-header .debrief-back-btn:hover {
+  background: #1b2533;
+  border-color: #3b82f6;
+  color: #e2e8f0
+}
+
+.debrief-back-arrow {
+  font-size: 0.9rem;
+  line-height: 1;
+  opacity: 0.8
 }
 
 .debrief-view-subtitle {
@@ -3836,8 +3869,40 @@ select {
   gap: 0.4rem;
 }
 
-.pdf-chapters-toggle {
-  font-weight: 400;
+.pdf-export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.pdf-export-caret {
+  font-size: 0.6rem;
+  opacity: 0.75;
+}
+
+/* Sits under the chapter checkboxes and commits the choice. Separated by a
+   rule so it reads as the action, not another option. */
+.pdf-chapters-generate {
+  margin-top: 0.15rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid #27364a;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #e8f2fb;
+  background: transparent;
+  border-inline: none;
+  border-bottom: none;
+  cursor: pointer;
+}
+
+.pdf-chapters-generate:hover:not(:disabled) {
+  color: #7cc4f2;
+}
+
+.pdf-chapters-generate:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .pdf-chapters-popover {
@@ -4689,13 +4754,6 @@ select {
   height: 100%
 }
 
-.debrief-phases-times {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.625rem;
-  color: #64748b;
-  margin-top: 0.25rem
-}
 
 .debrief-phases-legend {
   display: flex;

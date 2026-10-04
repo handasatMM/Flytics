@@ -174,31 +174,35 @@ export function FlightDebriefView({ flight, onBack }: Props) {
   return (
     <div className="debrief-root" dir="rtl">
       <div className="debrief-view-header">
-        <button type="button" className="back-btn" onClick={onBack}>חזרה לחיפוש</button>
-        <span className="debrief-view-title">נתוני טיסה</span>
+        {/* Navigation, not an action like the two beside it - styled as a quiet
+            ghost button with a leading arrow so it reads as "leave this screen"
+            rather than as a third thing to do to the flight. */}
+        <button type="button" className="back-btn debrief-back-btn" onClick={onBack}>
+          <span className="debrief-back-arrow" aria-hidden="true">→</span>
+          חזור
+        </button>
         <div className="pdf-export-control">
+          {/* One control, not two. Picking chapters and producing the report
+              are one decision, so the button opens the chapter list and the
+              list carries its own "הפק" — rather than making the operator
+              choose in one button and commit in another. */}
           <div className="pdf-export-buttons" ref={chaptersRef}>
             <button
               type="button"
-              className="back-btn"
-              onClick={handleDownloadPdf}
-              disabled={pdfState === 'generating' || pdfChapters.size === 0}
-              title={pdfChapters.size === 0 ? 'יש לבחור לפחות פרק אחד' : undefined}
+              className="back-btn pdf-export-btn"
+              onClick={() => setChaptersOpen((o) => !o)}
+              aria-expanded={chaptersOpen}
+              aria-haspopup="true"
+              disabled={pdfState === 'generating'}
             >
               {pdfState === 'generating'
                 ? `מייצר PDF… ${Math.round(pdfProgress * 100)}%`
                 : pdfState === 'error' ? 'שגיאה — נסה שוב' : 'הורדת דוח PDF'}
+              {pdfState !== 'generating' && (
+                <span className="pdf-export-caret" aria-hidden="true">▾</span>
+              )}
             </button>
-            <button
-              type="button"
-              className="back-btn pdf-chapters-toggle"
-              onClick={() => setChaptersOpen((o) => !o)}
-              aria-expanded={chaptersOpen}
-              title="בחירת פרקים לדוח"
-            >
-              פרקים ▾
-            </button>
-            {chaptersOpen && (
+            {chaptersOpen && pdfState !== 'generating' && (
               <div className="pdf-chapters-popover">
                 {REPORT_CHAPTERS.map((ch) => (
                   <label key={ch.id} className="pdf-chapter-option">
@@ -210,6 +214,15 @@ export function FlightDebriefView({ flight, onBack }: Props) {
                     {ch.label}
                   </label>
                 ))}
+                <button
+                  type="button"
+                  className="pdf-chapters-generate"
+                  onClick={() => { setChaptersOpen(false); void handleDownloadPdf(); }}
+                  disabled={pdfChapters.size === 0}
+                  title={pdfChapters.size === 0 ? 'יש לבחור לפחות פרק אחד' : undefined}
+                >
+                  הפק
+                </button>
               </div>
             )}
           </div>
@@ -390,12 +403,6 @@ export function FlightDebriefView({ flight, onBack }: Props) {
                       />
                     ))}
                   </div>
-                  <div className="debrief-phases-times">
-                    {modeSegments.map((seg, i) => (
-                      <span key={i}>{formatTime(seg.startTimeSec)}</span>
-                    ))}
-                    <span>{formatTime(modeSegments[modeSegments.length - 1].endTimeSec)}</span>
-                  </div>
                   <div className="debrief-phases-legend">
                     {dedupeModeLegend(modeSegments).map(({ value, colorHex }) => (
                       <span key={value ?? 'gap'} className="debrief-phases-legend-item">
@@ -428,12 +435,6 @@ export function FlightDebriefView({ flight, onBack }: Props) {
                         }}
                       />
                     ))}
-                  </div>
-                  <div className="debrief-phases-times">
-                    {segments.map((seg, i) => (
-                      <span key={i}>{formatTime(seg.startTimeSec)}</span>
-                    ))}
-                    {segments.length > 0 && <span>{formatTime(segments[segments.length - 1].endTimeSec)}</span>}
                   </div>
                   <div className="debrief-phases-legend">
                     {[1, 2, 3].map((p) => (
