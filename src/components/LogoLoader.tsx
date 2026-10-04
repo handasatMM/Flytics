@@ -16,14 +16,14 @@ import { LogoMark } from './LogoMark';
  * rather than being left with a silent decorative graphic.
  */
 type Props = {
-  /** Mark width in px. ~120+ for a full-screen wait, ~22-28 inline. */
+  /** Mark width in px. ~64 for a full-screen wait, ~16-22 inline. */
   size?: number;
   /** Shown under the mark. Also becomes the accessible announcement. */
   label?: string;
   className?: string;
 };
 
-export function LogoLoader({ size = 120, label, className }: Props) {
+export function LogoLoader({ size = 64, label, className }: Props) {
   return (
     <div
       className={['logo-loader', className].filter(Boolean).join(' ')}

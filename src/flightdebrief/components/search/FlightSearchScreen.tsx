@@ -4,6 +4,7 @@ import { importFlightsFromCsv, loadFlightFromDb, searchFlights } from '../../lib
 import { StaticMapCanvas } from '../map/StaticMapCanvas';
 import { AiExploreButton } from '../AiExploreButton';
 import { LogoLoaderInline } from '../../../components/LogoLoader';
+import type { LoadSource } from './UploadStatusScreen';
 import type { FlightSearchRow } from '../../lib/apiTypes';
 import { PLATFORM_LABELS, type PlatformType } from '../../lib/types';
 
@@ -52,9 +53,9 @@ type Props = {
   setRows: (v: FlightSearchRow[] | null) => void;
   onSelectFlight: (id: string) => void;
   onBack: () => void;
-  /** Shared loading-screen plumbing — was also used by the CSV upload flow,
-   * now DB-only, so named for what it actually does today. */
-  onLoadStart: () => void;
+  /** Shared loading-screen plumbing. The source decides how the wait is
+   * narrated: סהרון reads a file, every other platform queries the lake. */
+  onLoadStart: (source: LoadSource) => void;
   onLoadSuccess: (flightIds: string[]) => void;
   onLoadError: (message: string) => void;
 };
@@ -133,7 +134,7 @@ export function FlightSearchScreen({
   const handleImportCsv = useCallback(async () => {
     if (!csvFile) return;
     setImporting(true);
-    onLoadStart();
+    onLoadStart('file');
     try {
       const result = await importFlightsFromCsv(csvFile, 'auto', 'sahron');
       if (result.flights.length === 0) throw new Error('לא נמצאו גיחות בקובץ.');
@@ -161,7 +162,7 @@ export function FlightSearchScreen({
   /** Clicking a row runs the second query, through the same loading-screen
    * plumbing every flight load uses. */
   const handleOpenRow = useCallback(async (row: FlightSearchRow) => {
-    onLoadStart();
+    onLoadStart('db');
     try {
       // The platform selection is mandatory to search at all, so it is always
       // known here — and it is the only place the platform of a database

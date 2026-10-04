@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useFlightDebriefStore } from './features/aircraft/store';
 import { FlightSearchScreen } from './components/search/FlightSearchScreen';
-import { UploadStatusScreen } from './components/search/UploadStatusScreen';
+import { UploadStatusScreen, type LoadSource } from './components/search/UploadStatusScreen';
 import { FlightDebriefView } from './components/debrief/FlightDebriefView';
 import { resetPdfExportCaches } from './lib/pdfExport';
 import type { FlightSearchRow } from './lib/apiTypes';
@@ -13,7 +13,7 @@ type Props = {
 
 type ViewState =
   | { kind: 'search' }
-  | { kind: 'loading' }
+  | { kind: 'loading'; source: LoadSource }
   | { kind: 'error'; message: string }
   | { kind: 'debrief'; flightId: string };
 
@@ -47,7 +47,7 @@ export default function FlightDebriefApp({ onBack }: Props) {
   };
 
   if (view.kind === 'loading') {
-    return <UploadStatusScreen variant="loading" />;
+    return <UploadStatusScreen variant="loading" source={view.source} />;
   }
   if (view.kind === 'error') {
     return <UploadStatusScreen variant="error" message={view.message} onBack={backToSearch} />;
@@ -64,7 +64,7 @@ export default function FlightDebriefApp({ onBack }: Props) {
       rows={rows} setRows={setRows}
       onSelectFlight={(id) => setView({ kind: 'debrief', flightId: id })}
       onBack={onBack}
-      onLoadStart={() => setView({ kind: 'loading' })}
+      onLoadStart={(source) => setView({ kind: 'loading', source })}
       onLoadSuccess={(ids) => setView({ kind: 'debrief', flightId: ids[0] })}
       onLoadError={(message) => setView({ kind: 'error', message })}
     />
