@@ -1,6 +1,7 @@
 import type { LiveSample } from '../../features/simulation/useLiveSample';
 import { rollColor, antennaElevationColor, COLORS } from '../../../lib/colors';
 import { formatTimestamp } from '../../../lib/geo/time';
+import { parseAntennaSelection, antennaSelectionLabel } from '../../lib/antenna';
 
 type Props = { sample: LiveSample | null };
 
@@ -70,6 +71,9 @@ export function TelemetryGrid({ sample }: Props) {
         )}
 
         {sample.gndStationCmd && <Row label="Ground station" value={sample.gndStationCmd} />}
+        {sample.antSelectInd && (
+          <Row label="Selected antenna" value={antennaSelectionLabel(parseAntennaSelection(sample.antSelectInd))} />
+        )}
 
         {hasGndEl && (
           <Row label="Ground antenna elevation">

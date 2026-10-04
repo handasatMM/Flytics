@@ -8,6 +8,7 @@ import { RollImpactChart } from '../charts/RollImpactChart';
 import { TurnCorrelationChart } from '../charts/TurnCorrelationChart';
 import { ElevationComparisonChart } from '../charts/ElevationComparisonChart';
 import { StationRibbonChart } from '../charts/StationRibbonChart';
+import { AntennaSelectRibbonChart } from '../charts/AntennaSelectRibbonChart';
 import { ExtrasChart } from '../charts/ExtrasChart';
 import {
   formatAbsoluteTimestamp, formatSeconds, formatTimestamp, fromDatetimeLocalValue,
@@ -100,6 +101,13 @@ export function AircraftHoverDialog() {
                 <div className="chart-section" style={{ marginTop: 16 }}>
                   <div className="chart-section-header">Linked ground station</div>
                   <StationRibbonChart aircraft={focused} />
+                </div>
+                {/* Below the rest, next to the other categorical run chart —
+                    the two answer the same shape of question (what was it, and
+                    from when to when) and read as a pair there. */}
+                <div className="chart-section" style={{ marginTop: 16 }}>
+                  <div className="chart-section-header">Selected antenna</div>
+                  <AntennaSelectRibbonChart aircraft={focused} />
                 </div>
               </>
             )}

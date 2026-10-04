@@ -20,6 +20,12 @@ export type GroundComRawColumns = {
   /** The ground tower's own measured pointing angle toward the aircraft. */
   gndAntennaElevation: Float32Array;
   gndAntennaAzimuth: Float32Array;
+  /** Raw string per row naming the live aircraft antenna, e.g. "Up" / "DOWN".
+   * Kept verbatim rather than normalised at import so an unexpected value is
+   * visible in the telemetry grid instead of being silently turned into one of
+   * the two expected ones; parseAntennaSelection (lib/antenna.ts) is what
+   * interprets it, and it is deliberately case-insensitive. */
+  antSelectInd: string[];
   /** The aircraft's own commanded/indicated antenna pointing angle. */
   adtAntennaElevationCmd: Float32Array;
   adtAntennaAzimuthInd: Float32Array;

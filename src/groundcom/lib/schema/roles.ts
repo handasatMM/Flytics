@@ -134,6 +134,21 @@ export const GROUNDCOM_ROLES: RoleSpec[] = [
     description: 'The aircraft\'s own commanded antenna pointing angle — elevation above horizontal.',
   },
   {
+    id: 'antSelectInd',
+    label: 'Selected antenna',
+    dataType: 'categorical',
+    required: false,
+    storage: 'string',
+    core: true,
+    synonyms: [
+      'antselectind', 'ant_select_ind', 'antselectedind', 'ant_selected_ind',
+      'antselect', 'ant_select', 'antennaselect', 'antenna_select', 'antennaselectind',
+    ],
+    description: 'Which of the aircraft\'s two antennas is transmitting right now — '
+      + '"Up" (the one on top of the fuselage) or "Down" (the one underneath). '
+      + 'Matched case-insensitively; see lib/antenna.ts.',
+  },
+  {
     id: 'adtAntennaAzimuthInd',
     label: 'Aircraft antenna azimuth (indicated)',
     unit: 'deg',

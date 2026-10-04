@@ -16,6 +16,7 @@ export type LiveSample = {
   pitch: number;
   heading: number;
   gndStationCmd: string;
+  antSelectInd: string;
   gndAntennaElevation: number;
   gndAntennaAzimuth: number;
   adtAntennaElevationCmd: number;
@@ -72,6 +73,7 @@ export function useLiveSample(aircraftId: string | null, hz = 15): LiveSample | 
             pitch: sampleScalar(a.raw.pitch, i, alpha),
             heading: sampleAngle(a.raw.heading, i, alpha),
             gndStationCmd: a.raw.gndStationCmd[i] ?? '',
+            antSelectInd: a.raw.antSelectInd[i] ?? '',
             gndAntennaElevation: sampleScalar(a.raw.gndAntennaElevation, i, alpha),
             gndAntennaAzimuth: sampleAngle(a.raw.gndAntennaAzimuth, i, alpha),
             adtAntennaElevationCmd: sampleScalar(a.raw.adtAntennaElevationCmd, i, alpha),
