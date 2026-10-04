@@ -19,6 +19,7 @@ backend/flightdebrief/data/column_thresholds*.json
 backend/flightdebrief/data/column_codebook*.json
 backend/flightdebrief/data/report_map_source.json
 backend/flightdebrief/data/splash.json
+backend/flightdebrief/data/support_link.json
 
 # Concept and source video kept locally, not versioned. Both are superseded by
 # public/logo-mark.svg - the splash and the loading indicator are vector now -

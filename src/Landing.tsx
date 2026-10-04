@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LogoMark } from './components/LogoMark';
-import { fetchBuildInfo } from './flightdebrief/lib/api';
+import { fetchBuildInfo, fetchSupportLink } from './flightdebrief/lib/api';
 
 export type LandingChoice = 'supernova' | 'satcom' | 'groundcom' | 'flightdebrief';
 
@@ -68,6 +68,8 @@ export default function Landing({ onChoose }: Props) {
   // report a successful update that never happened; this value comes from the
   // pod itself, so it can only say the build that is actually answering.
   const [build, setBuild] = useState('…');
+  const [supportLink, setSupportLink] = useState('');
+  useEffect(() => { void fetchSupportLink().then(setSupportLink); }, []);
   useEffect(() => { fetchBuildInfo().then(setBuild); }, []);
 
   return (
@@ -102,11 +104,6 @@ export default function Landing({ onChoose }: Props) {
             ותחקור גיחות מלא — עם כלי ניתוח נתונים מקצועיים לצד מעקב חי.
           </p>
 
-          <div className="landing-cta-row">
-            <button type="button" className="landing-cta-primary" onClick={() => onChoose('supernova')}>
-              כניסה למערכת
-            </button>
-          </div>
         </div>
 
         <div className="landing-panel" aria-hidden="true">
@@ -176,11 +173,29 @@ export default function Landing({ onChoose }: Props) {
       <footer className="landing-footer">
         <span>Flytics</span>
         <span className="landing-footer-sep">·</span>
-        <span>כלי תפעול פנימי</span>
-        <span className="landing-footer-sep">·</span>
         <span className="landing-build" title="גרסת הבילד שרצה כעת בשרת">
           גרסה <span dir="ltr">{build}</span>
         </span>
+        <span className="landing-footer-sep">·</span>
+        {/* Always present, so the footer never looks like something is missing.
+            It only becomes a real link once an operator has set an address on
+            the admin page; until then it renders as muted text with no href,
+            which is deliberate — a "support" link that goes nowhere is worse
+            than one that plainly isn't wired up yet. */}
+        {supportLink ? (
+          <a
+            className="landing-support-link"
+            href={supportLink}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            לתמיכה
+          </a>
+        ) : (
+          <span className="landing-support-link is-unset" title="כתובת התמיכה נקבעת בעמוד הניהול">
+            לתמיכה
+          </span>
+        )}
       </footer>
     </div>
   );

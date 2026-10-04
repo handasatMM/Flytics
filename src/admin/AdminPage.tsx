@@ -6,6 +6,7 @@ import { DbConnectionInfoCard } from '../flightdebrief/components/mapping/DbConn
 import { ReportMapSourceCard } from '../flightdebrief/components/mapping/ReportMapSourceCard';
 import { TowersCard } from './TowersCard';
 import { SplashCard } from './SplashCard';
+import { SupportLinkCard } from './SupportLinkCard';
 
 /**
  * Operator settings, reached only by typing the route directly — nothing in
@@ -92,6 +93,13 @@ export function AdminPage({ onExit }: { onExit: () => void }) {
                 description="אנימציית הלוגו שנפתחת עם האפליקציה. ההגדרה נשמרת בשרת וחלה על כל המשתמשים."
               >
                 <SplashCard />
+              </AdminSection>
+
+              <AdminSection
+                title="קישור לתמיכה"
+                description="הכתובת שאליה מפנה הקישור 'לתמיכה' בתחתית מסך הבחירה. נשמרת בשרת וחלה על כל המשתמשים."
+              >
+                <SupportLinkCard />
               </AdminSection>
             </div>
           </>

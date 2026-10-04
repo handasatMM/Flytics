@@ -368,6 +368,33 @@ export async function fetchSplashEnabled(): Promise<boolean> {
   }
 }
 
+/**
+ * Where the landing page's support link points, or "" when an operator has not
+ * set one (in which case the footer shows no link at all rather than a dead
+ * one). Never throws, for the same reason fetchSplashEnabled does not: the
+ * landing page must render whatever the backend is doing.
+ */
+export async function fetchSupportLink(): Promise<string> {
+  try {
+    const res = await fetch('/api/flightdebrief/support-link', { signal: AbortSignal.timeout(1500) });
+    if (!res.ok) return '';
+    const body = (await res.json()) as { url?: string };
+    return typeof body.url === 'string' ? body.url : '';
+  } catch {
+    return '';
+  }
+}
+
+export async function saveSupportLink(url: string): Promise<string> {
+  const res = await fetch('/api/flightdebrief/support-link', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  });
+  if (!res.ok) throw new Error(await parseErrorMessage(res, `Failed to save the support link (${res.status}).`));
+  return ((await res.json()) as { url: string }).url;
+}
+
 export async function saveSplashEnabled(enabled: boolean): Promise<boolean> {
   const res = await fetch('/api/flightdebrief/splash', {
     method: 'PUT',
