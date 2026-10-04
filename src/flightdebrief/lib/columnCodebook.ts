@@ -28,6 +28,20 @@ const EMPTY: Codebook = {};
 
 const cache = new Map<PlatformType, Promise<Codebook>>();
 
+/**
+ * Drops the memoised answer so the next read goes back to the server.
+ *
+ * The cache lives for the life of the page, and the admin screen is a
+ * client-side route — so without this, saving a dictionary and returning to
+ * the app kept serving whatever had been fetched earlier in the session, and
+ * the new labels only appeared after a hard reload. Called from api.ts's
+ * saveColumnCodebook rather than from the admin card, so a future caller
+ * cannot save and forget to invalidate.
+ */
+export function invalidateCodebook(platform?: PlatformType): void {
+  if (platform) cache.delete(platform); else cache.clear();
+}
+
 export function fetchCodebook(platform: PlatformType): Promise<Codebook> {
   let entry = cache.get(platform);
   if (!entry) {

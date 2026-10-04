@@ -103,7 +103,17 @@ export function CodebookCard({ platform, profile }: Props) {
 
   const examples = useMemo(() => {
     if (!selectedColumn || !profile) return [];
-    return profile.columns.find((c) => c.name === selectedColumn)?.examples ?? [];
+    const seen = profile.columns.find((c) => c.name === selectedColumn)?.examples ?? [];
+    // Distinct values only. The sampled rows repeat the same reading constantly
+    // (a boolean column is "FALSE" a hundred times over), and a dictionary can
+    // define each value exactly once, so a chip per duplicate says nothing.
+    //
+    // It was also a correctness bug, not just noise: the chips were keyed by
+    // the value itself, so repeated values produced duplicate React keys, and
+    // duplicate keys stop React from reconciling the list properly — switching
+    // columns left the previous column's chips on screen and appended the new
+    // ones to them instead of replacing them.
+    return Array.from(new Set(seen.map((v) => String(v))));
   }, [selectedColumn, profile]);
 
   const selectedRows = rows[selectedColumn] ?? [];
@@ -199,7 +209,7 @@ export function CodebookCard({ platform, profile }: Props) {
                   <span className="codebook-examples-label">ערכים שנראו בעמודה:</span>
                   {examples.slice(0, 8).map((ex) => (
                     <button
-                      type="button" key={ex} className="codebook-example-chip"
+                      type="button" key={`${selectedColumn}:${ex}`} className="codebook-example-chip"
                       disabled={usedValues.has(ex)}
                       onClick={() => addRow(ex)}
                     >

@@ -7,6 +7,8 @@ import type { CsvTextEncoding } from '../../lib/csv/encoding';
 import type { ReportPayload } from './pdfExport';
 import type { PlatformType } from './types';
 import { toCsvFile } from './excelToCsv';
+import { invalidateCodebook } from './columnCodebook';
+import { invalidateColumnDisplayNames } from './columnDisplayNames';
 
 async function parseErrorMessage(res: Response, fallback: string): Promise<string> {
   try {
@@ -143,6 +145,9 @@ export async function fetchColumnDisplayNamesAdmin(platform: PlatformType): Prom
     throw new Error(await parseErrorMessage(res, `Failed to load the column display names (${res.status}).`));
   }
   const body = (await res.json()) as { names: SavedColumnDisplayNames };
+  // Same reasoning as saveColumnCodebook below: the cached copy the display
+  // layer holds has to be dropped, or the rename never reaches the app.
+  invalidateColumnDisplayNames(platform);
   return body.names;
 }
 
@@ -213,6 +218,10 @@ export async function saveColumnCodebook(
     throw new Error(await parseErrorMessage(res, `Failed to save the codebook (${res.status}).`));
   }
   const body = (await res.json()) as { codebook: SavedColumnCodebook };
+  // The display layer memoises this per platform for the life of the page, and
+  // the admin screen is a client-side route — so without dropping it here the
+  // app would go on showing the labels it read before the edit.
+  invalidateCodebook(platform);
   return body.codebook;
 }
 

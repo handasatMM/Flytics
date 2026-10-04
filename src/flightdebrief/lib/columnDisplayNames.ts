@@ -21,6 +21,13 @@ const EMPTY: ColumnDisplayNames = {};
 
 const cache = new Map<PlatformType, Promise<ColumnDisplayNames>>();
 
+/** Drops the memoised answer so the next read refetches — see
+ * columnCodebook.ts's invalidateCodebook for why this is needed and why it is
+ * called from the save in api.ts rather than from the admin card. */
+export function invalidateColumnDisplayNames(platform?: PlatformType): void {
+  if (platform) cache.delete(platform); else cache.clear();
+}
+
 export function fetchColumnDisplayNames(platform: PlatformType): Promise<ColumnDisplayNames> {
   let entry = cache.get(platform);
   if (!entry) {

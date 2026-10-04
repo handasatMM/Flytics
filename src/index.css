@@ -5734,7 +5734,18 @@ select {
   display: flex;
   gap: 0.9rem;
   align-items: stretch;
-  min-height: 20rem
+  /* Bounded, not merely a minimum. With a hundred-odd source columns the list
+     grew the card to several screens, which pushed "+ הוסף ערך" and the save
+     button below the fold - committing one edit meant scrolling the whole
+     admin page to its very end. Each pane now scrolls inside its own box, so
+     the two lists stay independent and the actions stay put.
+
+     The height tracks the viewport rather than taking a fixed fraction of it:
+     the chrome above this card (admin header, platform tabs, config tabs, the
+     column-reading panel) is a fixed height, so a plain vh fraction still
+     overflowed on a short window. Clamped so it cannot collapse to nothing on
+     a very short one either. */
+  height: clamp(16rem, calc(100vh - 28rem), 34rem)
 }
 
 .codebook-picker-pane {
@@ -5742,12 +5753,17 @@ select {
   flex-direction: column;
   gap: 0.4rem;
   width: 17rem;
-  flex-shrink: 0
+  flex-shrink: 0;
+  /* A flex child will not shrink below its content unless told to, which is
+     what lets the list below actually scroll instead of stretching the row. */
+  min-height: 0
 }
 
 .codebook-picker-list.dashboard-column-picker-list {
   max-height: none;
-  flex: 1
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto
 }
 
 .codebook-picker-item.dashboard-column-picker-item {
@@ -5793,7 +5809,8 @@ select {
   border: 1px solid #1f2937;
   border-radius: 0.6rem;
   padding: 1.1rem 1.25rem;
-  min-width: 0
+  min-width: 0;
+  min-height: 0
 }
 
 .codebook-empty-state {
@@ -5870,7 +5887,10 @@ select {
   flex-direction: column;
   gap: 0.45rem;
   flex: 1;
-  overflow-y: auto
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for the scrollbar so a long dictionary does not sit under it. */
+  padding-inline-end: 0.2rem
 }
 
 .codebook-rows-empty {
@@ -5951,6 +5971,20 @@ select {
 .codebook-add-btn {
   flex: 0 0 auto;
   align-self: flex-start
+}
+
+/* Pinned to the bottom of the admin scrollport. Bounding the panes above keeps
+   the card roughly a screen tall, but the chrome above it varies with
+   platform and with whether the column-reading panel is expanded - so rather
+   than trusting the arithmetic to always leave room, the commit action simply
+   never leaves the screen. */
+.codebook-card .dc-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: 0.25rem;
+  padding-top: 0.6rem;
+  background: linear-gradient(to top, #121a24 72%, rgba(18, 26, 36, 0))
 }
 
 .db-sql {
