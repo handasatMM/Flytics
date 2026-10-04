@@ -15,7 +15,7 @@ import numpy as np
 from app.lib.fd_types import FlightDebriefDataset
 from app.lib.flight_window import compute_flight_window
 from app.lib.raw_columns_assembly import primary_altitude
-from app.lib.stats_utils import is_truthy_flag, runs_where
+from app.lib.stats_utils import EVENT_MERGE_GAP_SEC, is_truthy_flag, runs_where
 
 # The `... more than 3m` columns only turn TRUE once the link has ALREADY been
 # down for three minutes, so the TRUE run is the outage minus its first three
@@ -26,6 +26,15 @@ OVER_3M_HEAD_START_SEC = 180.0
 # a point red and the log gets an entry for the same underlying condition, so
 # the two must never drift apart.
 LOW_SATELLITE_THRESHOLD = 4
+
+# A dip below the satellite threshold shorter than this is not reported at all.
+# Reception routinely drops a satellite or two for a few seconds while the
+# aircraft manoeuvres, and those blips are noise, not a loss of navigation -
+# listing them buried the handful of excursions that actually matter. Applied
+# after runs are merged (stats_utils.runs_where folds runs separated by a short
+# gap into one), so a genuine minute-long stretch still counts even if the
+# count flickered back over the line on the way through.
+MIN_SATELLITE_EVENT_SEC = 60.0
 
 # `<link> more than 3m` flags: raw column field -> event label. Each rising
 # edge is one long-disconnection event, timestamped at the moment the flag
@@ -61,7 +70,18 @@ def _compute_boolean_runs(flags: list[str], time_sec: np.ndarray) -> list[dict[s
     # before the flag cleared, so that is all that is known.
     if current is not None and n > 0:
         current["endTimeSec"] = float(time_sec[n - 1])
-    return runs
+
+    # Same rule the numeric thresholds follow (stats_utils.runs_where): a flag
+    # that drops false for a sample or two has not really cleared, so runs that
+    # close and reopen within EVENT_MERGE_GAP_SEC are one outage rather than
+    # several. Without this a flickering link produced a log row per flicker.
+    merged: list[dict[str, float]] = []
+    for run in runs:
+        if merged and run["timeSec"] - merged[-1]["endTimeSec"] <= EVENT_MERGE_GAP_SEC:
+            merged[-1]["endTimeSec"] = run["endTimeSec"]
+        else:
+            merged.append(run)
+    return merged
 
 
 def _argmax_finite(values: np.ndarray, lo: int, hi: int) -> int:
@@ -133,6 +153,8 @@ def compute_event_log(flight: FlightDebriefDataset) -> list[dict[str, object]]:
     for start, end, worst in runs_where(
         raw.gpsSatellites, time_sec, lambda v: v < LOW_SATELLITE_THRESHOLD, min
     ):
+        if (end - start) < MIN_SATELLITE_EVENT_SEC:
+            continue
         # Rounded for display, matching the map tooltip's satellite count
         # (StaticMapCanvas.tsx: `satCount.toFixed(0)`) — the source column can
         # carry fractional values, but a satellite count reads as a whole number.

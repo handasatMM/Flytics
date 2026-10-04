@@ -21,7 +21,46 @@ def has_any_finite(arr: np.ndarray) -> bool:
     return any(math.isfinite(v) for v in arr)
 
 
-def runs_where(values: np.ndarray, time_sec: np.ndarray, is_bad, extreme) -> list[tuple[float, float, float]]:
+# One condition holding over a stretch of samples is ONE event, and real
+# telemetry does not cross a threshold cleanly: a satellite count sitting on the
+# limit reads 3,5,3,5 for a minute, and a single blank sample is enough to end a
+# run on its own. Taken literally that yields one log row per sample, which is
+# the opposite of what an event log is for. Runs separated by less than this are
+# therefore treated as one event that never really cleared in between; anything
+# further apart stays a separate excursion.
+EVENT_MERGE_GAP_SEC = 30.0
+
+
+def merge_adjacent_runs(
+    runs: list[tuple[float, float, float]],
+    extreme,
+    merge_gap_sec: float = EVENT_MERGE_GAP_SEC,
+) -> list[tuple[float, float, float]]:
+    """Folds runs closer together than `merge_gap_sec` into one.
+
+    The merged run spans from the first start to the last end, and keeps the
+    `extreme` of the worst values it absorbed — so a stretch that dipped to 2
+    once and 3 the rest of the time still reports 2.
+    """
+    if merge_gap_sec <= 0 or len(runs) < 2:
+        return runs
+    merged = [runs[0]]
+    for start, end, worst in runs[1:]:
+        prev_start, prev_end, prev_worst = merged[-1]
+        if start - prev_end <= merge_gap_sec:
+            merged[-1] = (prev_start, end, extreme(prev_worst, worst))
+        else:
+            merged.append((start, end, worst))
+    return merged
+
+
+def runs_where(
+    values: np.ndarray,
+    time_sec: np.ndarray,
+    is_bad,
+    extreme,
+    merge_gap_sec: float = EVENT_MERGE_GAP_SEC,
+) -> list[tuple[float, float, float]]:
     """[(startTimeSec, endTimeSec, worstValue), ...] for each contiguous run
     where `is_bad(value)` holds at a finite value and a finite timestamp.
     `worstValue` is whichever sample in the run `extreme` (`min` or `max`)
@@ -50,7 +89,7 @@ def runs_where(values: np.ndarray, time_sec: np.ndarray, is_bad, extreme) -> lis
             start = None
     if start is not None:
         runs.append((start, end, worst))
-    return runs
+    return merge_adjacent_runs(runs, extreme, merge_gap_sec)
 
 
 # Broad on purpose: real telemetry exports serialize booleans as word forms
