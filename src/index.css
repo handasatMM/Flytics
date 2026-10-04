@@ -4406,6 +4406,36 @@ select {
   font-size: 0.65rem
 }
 
+/* Footer for the table card's paging (see TableCard.tsx's PAGE_SIZE). */
+.dashboard-table-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0 0.25rem
+}
+
+.dashboard-table-more-btn {
+  font: inherit;
+  font-size: 0.65rem;
+  color: #cbd5e1;
+  background: #16202c;
+  border: 1px solid #27364a;
+  border-radius: 0.3rem;
+  padding: 0.25rem 0.7rem;
+  cursor: pointer
+}
+
+.dashboard-table-more-btn:hover {
+  background: #1d2a39;
+  border-color: #3b82f6
+}
+
+.dashboard-table-more-count {
+  font-size: 0.6rem;
+  color: #64748b
+}
+
 .dashboard-card-config {
   display: flex;
   flex-direction: column;

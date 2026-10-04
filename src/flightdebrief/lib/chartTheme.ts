@@ -79,9 +79,15 @@ export function lineSeries(spec: {
     name: spec.name,
     type: 'line' as const,
     showSymbol: false,
-    // Largest-triangle-three-buckets keeps peaks visible when a long flight is
-    // squeezed into a narrow strip; plain stride sampling drops them.
-    sampling: 'lttb' as const,
+    // Deliberately NOT sampling: 'lttb'. LTTB picks points that are
+    // representative *of each series individually*, so two series over the
+    // same timestamps keep different x positions. An axis-triggered tooltip
+    // then only reports whichever series happens to have a surviving point
+    // under the cursor - which showed up as a tooltip listing a random subset
+    // of the plotted columns, and no tooltip at all across stretches where no
+    // series kept one. Callers already thin their data through
+    // downsamplePairs, so every series shares one x grid and the tooltip can
+    // always speak for all of them.
     lineStyle: { color: spec.color, width: 1.5 },
     itemStyle: { color: spec.color },
     emphasis: { focus: 'series' as const },
@@ -104,18 +110,29 @@ export function multiSeriesTooltip(unitByName: Record<string, string | undefined
     axisPointer: { type: 'line' as const, lineStyle: { color: AXIS_LABEL_COLOR } },
     formatter: (params: unknown) => {
       const list = (Array.isArray(params) ? params : [params]) as {
-        value?: [number, number]; seriesName?: string; color?: string;
+        value?: [number, number]; seriesName?: string; color?: string; axisValue?: number;
       }[];
-      if (!list.length || !list[0]?.value) return '';
-      const header = formatTimestamp(Number(list[0].value[0]) / TIME_SCALE);
-      const rows = list
-        .filter((p) => p.value && Number.isFinite(p.value[1]))
-        .map((p) => {
-          const unit = unitByName[p.seriesName ?? ''];
-          const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;`
-            + `background:${p.color};margin-inline-end:6px"></span>`;
-          return `${dot}${p.seriesName}: <b>${Number(p.value![1]).toFixed(2)}</b>${unit ? ' ' + unit : ''}`;
-        });
+      if (!list.length) return '';
+      // axisValue is set even where a series has no reading, so the header
+      // survives a gap that would leave every value non-finite.
+      const stamp = list.find((p) => p.value)?.value?.[0] ?? list[0].axisValue;
+      if (stamp === undefined || stamp === null) return '';
+      const header = formatTimestamp(Number(stamp) / TIME_SCALE);
+      // Every plotted series gets a row, every time - including the ones with
+      // no reading at this instant. Dropping those made the tooltip look like
+      // it was answering a different question than the one the chart asked,
+      // and left a stretch of missing data with no tooltip at all.
+      const rows = list.map((p) => {
+        const raw = p.value?.[1];
+        const has = raw !== undefined && Number.isFinite(Number(raw));
+        const unit = unitByName[p.seriesName ?? ''];
+        const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;`
+          + `background:${p.color};margin-inline-end:6px"></span>`;
+        const shown = has
+          ? `<b>${Number(raw).toFixed(2)}</b>${unit ? ' ' + unit : ''}`
+          : `<span style="opacity:.55">אין נתונים</span>`;
+        return `${dot}${p.seriesName}: ${shown}`;
+      });
       return [header, ...rows].join('<br/>');
     },
   };

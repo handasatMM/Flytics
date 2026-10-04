@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from 'react';
 import type { FlightDebriefColumnEntry } from '../../../../lib/apiTypes';
 import type { TableCardConfig } from '../dashboardTypes';
 import { nearestTimeIndex, rangeSecToIndexRange } from '../dashboardAggregations';
@@ -5,6 +6,14 @@ import { MissingColumn } from './MissingColumn';
 import { displayName, type ColumnDisplayNames } from '../../../../lib/columnDisplayNames';
 import { translateValue, type Codebook } from '../../../../lib/columnCodebook';
 import { formatClockTime } from '../../../../../lib/geo/time';
+
+/** Rows drawn before the card asks whether you want more.
+ *
+ * A flight is routinely tens of thousands of samples, and this table used to
+ * render one <tr> per sample the moment the card appeared — which froze the
+ * dashboard for seconds on a long flight, for rows nobody had scrolled to yet.
+ * Paging keeps the first paint cheap no matter how long the flight is. */
+const PAGE_SIZE = 200;
 
 export function TableCard({
   config, timeSec, columnsByName, displayNames, codebook = {},
@@ -25,40 +34,74 @@ export function TableCard({
    * [startSec, endSec] window instead of every row. */
   rangeSec?: readonly [number, number] | null;
 }) {
+  const [visible, setVisible] = useState(PAGE_SIZE);
+
+  const missing = config.columns.filter((c) => !columnsByName[c]);
+  const missingCount = missing.length;
+  const columnKey = config.columns.join('|');
+  const rangeStart = rangeSec?.[0] ?? null;
+  const rangeEnd = rangeSec?.[1] ?? null;
+
+  const rowIndices = useMemo(() => {
+    if (config.columns.length === 0 || missingCount > 0) return [];
+    if (selectedTimeSec !== null && timeSec.length > 0) {
+      return [nearestTimeIndex(timeSec, selectedTimeSec)];
+    }
+    const indexRange = rangeSecToIndexRange(timeSec, rangeSec ?? null);
+    const [lo, hi] = indexRange ?? [0, timeSec.length - 1];
+    return Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [columnKey, missingCount, timeSec, selectedTimeSec, rangeStart, rangeEnd]);
+
+  // Narrowing the range or picking a moment produces a different table, so the
+  // page count starts over rather than carrying a previous "load more" depth
+  // into a set the operator has not scrolled yet.
+  useEffect(() => { setVisible(PAGE_SIZE); }, [rowIndices]);
+
   if (config.columns.length === 0) {
     return <div className="dashboard-card-empty">בחר עמודות להצגה</div>;
   }
-  const missing = config.columns.filter((c) => !columnsByName[c]);
-  if (missing.length > 0) return <MissingColumn columns={missing} displayNames={displayNames} />;
+  if (missingCount > 0) return <MissingColumn columns={missing} displayNames={displayNames} />;
 
-  let rowIndices: number[];
-  if (selectedTimeSec !== null && timeSec.length > 0) {
-    rowIndices = [nearestTimeIndex(timeSec, selectedTimeSec)];
-  } else {
-    const indexRange = rangeSecToIndexRange(timeSec, rangeSec ?? null);
-    const [lo, hi] = indexRange ?? [0, timeSec.length - 1];
-    rowIndices = Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
-  }
+  const shown = rowIndices.slice(0, visible);
+  const remaining = rowIndices.length - shown.length;
 
   return (
-    <table className="debrief-results-table dashboard-table">
-      <thead>
-        <tr>
-          <th>זמן</th>
-          {config.columns.map((col) => <th key={col}>{displayName(displayNames, col)}</th>)}
-        </tr>
-      </thead>
-      <tbody>
-        {rowIndices.map((i) => (
-          <tr key={i}>
-            <td>{timeSec[i] !== undefined ? formatClockTime(timeSec[i]) : ''}</td>
-            {config.columns.map((col) => {
-              const raw = columnsByName[col].values[i] ?? null;
-              return <td key={col}>{translateValue(codebook, col, raw)}</td>;
-            })}
+    <>
+      <table className="debrief-results-table dashboard-table">
+        <thead>
+          <tr>
+            <th>זמן</th>
+            {config.columns.map((col) => <th key={col}>{displayName(displayNames, col)}</th>)}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {shown.map((i) => (
+            <tr key={i}>
+              <td>{timeSec[i] !== undefined ? formatClockTime(timeSec[i]) : ''}</td>
+              {config.columns.map((col) => {
+                const raw = columnsByName[col].values[i] ?? null;
+                return <td key={col}>{translateValue(codebook, col, raw)}</td>;
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {remaining > 0 && (
+        <div className="dashboard-table-more">
+          <button
+            type="button"
+            className="dashboard-table-more-btn"
+            onClick={() => setVisible((v) => v + PAGE_SIZE)}
+          >
+            טען עוד {Math.min(PAGE_SIZE, remaining).toLocaleString()}
+          </button>
+          <span className="dashboard-table-more-count">
+            {shown.length.toLocaleString()} מתוך {rowIndices.length.toLocaleString()}
+          </span>
+        </div>
+      )}
+    </>
   );
 }
