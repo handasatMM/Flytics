@@ -1,4 +1,5 @@
 import type { CommsChannelStats, FlightDebriefBundle } from '../../lib/apiTypes';
+import { QUALITY_BAD } from '../../lib/palette';
 
 export type CommsSubTab = 'main' | 'secondary' | 'sat';
 
@@ -78,9 +79,9 @@ export function CommsTab({ flight, commsSubTab, onSelectCommsSubTab }: Props) {
 
 function StatTile({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
   return (
-    <div className="debrief-stat-tile" style={warn ? { borderColor: '#e74c3c' } : undefined}>
+    <div className="debrief-stat-tile" style={warn ? { borderColor: QUALITY_BAD } : undefined}>
       <span className="debrief-stat-label">{label}</span>
-      <div className="debrief-stat-value" style={warn ? { color: '#e74c3c' } : undefined}>{value}</div>
+      <div className="debrief-stat-value" style={warn ? { color: QUALITY_BAD } : undefined}>{value}</div>
     </div>
   );
 }

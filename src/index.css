@@ -1,3 +1,20 @@
+/* Flight-debrief link-quality status colours.
+ *
+ * These mirror QUALITY_GOOD / QUALITY_MID / QUALITY_BAD in
+ * src/flightdebrief/lib/palette.ts, which is the source of truth and carries
+ * the reasoning. They exist here as well because CSS cannot import the TS
+ * constants, and the tiles below were drifting: they still carried the old
+ * #2ecc71 / #f39c12 / #e74c3c, so the same "bad link" state was one red on the
+ * map and a different red on the tile beside it. Change a value in palette.ts
+ * and change it here in the same commit. */
+:root {
+  --fd-quality-good: #0ca30c;
+  --fd-quality-mid: #fab219;
+  --fd-quality-bad: #d03b3b;
+  --fd-quality-good-rgb: 12, 163, 12;
+  --fd-quality-bad-rgb: 208, 59, 59;
+}
+
 .leaflet-pane,
 .leaflet-tile,
 .leaflet-marker-icon,
@@ -4586,8 +4603,8 @@ select {
   border-radius: 999px
 }
 
-.debrief-quality-icon.ok { background: #2ecc71 }
-.debrief-quality-icon.warn { background: #f39c12 }
+.debrief-quality-icon.ok { background: var(--fd-quality-good) }
+.debrief-quality-icon.warn { background: var(--fd-quality-mid) }
 
 .debrief-quality-text {
   display: flex;
@@ -4840,9 +4857,9 @@ select {
   transition: border-color .15s
 }
 
-.debrief-channel-tile.quality-good { border-top-color: #2ecc71 }
-.debrief-channel-tile.quality-mid { border-top-color: #f39c12 }
-.debrief-channel-tile.quality-bad { border-top-color: #e74c3c }
+.debrief-channel-tile.quality-good { border-top-color: var(--fd-quality-good) }
+.debrief-channel-tile.quality-mid { border-top-color: var(--fd-quality-mid) }
+.debrief-channel-tile.quality-bad { border-top-color: var(--fd-quality-bad) }
 
 .debrief-channel-tile.active {
   border-color: #3498db;
@@ -4891,13 +4908,13 @@ select {
 }
 
 .debrief-component-tile.ok {
-  background: rgba(46, 204, 113, .12);
-  border-color: #2ecc71
+  background: rgba(var(--fd-quality-good-rgb), .12);
+  border-color: var(--fd-quality-good)
 }
 
 .debrief-component-tile.fault {
-  background: rgba(231, 76, 60, .25);
-  border-color: #e74c3c
+  background: rgba(var(--fd-quality-bad-rgb), .25);
+  border-color: var(--fd-quality-bad)
 }
 
 .debrief-component-label {
@@ -4911,7 +4928,7 @@ select {
   margin-top: 0.25rem
 }
 
-.debrief-component-tile.ok .debrief-component-status { color: #2ecc71 }
+.debrief-component-tile.ok .debrief-component-status { color: var(--fd-quality-good) }
 .debrief-component-tile.fault .debrief-component-status { color: #fecaca }
 
 .debrief-inline-chart-title {

@@ -5,6 +5,11 @@ import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef } from 'react';
 import type { FlightDebriefBundle, FlightDebriefColumnEntry } from '../../lib/apiTypes';
 import { PHASE_COLORS } from '../../lib/flightPhases';
+import {
+  QUALITY_GOOD, QUALITY_MID, QUALITY_BAD, QUALITY_UNKNOWN, LINK_DEAD,
+  SAT_CRITICAL, SAT_CRITICAL_RADIUS, SAT_CRITICAL_RING, SAT_CRITICAL_RING_WEIGHT,
+  ROUTE_START, ROUTE_END, ROUTE_ENDPOINT_RADIUS, ROUTE_ENDPOINT_WEIGHT, ROUTE_ENDPOINT_CORE,
+} from '../../lib/palette';
 import { columnForRole } from '../../lib/columnLookup';
 import type { CommsSubTab } from '../debrief/CommsTab';
 import type { EventLogRow } from '../../lib/eventLog';
@@ -56,7 +61,13 @@ const TIME_GAP_THRESHOLD_SEC = 3 * 60;
 
 // Dark grey rather than literal black - the map background (#10171f) is
 // already near-black, so true #000000 would be almost invisible against it.
-const TIME_GAP_LINE_COLOR = '#3a3a3a';
+const TIME_GAP_LINE_COLOR = LINK_DEAD;
+
+// The gap connector is drawn 2.5px wide, which is far too thin to hover on
+// purpose. An invisible line of this weight is laid over the same two points
+// to carry the tooltip, so the whole stretch answers the pointer rather than
+// only the dots at either end of it.
+const TIME_GAP_HIT_WEIGHT = 16;
 
 // ---- Selected event-log marker ----
 
@@ -87,17 +98,19 @@ function formatGapDuration(sec: number): string {
 
 // ---- Communications-mode dot coloring ----
 
-const SIGNAL_GOOD = '#2ecc71';
-const SIGNAL_MID = '#eab308';
-const SIGNAL_BAD = '#ef4444';
-const SIGNAL_MUTED = '#4b5d76';
+// See lib/palette.ts for why these four families are what they are, and for the
+// measured separations between them.
+const SIGNAL_GOOD = QUALITY_GOOD;
+const SIGNAL_MID = QUALITY_MID;
+const SIGNAL_BAD = QUALITY_BAD;
+const SIGNAL_MUTED = QUALITY_UNKNOWN;
 // Was '#8fa3ba' — too close to the map's own dark palette to read at a glance.
 const SECONDARY_GRAY = '#22d3ee';
-// Pure, saturated red — deliberately more intense than SIGNAL_BAD, so a
-// too-few-satellites alert reads as a distinct, more urgent condition than
-// merely low signal quality (same reasoning as EVENT_MARKER_COLOR's own
-// "big and unmistakable" red elsewhere on this map).
-const SAT_COUNT_CRITICAL_COLOR = '#ff0000';
+// More intense than SIGNAL_BAD — but only ΔE 8.9 from it under normal vision,
+// which is not enough on its own: two reds a few steps apart are genuinely hard
+// to separate. The dot is therefore also drawn larger and with a white ring
+// (see the marker loop below), so "too few satellites" reads as a different
+// CLASS of alert rather than a slightly different shade of the same one.
 const SAT_COUNT_CRITICAL_THRESHOLD = 4;
 
 /** channel3Quality is always a normalized 0/50/100 number by the time it
@@ -147,7 +160,7 @@ function angleRowHtml(label: string, angleDeg: number | null): string {
   </div>`;
 }
 
-type DotStyle = { color: string; muted: boolean; tooltipHtml: string | null };
+type DotStyle = { color: string; muted: boolean; tooltipHtml: string | null; satCritical?: boolean };
 
 /** One dot style + tooltip per valid sample, tailored to whichever comms
  * sub-tab is active. Colors always come from real per-point values - a
@@ -230,19 +243,8 @@ function buildCommsDotStyles(
       muted = satQ.muted;
     }
 
-    // Too few satellites for a reliable fix overrides the ordinary
-    // quality-based color — a distinct, more urgent red than SIGNAL_BAD
-    // (used for merely low signal quality), since a sub-4-satellite fix is a
-    // navigation-accuracy concern regardless of how good the link otherwise
-    // reads. Sat tab only — main/secondary have no satellite-count concept.
-    if (mode === 'sat' && satCount !== null && satCount < SAT_COUNT_CRITICAL_THRESHOLD) {
-      color = SAT_COUNT_CRITICAL_COLOR;
-      muted = false;
-    }
-
-    // Deliberately-off overrides everything above (including the low-satellite
-    // alert) — same neutral grey as "no data", but the tooltip still says
-    // which one it actually was.
+    // A channel switched off deliberately is not a fault, so it greys out
+    // rather than colouring as bad quality. The tooltip still says so.
     const off = isKnownOff(onCol, i);
     if (off) {
       color = SIGNAL_MUTED;
@@ -250,7 +252,26 @@ function buildCommsDotStyles(
       baseTooltip = `<div>הערוץ כבוי</div>` + baseTooltip;
     }
 
-    styles.set(i, { color, muted, tooltipHtml: baseTooltip });
+    // Too few satellites wins over EVERYTHING above, including a channel that
+    // is switched off. Satellite count is a navigation fact, not a link fact:
+    // whether the satellite comms channel happens to be powered has no bearing
+    // on a 2-satellite fix being dangerous. This used to lose to the "off"
+    // branch, so a point reporting 2 satellites rendered in the same neutral
+    // grey as "nothing to report" — the one state that most needed to shout.
+    //
+    // It is also NOT the same red as poor link quality: that red means the
+    // link was bad, this one means the aircraft may not know where it is. The
+    // two measure ΔE 8.9 apart under normal vision, which is not enough to
+    // tell apart, so the marker is drawn larger and ringed as well (see the
+    // dot loop) — the shape, not the hue, is what separates them.
+    let satCritical = false;
+    if (mode === 'sat' && satCount !== null && satCount < SAT_COUNT_CRITICAL_THRESHOLD) {
+      color = SAT_CRITICAL;
+      muted = false;
+      satCritical = true;
+    }
+
+    styles.set(i, { color, muted, tooltipHtml: baseTooltip, satCritical });
   }
 
   return styles;
@@ -522,8 +543,17 @@ export function StaticMapCanvas({
           if (!keep) continue;
         }
         const color = commsStyle ? commsStyle.color : seg.color;
+        // A low-satellite fix is drawn as a larger ringed dot, not merely a
+        // redder one: it has to out-rank "poor link quality", and hue alone
+        // cannot carry that between two reds. The ring also keeps it readable
+        // on a light basemap, where a bare red dot can sink into the terrain.
+        const critical = commsStyle?.satCritical === true;
         const dot = new CircleMarker([lat[i], lon[i]], {
-          radius: commsStyle?.muted ? 1.8 : 2.5, weight: 0, color, fillColor: color, fillOpacity: commsStyle?.muted ? 0.6 : 1,
+          radius: critical ? SAT_CRITICAL_RADIUS : commsStyle?.muted ? 1.8 : 2.5,
+          weight: critical ? SAT_CRITICAL_RING_WEIGHT : 0,
+          color: critical ? SAT_CRITICAL_RING : color,
+          fillColor: color,
+          fillOpacity: commsStyle?.muted ? 0.6 : 1,
           interactive: gapDuration !== undefined || !!commsStyle?.tooltipHtml,
         }).addTo(group);
         if (gapDuration !== undefined) {
@@ -545,18 +575,43 @@ export function StaticMapCanvas({
     // once per gap here, independent of the segment loop above, so it's never
     // duplicated or skipped at a flight-phase/mode boundary.
     for (const [a, b] of timeGapPairs) {
-      new Polyline([[lat[a], lon[a]], [lat[b], lon[b]]], {
+      const pts: [number, number][] = [[lat[a], lon[a]], [lat[b], lon[b]]];
+      new Polyline(pts, {
         color: TIME_GAP_LINE_COLOR, weight: commsMode ? 1.5 : 2.5, opacity: 0.85, lineCap: 'round', interactive: false,
       }).addTo(group);
+      // The explanation used to live only on the dots bounding the gap, so
+      // hovering the stretch between them - the part that actually looks
+      // wrong, and the part an operator reaches for - said nothing at all.
+      // A wide, all-but-invisible line over the same two points gives the
+      // whole connector a hit area without changing how it looks. Opacity is
+      // a hair above zero rather than zero: an unpainted stroke is not
+      // reliably hit-tested.
+      new Polyline(pts, {
+        color: TIME_GAP_LINE_COLOR, weight: TIME_GAP_HIT_WEIGHT, opacity: 0.01,
+        lineCap: 'round', interactive: true,
+      })
+        .bindTooltip(`אין נתונים במשך ${formatGapDuration(timeSec[b] - timeSec[a])}`, { sticky: true })
+        .addTo(group);
     }
 
+    // Takeoff and landing are drawn as donuts — white core, coloured ring —
+    // and not as coloured discs. These used to be `radius: 6, color: #ffffff,
+    // weight: 2` with a green/red fill, which is character-for-character the
+    // low-satellite alert's mark: on the satellite tab the landing marker and
+    // a 2-satellite warning were the same disc in two indistinguishable reds.
+    // Inverting figure and ground separates a place from a reading in a way
+    // that holds up in greyscale and under colour blindness. See palette.ts.
     const allPts = validIdx.map((i): [number, number] => [lat[i], lon[i]]);
-    new CircleMarker(allPts[0], {
-      radius: 6, color: '#ffffff', weight: 2, fillColor: '#2ecc71', fillOpacity: 1,
-    }).addTo(group);
-    new CircleMarker(allPts[allPts.length - 1], {
-      radius: 6, color: '#ffffff', weight: 2, fillColor: '#e74c3c', fillOpacity: 1,
-    }).addTo(group);
+    const endpoint = (at: [number, number], ring: string) =>
+      new CircleMarker(at, {
+        radius: ROUTE_ENDPOINT_RADIUS,
+        color: ring,
+        weight: ROUTE_ENDPOINT_WEIGHT,
+        fillColor: ROUTE_ENDPOINT_CORE,
+        fillOpacity: 1,
+      }).addTo(group);
+    endpoint(allPts[0], ROUTE_START);
+    endpoint(allPts[allPts.length - 1], ROUTE_END);
 
     routeLayerRef.current = group;
 
