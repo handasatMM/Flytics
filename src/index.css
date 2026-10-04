@@ -5432,7 +5432,6 @@ select {
   cursor: default
 }
 
-
 /* ==========================================================================
    Data connection card — the standing entry point for wiring the app to a
    source, alongside the upload card on the search screen.
@@ -5454,7 +5453,6 @@ select {
   align-items: center;
   gap: 0.5rem
 }
-
 
 /* Connection state reads as a chip, not only as a word, so it registers
    without being read. */
@@ -5572,7 +5570,6 @@ select {
   font-size: 0.6875rem;
   color: #94a3b8
 }
-
 
 /* ==========================================================================
    Admin page (/admin) — operator settings, reached by URL only. Shares the
@@ -5753,7 +5750,6 @@ select {
 }
 
 .admin-subsection-body { padding: 0.75rem }
-
 
 /* ---- Search screen: DB filter states ---- */
 
@@ -6203,7 +6199,6 @@ select {
 }
 
 .dc-actions { flex-wrap: wrap; align-items: center }
-
 
 /* ---- Searchable column picker (replaces the native <select>) ---- */
 
