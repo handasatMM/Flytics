@@ -179,10 +179,22 @@ def _parse_number_safe(v: object) -> float:
 _QUALITY_LEVEL_TO_PERCENT = {"high": 100.0, "medium": 50.0, "low": 0.0}
 _SIGNED_QUALITY_TO_PERCENT = {-50.0: 0.0, 0.0: 50.0, 50.0: 100.0}
 
+# All three link-quality roles carry the same measurement in the same unit (%),
+# so they get the same normalisation. Only channel 3 did before, which meant a
+# source using the signed convention on channels 1 and 2 kept its negative
+# readings all the way through to the charts and the averages.
+_QUALITY_ROLE_IDS = {"channel1Quality", "channel2Quality", "channel3Quality"}
+
 
 def _quality_column(values: list[str]) -> list[float]:
     parsed = [_parse_number_safe(v) for v in values]
-    signed_scale = any(p == -50.0 for p in parsed if math.isfinite(p))
+    # Any negative reading at all means the signed convention, because a
+    # percentage cannot be negative. Previously this looked specifically for
+    # -50, which missed a signed column whose "low" readings happened to be
+    # written any other way, and it is no stricter: on a true 0/50/100 source
+    # there is nothing negative to find, so those columns pass through
+    # untouched and 50 keeps meaning fifty percent.
+    signed_scale = any(p < 0 for p in parsed if math.isfinite(p))
 
     out: list[float] = []
     for n, v in zip(parsed, values):
@@ -349,7 +361,7 @@ def build_flights_from_columns(
             core_grow[role_id] = [parse_ts_to_seconds(v) for v in values]
         elif storage == "string":
             core_grow[role_id] = list(values)
-        elif role_id == "channel3Quality":
+        elif role_id in _QUALITY_ROLE_IDS:
             core_grow[role_id] = _quality_column(values)
         elif (
             role_id in ALTITUDE_UNIT_ROLE_IDS

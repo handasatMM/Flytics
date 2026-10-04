@@ -74,9 +74,14 @@ FLIGHTDEBRIEF_ROLES: list[RoleSpec] = [
         synonyms=["channel2quality", "channel_2_quality", "channel2"],
     ),
     RoleSpec(
-        id="channel3Quality", label="איכות ערוץ 3", unit="%", data_type="numeric", required=False,
+        id="channel3Quality", label="איכות תקשורת לווינית", data_type="numeric", required=False,
         storage="Float32", core=True,
-        synonyms=["channel3quality", "channel_3_quality", "channel3"],
+        synonyms=["channel3quality", "channel_3_quality", "channel3",
+                  "satquality", "sat_quality", "satellitequality", "satelitequality"],
+        # No unit: this channel reports three levels (low / medium / high,
+        # carried as 0/50/100 or as -50/0/50 depending on the source - see
+        # parse_flights_from_csv._quality_column), and labelling three steps as
+        # a percentage reads as a continuous 0-100 measurement that it is not.
     ),
     RoleSpec(
         id="gpsSatellites", label="מספר לוויינים", data_type="numeric", required=False, storage="Float32", core=True,
