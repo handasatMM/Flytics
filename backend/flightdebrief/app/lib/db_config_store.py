@@ -54,6 +54,18 @@ DEFAULT_QUERY_TIMEOUT_SEC = 120
 # bound, because SQL cannot parameterize an identifier.
 # `:name` are VALUES: converted to `?` and bound by the driver, in the order
 # they appear — so editing the SQL and moving them around stays correct.
+#
+# The weight-on-wheels clause reads `IS DISTINCT FROM TRUE`, not `= FALSE`.
+# This is not style: in SQL, `NULL = FALSE` evaluates to NULL, not to true, and
+# WHERE keeps only rows that are true. So `{wow_col} = FALSE` silently dropped
+# every row where weight-on-wheels is null — and because the filter runs before
+# the GROUP BY, a flight whose WOW column is null for the whole session
+# produced no rows at all and vanished from the results entirely. That is the
+# "some flights are missing after filtering by date" report: the flights were
+# never excluded by the date range, they were excluded by a null.
+# `IS DISTINCT FROM TRUE` is the null-safe form — it keeps FALSE and NULL and
+# rejects only TRUE, which is what "not on the ground" has to mean when the
+# sensor did not say.
 DEFAULT_SEARCH_SQL = """SELECT
     {tail_col}      AS tail_number,
     {session_col}   AS session_id,
@@ -61,7 +73,7 @@ DEFAULT_SEARCH_SQL = """SELECT
 FROM {table}
 WHERE {tail_col} = :tail_number
   AND {ts_col} BETWEEN CAST(:start_date AS TIMESTAMP) AND CAST(:end_date AS TIMESTAMP)
-  AND {wow_col} = FALSE
+  AND {wow_col} IS DISTINCT FROM TRUE
 GROUP BY {tail_col}, {session_col}
 ORDER BY {session_col}
 LIMIT {search_limit}"""

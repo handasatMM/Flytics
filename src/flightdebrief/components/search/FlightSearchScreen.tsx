@@ -68,6 +68,10 @@ export function FlightSearchScreen({
 
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Set to the row cap when the backend says the result list was cut off by
+   * it, null otherwise. Local rather than lifted to the parent because it
+   * describes one search run, not the selection the rest of the app shares. */
+  const [truncatedAt, setTruncatedAt] = useState<number | null>(null);
 
   // סהרון has no database connection — it loads a flight by uploading a CSV
   // (or Excel, converted client-side — see importFlightsFromCsv) directly,
@@ -104,11 +108,16 @@ export function FlightSearchScreen({
     // stay on screen (and in the left panel) while the fresh ones load,
     // instead of the panel blanking out and then popping back in.
     if (!opts?.keepRows) setRows(null);
+    setTruncatedAt(null);
     try {
       const response = await searchFlights({
         fromDate, toDate, tailNumber: tailNumber.trim(), platformType,
       });
       setRows(response.rows);
+      // A truncated list looks exactly like a complete one, so it has to say
+      // so: without this the operator reads "2,000 results" as "2,000 flights
+      // exist" and never learns the rest were cut.
+      setTruncatedAt(response.truncated ? response.rowLimit ?? response.rows.length : null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -184,6 +193,13 @@ export function FlightSearchScreen({
         {rows !== null && (
           <div className="debrief-results-panel">
             <div className="debrief-results-title">תוצאות חיפוש ({rows.length})</div>
+            {truncatedAt !== null && (
+              <div className="debrief-results-truncated">
+                הוצגו {truncatedAt.toLocaleString('he-IL')} גיחות — תקרת התוצאות. ייתכן שיש גיחות
+                נוספות בטווח שלא מוצגות. יש לצמצם את טווח התאריכים, או להעלות את מגבלת השורות
+                בעמוד הניהול.
+              </div>
+            )}
             {rows.length === 0 ? (
               <div className="debrief-results-empty">לא נמצאו גיחות התואמות את החיפוש</div>
             ) : (

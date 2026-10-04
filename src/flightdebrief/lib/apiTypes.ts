@@ -291,6 +291,12 @@ export type FlightSearchResponse = {
   rows: FlightSearchRow[];
   rowCount: number;
   columns: string[];
+  /** The result hit the configured row cap, so this is a partial list and
+   * there are almost certainly more flights in the range. Optional because an
+   * older backend will not send it — absent means "no reason to think so". */
+  truncated?: boolean;
+  /** The cap that was hit, for the message that explains it. */
+  rowLimit?: number;
 };
 
 /** Trino connection settings, identifiers, SQL and limits — all edited in

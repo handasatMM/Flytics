@@ -3738,6 +3738,20 @@ select {
   padding: 0.875rem 1rem 0.5rem
 }
 
+/* Shown only when the search hit the row cap. Deliberately a warning tone and
+ * not a quiet footnote: the list above it looks complete, so the only thing
+ * stopping a wrong conclusion is this sentence being noticed. */
+.debrief-results-truncated {
+  margin: 0 1rem 0.625rem;
+  padding: 0.5rem 0.625rem;
+  border-right: 3px solid var(--fd-quality-mid);
+  border-radius: 4px;
+  background: rgba(250, 178, 25, .1);
+  color: #e2e8f0;
+  font-size: 0.6875rem;
+  line-height: 1.5
+}
+
 .debrief-results-table {
   width: 100%;
   border-collapse: collapse;

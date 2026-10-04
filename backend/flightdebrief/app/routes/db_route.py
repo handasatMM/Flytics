@@ -205,7 +205,24 @@ async def search_flights(payload: dict = Body(...)) -> dict[str, object]:
         }
         for i in range(row_count)
     ]
-    return {"rows": rows, "rowCount": row_count}
+    # The search SQL carries `LIMIT {search_limit}`, so the database itself
+    # stops at max_search_rows and run_query's own overflow guard (which fires
+    # on row_count > max_rows) can never trigger for this query. That made the
+    # cap completely silent: ask for a wide date range, get exactly 2,000
+    # flights back, and nothing anywhere says the list was cut — it just looks
+    # like that is all there is, which is indistinguishable from the bug above.
+    # Landing exactly on the limit is the only signal available, and a false
+    # positive (a search that genuinely has exactly max_search_rows results)
+    # costs nothing but an accurate sentence.
+    truncated = row_count >= config.max_search_rows
+    if truncated:
+        log("db.search", f"hit the {config.max_search_rows}-row cap — results truncated")
+    return {
+        "rows": rows,
+        "rowCount": row_count,
+        "truncated": truncated,
+        "rowLimit": config.max_search_rows,
+    }
 
 
 @router.post("/api/flightdebrief/db/load")
