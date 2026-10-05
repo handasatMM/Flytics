@@ -59,7 +59,7 @@ type Props = {
   onOpenDictionary: () => void;
   /** Shared loading-screen plumbing. The source decides how the wait is
    * narrated: סהרון reads a file, every other platform queries the lake. */
-  onLoadStart: (source: LoadSource) => void;
+  onLoadStart: (source: LoadSource, loadId: string) => void;
   onLoadSuccess: (flightIds: string[]) => void;
   onLoadError: (message: string) => void;
 };
@@ -138,9 +138,12 @@ export function FlightSearchScreen({
   const handleImportCsv = useCallback(async () => {
     if (!csvFile) return;
     setImporting(true);
-    onLoadStart('file');
+    // One id per load, handed to both the server and the loading screen, so
+    // the screen can ask the server which stage this particular load is in.
+    const loadId = crypto.randomUUID();
+    onLoadStart('file', loadId);
     try {
-      const result = await importFlightsFromCsv(csvFile, 'auto', 'sahron');
+      const result = await importFlightsFromCsv(csvFile, 'auto', 'sahron', undefined, loadId);
       if (result.flights.length === 0) throw new Error('לא נמצאו גיחות בקובץ.');
       for (const flight of result.flights) addFlight(flight);
       onLoadSuccess(result.flights.map((f) => f.id));
@@ -166,12 +169,15 @@ export function FlightSearchScreen({
   /** Clicking a row runs the second query, through the same loading-screen
    * plumbing every flight load uses. */
   const handleOpenRow = useCallback(async (row: FlightSearchRow) => {
-    onLoadStart('db');
+    const loadId = crypto.randomUUID();
+    onLoadStart('db', loadId);
     try {
       // The platform selection is mandatory to search at all, so it is always
       // known here — and it is the only place the platform of a database
       // flight is recorded, since the telemetry itself carries no such column.
-      const flights = await loadFlightFromDb(row.tailNumber, row.sessionNumber, platformType ?? undefined);
+      const flights = await loadFlightFromDb(
+        row.tailNumber, row.sessionNumber, platformType ?? undefined, loadId,
+      );
       if (flights.length === 0) throw new Error('לא הוחזרו נתונים עבור הגיחה הזו.');
       for (const flight of flights) addFlight(flight);
       onLoadSuccess(flights.map((f) => f.id));

@@ -28,9 +28,12 @@ export type MapLayerConfig = {
 
 export type MapConfig = {
   layers: MapLayerConfig[];
+  /** Name of the base layer a browser with no saved choice should start on.
+   * Null means "no preference", and the old first-one-wins order applies. */
+  defaultLayer?: string | null;
 };
 
-const EMPTY: MapConfig = { layers: [] };
+const EMPTY: MapConfig = { layers: [], defaultLayer: null };
 
 let cached: Promise<MapConfig> | null = null;
 
@@ -41,8 +44,9 @@ export function fetchMapConfig(): Promise<MapConfig> {
   if (!cached) {
     cached = fetch('/api/flightdebrief/map-config')
       .then((res) => (res.ok ? res.json() : null))
-      .then((body: { layers?: MapLayerConfig[] } | null) => ({
+      .then((body: { layers?: MapLayerConfig[]; defaultLayer?: string | null } | null) => ({
         layers: Array.isArray(body?.layers) ? body.layers : [],
+        defaultLayer: typeof body?.defaultLayer === 'string' ? body.defaultLayer : null,
       }))
       .catch(() => EMPTY);
   }

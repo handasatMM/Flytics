@@ -36,6 +36,8 @@ export async function importFlightsFromCsv(
   /** Explicit column wiring for this one import. Omit to use whatever mapping
    * is saved on the server, falling back to auto-matching if there is none. */
   mapping?: Pick<SavedColumnMapping, 'roleByColumn' | 'ignoredColumns'>,
+  /** Lets the loading screen ask the server which stage this import is in. */
+  loadId?: string,
 ): Promise<ImportFlightsResponse> {
   const formData = new FormData();
   // Excel workbooks are converted to CSV here rather than server-side — see
@@ -44,6 +46,7 @@ export async function importFlightsFromCsv(
   formData.append('encoding', encoding);
   if (platformType) formData.append('platformType', platformType);
   if (mapping) formData.append('mapping', JSON.stringify(mapping));
+  if (loadId) formData.append('loadId', loadId);
 
   const res = await fetch('/api/flightdebrief/import', {
     method: 'POST',
@@ -310,11 +313,13 @@ export async function loadFlightFromDb(
   tailNumber: string,
   sessionNumber: string,
   platformType?: PlatformType,
+  /** Lets the loading screen ask the server which stage this load is in. */
+  loadId?: string,
 ): Promise<FlightDebriefBundle[]> {
   const res = await fetch('/api/flightdebrief/db/load', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tailNumber, sessionNumber, platformType }),
+    body: JSON.stringify({ tailNumber, sessionNumber, platformType, loadId }),
   });
   if (!res.ok) throw new Error(await parseErrorMessage(res, `Failed to load the flight (${res.status}).`));
   const body = (await res.json()) as { flights: FlightDebriefBundle[] };
@@ -456,5 +461,28 @@ export async function fetchBuildInfo(): Promise<string> {
     return ((await res.json()) as { build?: string }).build ?? 'unknown';
   } catch {
     return 'unknown';
+  }
+}
+
+/** What the server says it is doing right now, or null when it has nothing to
+ * say — the poll arrived before the first stage was recorded, the load is
+ * finished, or it landed on a different replica. Null is a normal answer and
+ * the caller must render it as "no stage known", never as a guess. */
+export type LoadProgress = {
+  stage: 'query' | 'parse' | 'stats' | 'sending' | null;
+  rowsFetched: number | null;
+  elapsedSec: number;
+};
+
+export async function fetchLoadProgress(loadId: string): Promise<LoadProgress | null> {
+  try {
+    const res = await fetch(`/api/flightdebrief/db/load-progress?id=${encodeURIComponent(loadId)}`);
+    if (!res.ok) return null;
+    const body = (await res.json()) as { progress: LoadProgress | null };
+    return body.progress;
+  } catch {
+    // A failed poll is not a failed load. Report nothing and let the next one
+    // try again.
+    return null;
   }
 }

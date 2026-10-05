@@ -354,6 +354,11 @@ def run_query(
     sql: str,
     params: list[object],
     max_rows: int,
+    # Called with the running row count after each batch. Used by the flight
+    # load to show real progress during its longest stage; a counter that stays
+    # at zero until the end simply means the warehouse had not sent anything
+    # yet, which is itself true and worth seeing.
+    on_rows=None,
 ) -> tuple[list[str], dict[str, list[str]], int]:
     """Executes one bounded statement and returns its columns.
 
@@ -408,6 +413,12 @@ def run_query(
                 for i, header in enumerate(headers):
                     data[header].append(_cell_to_str(row[i]) if i < len(row) else "")
                 row_count += 1
+            if on_rows is not None:
+                try:
+                    on_rows(row_count)
+                except Exception:
+                    # Progress reporting must never cost a successful query.
+                    pass
             if row_count > max_rows:
                 overflowed = True
                 break

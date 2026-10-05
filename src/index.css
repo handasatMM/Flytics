@@ -6710,3 +6710,14 @@ html.splash-handoff .landing-header-logo { opacity: 0 }
   color: var(--fd-quality-mid);
   font-weight: 600
 }
+
+/* Elapsed time, and the row counter during the warehouse query. Quiet: it is
+   reassurance that something is happening, not the headline. */
+.debrief-status-elapsed {
+  margin-top: 0.4rem;
+  font-size: 0.75rem;
+  color: #64748b;
+  font-variant-numeric: tabular-nums
+}
+
+.debrief-status-elapsed b { color: #94a3b8; font-weight: 600 }

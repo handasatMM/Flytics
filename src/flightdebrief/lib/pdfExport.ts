@@ -1,8 +1,9 @@
 import * as echarts from 'echarts';
 import type { EChartsOption } from 'echarts';
-import html2canvas from 'html2canvas';
-import { LatLngBounds, TileLayer } from 'leaflet';
-import type { Map as LeafletMap } from 'leaflet';
+import { renderReportBasemap, renderWmsBasemap, boundsOf } from './reportBasemap';
+import { fetchMapConfig } from '../../lib/mapConfig';
+import { wmsGetMapUrl } from '../../lib/mapWmsLayer';
+import { resolveTileConfig } from '../components/map/StaticMapCanvas';
 import type { FlightDebriefBundle, FlightDebriefColumnEntry } from './apiTypes';
 import type { CommsSubTab } from '../components/debrief/CommsTab';
 import { buildCommsBlankSet, buildCommsDotColors, buildRouteSegments } from '../components/map/StaticMapCanvas';
@@ -76,6 +77,10 @@ export type ReportPayload = {
 const CHART_POINTS = 2000;
 const CHART_PIXEL_RATIO = 1.5;
 const MAP_MAX_WIDTH = 1400;
+/** Height of the rendered report map. 4:3 rather than the screen's own shape:
+ * the map is printed into a page-width block, and a letterbox strip wastes the
+ * paper a route is supposed to fill. */
+const MAP_RENDER_HEIGHT = 1050;
 /** Tiles are photographic, so JPEG is far smaller than PNG at the same
  * apparent quality. Charts stay PNG — line art bands badly under JPEG. */
 const MAP_MIME = 'image/jpeg';
@@ -151,48 +156,6 @@ export const COMMS_METHODS: { mode: CommsSubTab; imageKey: keyof ReportImages; l
  * on-screen map does right after picking a flight. */
 const MAP_FIT_PADDING: [number, number] = [48, 48];
 
-/** How long to wait for a freshly-fitted view's tiles to finish loading
- * before capturing. Bounded rather than open-ended: a slow or unreachable
- * WMS server must not be able to hang report generation, it should just
- * capture whatever loaded in time (same fail-soft spirit as captureBaseMap's
- * own catch below). */
-const TILE_LOAD_TIMEOUT_MS = 5000;
-
-/** The route's bounds across every valid fix, or null if the flight has none.
- * Same valid-point filter used everywhere else this file/StaticMapCanvas
- * project lat/lon: finite, and not the (0,0) null-island sentinel that shows
- * up in real exports. */
-function routeBounds(flight: FlightDebriefBundle): LatLngBounds | null {
-  const { lat, lon } = flight.raw;
-  const pts: [number, number][] = [];
-  for (let i = 0; i < lat.length; i++) {
-    const la = lat[i];
-    const lo = lon[i];
-    if (Number.isFinite(la) && Number.isFinite(lo) && !(la === 0 && lo === 0)) pts.push([la, lo]);
-  }
-  if (pts.length === 0) return null;
-  const bounds = new LatLngBounds(pts);
-  return bounds.isValid() ? bounds : null;
-}
-
-/**
- * Waits for every currently-active tile layer to report nothing pending, or
- * `timeoutMs`, whichever comes first.
- *
- * Polls Leaflet's internal `_loading` flag every frame rather than listening
- * once for GridLayer's public 'load' event — a single `.once('load', ...)`
- * assumes there's exactly one loading wave to wait for, but a fitBounds that
- * crosses a zoom level can queue tiles in more than one pass (old zoom's
- * fallback tiles settling, then the target zoom's real tiles), and the first
- * 'load' firing early was resolving this before the second wave had even
- * started — capturing a still-mostly-blank basemap that then finished
- * loading a moment later on its own, which is why the on-screen map "came
- * back to normal" right after a report that shipped with no basemap.
- * Polling the actual current state sidesteps that ordering assumption
- * entirely. `_loading` has no public equivalent; defensive fallback below
- * (missing flag = keep waiting) errs toward the timeout rather than a false
- * "done".
- */
 /**
  * Hands control back to the browser for one frame.
  *
@@ -210,69 +173,16 @@ function yieldToBrowser(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
-function waitForTilesToLoad(map: LeafletMap, timeoutMs: number): Promise<void> {
-  const layers: TileLayer[] = [];
-  map.eachLayer((l) => { if (l instanceof TileLayer) layers.push(l); });
-  if (layers.length === 0) return Promise.resolve();
-
-  const stillLoading = () => layers.some((l) => (l as unknown as { _loading?: boolean })._loading ?? true);
-
-  return new Promise((resolve) => {
-    const deadline = Date.now() + timeoutMs;
-    const check = () => {
-      if (!stillLoading() || Date.now() >= deadline) { resolve(); return; }
-      requestAnimationFrame(check);
-    };
-    requestAnimationFrame(check);
-  });
-}
-
 /**
- * Rasterises the map ONCE and returns a reusable printable basemap.
+ * One trail drawn onto a copy of the shared basemap.
  *
- * The tiles are identical for every trail we draw — only the line changes — so
- * running html2canvas per comms method meant four full-viewport rasterisations
- * and four `getImageData` passes for pixels that were the same every time.
- * Capturing once and drawing each trail onto a copy removes three quarters of
- * the most expensive step, and with it the need to drive the live UI through
- * each comms tab (no flicker, no waiting for repaints).
+ * The tiles are identical for every trail - only the line changes - so the
+ * basemap is rendered once and each comms method just gets its own copy with
+ * its own route on top.
  */
-async function captureBaseMap(el: HTMLElement): Promise<HTMLCanvasElement | null> {
-  try {
-    // Downscaled at capture time rather than after: html2canvas never
-    // allocates the oversized canvas in the first place.
-    const scale = el.clientWidth > MAP_MAX_WIDTH ? MAP_MAX_WIDTH / el.clientWidth : 1;
-    const canvas = await html2canvas(el, {
-      useCORS: true,
-      backgroundColor: '#ffffff',
-      logging: false,
-      foreignObjectRendering: false,
-      scale,
-    });
-    toPrintableGrayscale(canvas);
-    return canvas;
-  } catch (err) {
-    // Most likely cause: the active base layer is a cross-origin WMS tile
-    // server that isn't sending Access-Control-Allow-Origin, which taints
-    // the canvas for the getImageData/toDataURL calls above (a MapProxy/
-    // server-side config gap, not something this app can work around).
-    // Logged rather than swallowed so that gap is visible in the console
-    // instead of just quietly producing a report with no map.
-    console.warn('[report] map capture failed - report will ship without a map image', err);
-    return null;
-  }
-}
-
-/** A copy of the basemap with one trail drawn on it.
- *
- * `commsMode` selects how the trail is coloured: null draws the flight's own
- * phase/mode segments, a sub-tab draws that channel's per-sample signal
- * colours. Either way the basemap underneath stays grey — only the overlay
- * carries colour, so the tiles never compete with the data drawn on them. */
 function mapWithRoute(
   base: HTMLCanvasElement,
-  el: HTMLElement,
-  map: LeafletMap | null,
+  project: ReportProjection,
   flight: FlightDebriefBundle,
   downIdx: Set<number> | null,
   commsMode: CommsSubTab | null,
@@ -283,15 +193,14 @@ function mapWithRoute(
   const ctx = canvas.getContext('2d');
   if (!ctx) return base.toDataURL(MAP_MIME, MAP_QUALITY);
   ctx.drawImage(base, 0, 0);
-  if (map) drawRoute(canvas, el, map, flight, downIdx, commsMode);
+  drawRoute(canvas, project, flight, downIdx, commsMode);
   return canvas.toDataURL(MAP_MIME, MAP_QUALITY);
 }
 
 /** Draws the flight path onto a captured canvas, in canvas pixels. */
 function drawRoute(
   canvas: HTMLCanvasElement,
-  el: HTMLElement,
-  map: LeafletMap,
+  project: ReportProjection,
   flight: FlightDebriefBundle,
   downIdx: Set<number> | null,
   commsMode: CommsSubTab | null,
@@ -300,11 +209,15 @@ function drawRoute(
   if (!ctx) return;
 
   const { lat, lon } = flight.raw;
-  const scale = el.clientWidth > 0 ? canvas.width / el.clientWidth : 1;
+  // The off-screen basemap is rendered straight at report resolution, so
+  // there is no on-screen element to scale against any more: widths are the
+  // widths. Kept as a named constant rather than inlined so the stroke sizes
+  // below still read as "relative to the map", which is what they are.
+  const scale = 1;
 
   // Projected once and reused for every trail — previously this ran per map,
   // which on a long flight meant hundreds of thousands of Leaflet transforms.
-  const points = projectRoute(map, lat, lon, scale);
+  const points = projectRoute(project, lat, lon, project);
 
   const stroke = (width: number, color: string, keep: (a: number, b: number) => boolean) => {
     ctx.save();
@@ -399,12 +312,19 @@ function drawDots(
 }
 
 type RoutePoint = { x: number; y: number; i: number } | null;
-let projectionCache: { map: LeafletMap; scale: number; points: RoutePoint[] } | null = null;
+/** lat/lon -> pixel coordinates inside the capture canvas. Supplied by the
+ * off-screen basemap renderer, so the route lands in the same frame of
+ * reference as the tiles without any live map being involved. */
+export type ReportProjection = (lat: number, lon: number) => { x: number; y: number };
+
+let projectionCache: { key: unknown; points: RoutePoint[] } | null = null;
 
 function projectRoute(
-  map: LeafletMap, lat: number[], lon: number[], scale: number,
+  project: ReportProjection, lat: number[], lon: number[], key: unknown,
 ): RoutePoint[] {
-  if (projectionCache && projectionCache.map === map && projectionCache.scale === scale) {
+  // Keyed on the projection itself: four comms trails share one basemap and
+  // one projection, so the route is projected once and reused for all of them.
+  if (projectionCache && projectionCache.key === key) {
     return projectionCache.points;
   }
   const points: RoutePoint[] = [];
@@ -416,10 +336,10 @@ function projectRoute(
       points.push(null);
       continue;
     }
-    const p = map.latLngToContainerPoint([la, lo]);
-    points.push({ x: p.x * scale, y: p.y * scale, i });
+    const p = project(la, lo);
+    points.push({ x: p.x, y: p.y, i });
   }
-  projectionCache = { map, scale, points };
+  projectionCache = { key, points };
   return points;
 }
 
@@ -678,8 +598,12 @@ function buildDashboardTasks(flight: FlightDebriefBundle, displayNames: ColumnDi
  */
 export async function captureFlightReport(
   flight: FlightDebriefBundle,
-  mapEl: HTMLElement | null,
-  map: LeafletMap | null = null,
+  // Kept in the signature so callers do not all have to change at once; the
+  // report no longer reads either of them. The basemap is built off-screen
+  // from tiles (see reportBasemap.ts), which is what removed the freeze and
+  // the on-screen map glitch.
+  _mapEl: HTMLElement | null = null,
+  _map: unknown = null,
   // Called after each independent capture finishes — `done` counts up to
   // `total`, in no particular order (see below). Optional: nothing here
   // depends on it being wired up.
@@ -809,80 +733,78 @@ export async function captureFlightReport(
   // the shared base-map rasterisation only happens when at least one of them
   // is wanted.
   const mapSubUnits = (wantsOverview ? 1 : 0) + (wantsComms ? COMMS_METHODS.length : 0);
-  const wantsMap = mapEl && mapSubUnits > 0;
+  // No longer conditional on an on-screen map existing: the report renders
+  // its own basemap, so it works just as well from a screen that has none.
+  const wantsMap = mapSubUnits > 0;
   const total = (wantsMap ? 1 + mapSubUnits : 0) + chartTasks.length + graphTasks.length;
   let done = 0;
   const tick = () => onProgress?.(++done, Math.max(total, 1));
 
   if (wantsMap) {
-    // Puts the WHOLE route in view before capturing (a long flight's on-screen
-    // pan/zoom at the moment "download PDF" was clicked otherwise clips the
-    // trail at the image edges — the capture is just a screenshot of whatever
-    // viewport happens to be showing), optionally forces the admin-configured
-    // report basemap, and restores both afterward so the operator's own view
-    // is untouched once the download finishes.
-    let restore: (() => void) | null = null;
-    if (map) {
-      const originalCenter = map.getCenter();
-      const originalZoom = map.getZoom();
-      const originalBaseName = mapOptions?.layers?.getActiveBaseName() ?? null;
-      // "offline" is the admin setting/API's abstract sentinel (see
-      // pdf_map_source_store.py's DEFAULT_SOURCE) - not itself a Leaflet
-      // layer name, which is whatever Hebrew label the caller happened to
-      // pass attachConfiguredMapLayers. Resolved through the handle rather
-      // than assumed, so forcing "offline" actually finds the real layer
-      // instead of silently failing to match anything.
-      const resolvedForceBaseName = mapOptions?.forceBaseName === 'offline'
-        ? mapOptions.layers?.offlineName ?? null
-        : mapOptions?.forceBaseName ?? null;
-      if (resolvedForceBaseName) mapOptions?.layers?.setActiveBase(resolvedForceBaseName);
+    // The basemap is built off-screen from tiles. Nothing here reads from or
+    // writes to the map the operator is looking at: no base-layer switch, no
+    // fitBounds, no restore, and no html2canvas pass over the live DOM. Those
+    // were the whole of the "it freezes and the map glitches" problem, and
+    // none of them is needed to draw a map onto a canvas.
+    const tiles = resolveTileConfig();
+    const bounds = boundsOf(flight.raw.lat, flight.raw.lon);
 
-      const bounds = routeBounds(flight);
-      if (bounds) map.fitBounds(bounds, { padding: MAP_FIT_PADDING, animate: false });
-      await waitForTilesToLoad(map, TILE_LOAD_TIMEOUT_MS);
+    // Which basemap the report should use is an admin setting (see
+    // pdf_map_source_store.py). 'offline' is its abstract sentinel for the
+    // built-in tile layer; anything else names one of the configured WMS
+    // layers. Honouring it matters: a deployment whose reports are supposed to
+    // show a particular WMS layer must not quietly get the plain tiles.
+    const reportLayerName = mapOptions?.forceBaseName ?? 'offline';
+    const wmsLayer = reportLayerName === 'offline'
+      ? null
+      : (await fetchMapConfig()).layers.find(
+          (l) => l.role !== 'overlay' && l.name === reportLayerName,
+        ) ?? null;
 
-      // Hides the layer switcher / zoom control for the capture only — this
-      // is a printed report, not a screenshot of the app's UI. See the
-      // matching .pdf-capturing rule in index.css.
-      mapEl.classList.add('pdf-capturing');
-      restore = () => {
-        mapEl.classList.remove('pdf-capturing');
-        map.setView(originalCenter, originalZoom, { animate: false });
-        if (resolvedForceBaseName && originalBaseName) mapOptions?.layers?.setActiveBase(originalBaseName);
-      };
+    let basemap = null as Awaited<ReturnType<typeof renderReportBasemap>> | null;
+    if (bounds && wmsLayer) {
+      // One GetMap for the whole frame - fewer requests than the tile path.
+      basemap = await renderWmsBasemap(
+        (box, w, h) => wmsGetMapUrl(wmsLayer, box, w, h),
+        bounds, MAP_MAX_WIDTH, MAP_RENDER_HEIGHT,
+      );
+    } else if (bounds && tiles.url) {
+      basemap = await renderReportBasemap(tiles.url, bounds, MAP_MAX_WIDTH, MAP_RENDER_HEIGHT, {
+        maxNativeZoom: tiles.maxNativeZoom ?? tiles.maxZoom,
+        minZoom: tiles.minZoom,
+        padding: MAP_FIT_PADDING[0],
+      });
     }
 
-    try {
-      const base = await captureBaseMap(mapEl);
+    if (basemap) {
+      toPrintableGrayscale(basemap.canvas);
       tick();
-      if (base) {
-        if (wantsOverview) {
+
+      if (wantsOverview) {
+        await yieldToBrowser();
+        images.map = mapWithRoute(basemap.canvas, basemap.project, flight, null, null);
+        tick();
+      }
+
+      if (wantsComms) {
+        // One trail per communication method, all onto the SAME basemap - the
+        // tiles are identical, only the line changes.
+        const validIdx: number[] = [];
+        for (let i = 0; i < raw.lat.length; i++) {
+          if (Number.isFinite(raw.lat[i]) && Number.isFinite(raw.lon[i])) validIdx.push(i);
+        }
+        for (const { mode, imageKey } of COMMS_METHODS) {
           await yieldToBrowser();
-          images.map = mapWithRoute(base, mapEl, map, flight, null, null);
+          const down = buildCommsBlankSet(mode, validIdx, flight);
+          images[imageKey] = mapWithRoute(basemap.canvas, basemap.project, flight, down, mode);
           tick();
         }
-
-        if (wantsComms) {
-          // One trail per communication method, from the SAME rasterised basemap.
-          const validIdx: number[] = [];
-          for (let i = 0; i < raw.lat.length; i++) {
-            if (Number.isFinite(raw.lat[i]) && Number.isFinite(raw.lon[i])) validIdx.push(i);
-          }
-          for (const { mode, imageKey } of COMMS_METHODS) {
-            await yieldToBrowser();
-            const down = buildCommsBlankSet(mode, validIdx, flight);
-            images[imageKey] = mapWithRoute(base, mapEl, map, flight, down, mode);
-            tick();
-          }
-        }
-      } else {
-        // No base to draw trails onto — the wanted map sub-units still count
-        // toward `total`, so mark them all done rather than leaving the
-        // progress bar stuck short of 100%.
-        for (let i = 0; i < mapSubUnits; i++) tick();
       }
-    } finally {
-      restore?.();
+    } else {
+      // No basemap source at all (graticule mode), or a flight with no usable
+      // position. The wanted map units still count toward `total`, so mark
+      // them done rather than leaving the progress bar stuck short.
+      for (let i = 0; i < 1 + mapSubUnits; i++) tick();
     }
   }
 

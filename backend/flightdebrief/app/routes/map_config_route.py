@@ -33,6 +33,12 @@ router = APIRouter()
 
 MAP_LAYERS_ENV = "FLYTICS_WMS_LAYERS_JSON"
 
+# Which base layer a browser that has never chosen one should start on, by
+# name. Without it the first layer in the list wins - or the built-in offline
+# tiles when those exist - which is an accident of ordering rather than a
+# decision anyone made. Set it to the name of the layer new users should see.
+DEFAULT_LAYER_ENV = "FLYTICS_DEFAULT_MAP_LAYER"
+
 _VALID_ROLES = {"base", "overlay"}
 
 
@@ -69,4 +75,10 @@ def _parse_layers(raw: str) -> list[dict[str, str]]:
 
 @router.get("/api/flightdebrief/map-config")
 async def get_map_config() -> dict[str, object]:
-    return {"layers": _parse_layers(os.environ.get(MAP_LAYERS_ENV, "").strip())}
+    return {
+        "layers": _parse_layers(os.environ.get(MAP_LAYERS_ENV, "").strip()),
+        # Not validated against the layer list: the offline tiles are a valid
+        # target and the backend does not know what the frontend labels them.
+        # A name that matches nothing is ignored by the client.
+        "defaultLayer": os.environ.get(DEFAULT_LAYER_ENV, "").strip() or None,
+    }

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { fetchLoadProgress } from '../../lib/api';
+import type { LoadProgress } from '../../lib/api';
 import { StaticMapCanvas } from '../map/StaticMapCanvas';
 import { LogoLoader } from '../../../components/LogoLoader';
 
@@ -9,72 +11,80 @@ import { LogoLoader } from '../../../components/LogoLoader';
 export type LoadSource = 'db' | 'file';
 
 type Props =
-  | { variant: 'loading'; source: LoadSource }
+  | { variant: 'loading'; source: LoadSource; loadId: string }
   | { variant: 'error'; message: string; onBack: () => void };
 
-type Stage = { title: string; subtitle?: string };
-
 /**
- * Narrates the real sequence of work a DB flight load goes through server-side
- * (see backend/flightdebrief/app/routes/db_route.py's load_flight: main query
- * -> count query -> build_flights_from_columns -> build_flight_bundle -> JSON
- * back down). There is no live progress signal from the server for any of
- * this — one request, one response, nothing streamed — so this advances
- * through the stages on a timer as a best-guess narration, weighted toward
- * the query stage since that's the one field data has shown to dominate on
- * large flights. It deliberately holds on the last stage rather than looping
- * or completing early: it never claims to be done before the real response
- * has actually arrived.
+ * What the loading screen says, and where it gets it.
+ *
+ * There is no timer here and no scripted sequence. Every stage shown is one
+ * the server reported having reached; when the server has nothing to say, the
+ * screen says nothing specific rather than guessing.
+ *
+ * The previous version advanced through four messages on fixed timeouts
+ * totalling 8.6s, for an operation that measures ~40s in the field. The result
+ * was that ~32 seconds of every load sat on the final label, which made a
+ * message that was not a stage at all look like the slowest part of the work.
+ * A guess that is wrong most of the time is worse than no guess.
+ *
+ * The stages are the real ones, in the order db_route.py performs them:
+ * the warehouse query, turning columns into typed series, computing the stats
+ * bundles, then serialising and sending. A CSV import simply never reports
+ * `query`, because it never runs one.
  */
-const STAGES_BY_SOURCE: Record<LoadSource, Stage[]> = {
-  db: [
-    { title: 'שולף נתוני גיחה', subtitle: 'מתחבר לאגם ושולף את הגיחה שנבחרה' },
-    { title: 'מחשב מידע' },
-    { title: 'בונה תצוגות' },
-    { title: 'כמעט מוכן' },
-  ],
-  // סהרון has no database connection - the flight arrives as an uploaded CSV
-  // (see FlightSearchScreen's handleImportCsv), so the first stage is reading
-  // and parsing that file, not querying anything.
-  file: [
-    { title: 'קורא קובץ', subtitle: 'מנתח את הקובץ שנבחר' },
-    { title: 'מחשב מידע' },
-    { title: 'בונה תצוגות' },
-    { title: 'כמעט מוכן' },
-  ],
+const STAGE_TEXT: Record<string, { title: string; subtitle?: string }> = {
+  query: { title: 'שולף נתוני גיחה', subtitle: 'מריץ שאילתה באגם ומושך את שורות הגיחה' },
+  parse: { title: 'מנתח עמודות', subtitle: 'ממיר את עמודות המקור לסדרות מדודות' },
+  stats: { title: 'מחשב סטטיסטיקות', subtitle: 'אירועים, ניתוקים, מצבי טיסה וחריגות' },
+  sending: { title: 'מעביר ומכין תצוגה' },
 };
 
-/** Time spent on stages[0..length-2] before advancing to the next one. The
- * last stage has no duration — it's held until the component unmounts
- * (i.e. until the real response resolves and the view changes away). */
-const STAGE_DURATIONS_MS = [3800, 2600, 2200];
+/** Shown until the server reports a stage, and whenever it stops reporting
+ * one. Deliberately says only what is certainly true. */
+const UNKNOWN: { title: string; subtitle?: string } = { title: 'טוען גיחה' };
 
-function useLoadingStage(active: boolean, stages: Stage[]): Stage {
-  const [index, setIndex] = useState(0);
+const POLL_MS = 1000;
+
+function useServerStage(loadId: string | null) {
+  const [progress, setProgress] = useState<LoadProgress | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
 
   useEffect(() => {
-    if (!active) return;
-    setIndex(0);
+    if (!loadId) return;
+    const startedAt = Date.now();
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
 
-    const step = (i: number) => {
-      if (i >= STAGE_DURATIONS_MS.length) return;
-      timer = setTimeout(() => {
-        if (cancelled) return;
-        setIndex(i + 1);
-        step(i + 1);
-      }, STAGE_DURATIONS_MS[i]);
+    // The elapsed counter is the one thing the client knows for itself, and it
+    // is always true - it is a clock, not a prediction.
+    const ticker = setInterval(() => {
+      if (!cancelled) setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+
+    const poll = async () => {
+      const next = await fetchLoadProgress(loadId);
+      if (cancelled) return;
+      // A null answer means "nothing known right now", which can happen
+      // between stages or on another replica. Keep showing the last stage the
+      // server did report rather than flickering back to the generic message.
+      if (next) setProgress(next);
+      timer = window.setTimeout(poll, POLL_MS);
     };
-    step(0);
+    let timer = window.setTimeout(poll, 0);
 
     return () => {
       cancelled = true;
+      clearInterval(ticker);
       clearTimeout(timer);
     };
-  }, [active]);
+  }, [loadId]);
 
-  return stages[Math.min(index, stages.length - 1)];
+  return { progress, elapsedSec };
+}
+
+function formatElapsed(totalSec: number): string {
+  const m = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${m}:${String(sec).padStart(2, '0')}`;
 }
 
 /**
@@ -83,8 +93,12 @@ function useLoadingStage(active: boolean, stages: Stage[]): Stage {
  * centered-card visual language (see FlightSearchScreen).
  */
 export function UploadStatusScreen(props: Props) {
-  const stages = STAGES_BY_SOURCE[props.variant === 'loading' ? props.source : 'db'];
-  const stage = useLoadingStage(props.variant === 'loading', stages);
+  const { progress, elapsedSec } = useServerStage(props.variant === 'loading' ? props.loadId : null);
+  const stage = (progress?.stage && STAGE_TEXT[progress.stage]) || UNKNOWN;
+  // Rows arrive in batches during the query, so this counts up through the
+  // longest stage by far. Absent until the warehouse actually sends something,
+  // which is itself worth seeing.
+  const rows = progress?.stage === 'query' ? progress.rowsFetched : null;
 
   return (
     <div className="debrief-root" dir="rtl">
@@ -97,6 +111,10 @@ export function UploadStatusScreen(props: Props) {
               <LogoLoader size={64} />
               <span className="debrief-status-title">{stage.title}</span>
               {stage.subtitle && <span className="debrief-status-subtitle">{stage.subtitle}</span>}
+              <span className="debrief-status-elapsed">
+                {rows != null && <b>{rows.toLocaleString('he-IL')} שורות · </b>}
+                {formatElapsed(elapsedSec)}
+              </span>
             </div>
           ) : (
             <div className="debrief-status-card error">

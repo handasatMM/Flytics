@@ -35,6 +35,7 @@ from app.lib.db_config_store import (
     DbConfig, DEFAULT_COUNT_SQL, apply_env_overrides, load_config, parse_payload, save_config,
 )
 from app.lib.db_source import as_number, render_sql, run_query
+from app.lib import load_progress
 from app.lib.http_error import HttpError
 from app.lib.fd_roles import FLIGHTDEBRIEF_ROLES
 from app.lib.parse_flights_from_csv import build_flights_from_columns
@@ -254,7 +255,13 @@ async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
         "tail_number": as_number(payload.get("tailNumber"), "Tail number"),
         "session_id": as_number(payload.get("sessionNumber"), "Session number"),
     }
+    # The browser generates this and polls /db/load-progress with it, so the
+    # loading screen can state which stage is actually running instead of
+    # guessing on a timer. Optional: a caller that omits it just gets no
+    # progress, and everything else works exactly the same.
+    load_id = str(payload.get("loadId") or "").strip() or None
     log("db.load", f"tail={values['tail_number']} session={values['session_id']} platform={platform or '—'}")
+    load_progress.set_stage(load_id, load_progress.QUERY)
     sql, params = render_sql(
         config.load_sql,
         config.identifiers,
@@ -267,7 +274,10 @@ async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
     # breakdown (query / count / parse / stats) shows up directly in the pod
     # logs, instead of guessing which stage is slow.
     t_start = time.perf_counter()
-    headers, data, row_count = await run_in_threadpool(run_query, config, sql, params, max_rows=config.max_flight_rows)
+    headers, data, row_count = await run_in_threadpool(
+        run_query, config, sql, params, max_rows=config.max_flight_rows,
+        on_rows=lambda n: load_progress.set_stage(load_id, load_progress.QUERY, rowsFetched=n),
+    )
     t_query = time.perf_counter()
     log("db.load", f"main query: {t_query - t_start:.2f}s ({row_count} rows x {len(headers)} cols)")
     if row_count == 0:
@@ -296,6 +306,7 @@ async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
     # in between.
     def _build_bundles() -> list[dict[str, object]]:
         tp_start = time.perf_counter()
+        load_progress.set_stage(load_id, load_progress.PARSE)
         flights = build_flights_from_columns(
             headers=headers,
             data=data,
@@ -309,6 +320,7 @@ async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
         log("db.load", f"parse (build_flights_from_columns): {tp_parse - tp_start:.2f}s")
         if not flights:
             raise HttpError(404, "FLIGHT_EMPTY", "No flight could be built from that result.")
+        load_progress.set_stage(load_id, load_progress.STATS)
         bundles = [build_flight_bundle(f) for f in flights]
         tp_stats = time.perf_counter()
         log("db.load", f"stats (build_flight_bundle): {tp_stats - tp_parse:.2f}s")
@@ -317,6 +329,11 @@ async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
     result = await run_in_threadpool(_build_bundles)
     t_build = time.perf_counter()
     log("db.load", f"TOTAL before JSON serialization: {t_build - t_start:.2f}s")
+    # Everything from here is serialisation, compression and transfer - real
+    # time the client is still waiting through, so it gets its own stage. The
+    # entry is swept by TTL rather than cleared here, because the client is
+    # still polling while the response is on the wire.
+    load_progress.set_stage(load_id, load_progress.SENDING)
     return {"flights": result}
 
 
@@ -492,3 +509,16 @@ async def test_connection(payload: dict = Body(...), _owner: Identity = Depends(
         "params": [str(p) for p in params],
         "preview": preview,
     }
+
+
+@router.get("/api/flightdebrief/db/load-progress")
+async def load_progress_endpoint(id: str = Query("")) -> dict[str, object]:
+    """Which stage the load with this id is in, if this pod is running it.
+
+    Deliberately answers 200 with `stage: null` rather than 404 when nothing is
+    known: an unknown load is a perfectly ordinary situation (the poll arrived
+    before the first stage was recorded, or landed on another replica), and it
+    is not an error the client should surface. The client shows no stage at all
+    in that case - never a guessed one.
+    """
+    return {"progress": load_progress.get(id)}

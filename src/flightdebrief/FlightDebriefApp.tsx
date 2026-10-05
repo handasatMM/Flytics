@@ -14,7 +14,7 @@ type Props = {
 
 type ViewState =
   | { kind: 'search' }
-  | { kind: 'loading'; source: LoadSource }
+  | { kind: 'loading'; source: LoadSource; loadId: string }
   | { kind: 'error'; message: string }
   | { kind: 'debrief'; flightId: string };
 
@@ -55,7 +55,7 @@ export default function FlightDebriefApp({ onBack }: Props) {
     return <DictionaryPage onBack={() => setDictionaryOpen(false)} />;
   }
   if (view.kind === 'loading') {
-    return <UploadStatusScreen variant="loading" source={view.source} />;
+    return <UploadStatusScreen variant="loading" source={view.source} loadId={view.loadId} />;
   }
   if (view.kind === 'error') {
     return <UploadStatusScreen variant="error" message={view.message} onBack={backToSearch} />;
@@ -78,7 +78,7 @@ export default function FlightDebriefApp({ onBack }: Props) {
       rows={rows} setRows={setRows}
       onSelectFlight={(id) => setView({ kind: 'debrief', flightId: id })}
       onBack={onBack}
-      onLoadStart={(source) => setView({ kind: 'loading', source })}
+      onLoadStart={(source, loadId) => setView({ kind: 'loading', source, loadId })}
       onLoadSuccess={(ids) => setView({ kind: 'debrief', flightId: ids[0] })}
       onLoadError={(message) => setView({ kind: 'error', message })}
       onOpenDictionary={() => setDictionaryOpen(true)}

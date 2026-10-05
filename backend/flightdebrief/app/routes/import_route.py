@@ -6,6 +6,7 @@ from __future__ import annotations
 from fastapi import APIRouter, File, Form, UploadFile
 from starlette.concurrency import run_in_threadpool
 
+from app.lib import load_progress
 from app.lib.build_flight_bundle import build_flight_bundle
 from app.lib.column_mapping_store import load_mapping
 from app.lib.http_error import HttpError
@@ -30,6 +31,9 @@ async def import_flights(
     # screen's "detect again" path relies on.
     mapping: str | None = Form(None),
     useSavedMapping: bool = Form(True),
+    # Same purpose as on /db/load: lets the loading screen report which stage
+    # is really running. Optional - omit it and the import behaves identically.
+    loadId: str | None = Form(None),
 ) -> dict[str, object]:
     if file is None:
         raise HttpError(400, "NO_FILE", 'No file uploaded — expected a multipart "file" field.')
@@ -63,14 +67,18 @@ async def import_flights(
     # to a worker thread so the pod stays responsive to everything else while
     # a big upload is being processed.
     def _parse_and_build() -> dict[str, object]:
+        load_progress.set_stage(loadId, load_progress.PARSE)
         result = parse_flights_from_csv(
             data, file.filename or "upload.csv", encoding, platformType, saved_mapping
         )
+        load_progress.set_stage(loadId, load_progress.STATS)
+        bundles = [build_flight_bundle(f) for f in result.flights]
+        load_progress.set_stage(loadId, load_progress.SENDING)
         return {
             "fileName": file.filename or "upload.csv",
             "encodingUsed": result.encodingUsed,
             "mappingSource": "saved" if saved_mapping is not None else "auto",
-            "flights": [build_flight_bundle(f) for f in result.flights],
+            "flights": bundles,
         }
 
     return await run_in_threadpool(_parse_and_build)

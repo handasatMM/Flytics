@@ -33,7 +33,7 @@ const DEFAULT_MAX_ZOOM = 18;
 const BLANK_TILE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
-function resolveTileConfig(): { url: string | null; minZoom: number; maxZoom: number; maxNativeZoom?: number } {
+export function resolveTileConfig(): { url: string | null; minZoom: number; maxZoom: number; maxNativeZoom?: number } {
   const raw = (TILE_ENV ?? '').trim();
   const overrideNative = NATIVE_ZOOM_ENV ? Number(NATIVE_ZOOM_ENV) : undefined;
   if (raw === 'none' || raw === 'graticule') return { url: null, minZoom: 0, maxZoom: 19 };

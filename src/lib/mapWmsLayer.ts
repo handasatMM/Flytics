@@ -145,8 +145,17 @@ export async function attachConfiguredMapLayers(
     if (fallbackDefaultName === null) fallbackDefaultName = layerConfig.name;
   }
 
+  // Order of preference, strongest first:
+  //   1. what this operator last picked - a deliberate choice, never overridden
+  //   2. the deployment's configured default (FLYTICS_DEFAULT_MAP_LAYER)
+  //   3. whatever happened to be first, which is an accident of ordering
   const saved = getSavedMapLayer();
-  const activeName = (saved && baseLayers[saved]) ? saved : fallbackDefaultName;
+  const configuredDefault = cfg.defaultLayer && baseLayers[cfg.defaultLayer]
+    ? cfg.defaultLayer
+    : null;
+  const activeName = (saved && baseLayers[saved])
+    ? saved
+    : configuredDefault ?? fallbackDefaultName;
   if (activeName) baseLayers[activeName].addTo(map);
 
   // A switcher with a single option is nothing to switch between — same
@@ -185,4 +194,46 @@ export async function attachConfiguredMapLayers(
       return true;
     },
   };
+}
+
+/**
+ * One WMS GetMap request covering `bbox` (EPSG:3857 metres) at exactly
+ * `width` x `height`.
+ *
+ * WMS takes an arbitrary bounding box and image size, so a report map is a
+ * single request rather than a grid of tiles — simpler and faster than the
+ * XYZ path, not slower. Used by the PDF export so a deployment whose report
+ * basemap is a WMS layer gets that layer, instead of silently falling back to
+ * the offline tiles.
+ */
+export function wmsGetMapUrl(
+  config: MapLayerConfig,
+  bbox: { minX: number; minY: number; maxX: number; maxY: number },
+  width: number,
+  height: number,
+): string {
+  const { base, params } = splitWmsUrl(config.url);
+  const layers = params.layers ?? params.wms_layer ?? '';
+  const search = new URLSearchParams({
+    service: 'WMS',
+    request: 'GetMap',
+    // 1.1.1 rather than 1.3.0: 1.3.0 flips axis order for some CRSs, which
+    // produces a correct-looking request that returns the map sideways. 1.1.1
+    // is unambiguous and universally supported.
+    version: '1.1.1',
+    layers,
+    styles: params.styles ?? '',
+    format: params.format ?? 'image/png',
+    transparent: 'false',
+    srs: 'EPSG:3857',
+    bbox: `${bbox.minX},${bbox.minY},${bbox.maxX},${bbox.maxY}`,
+    width: String(width),
+    height: String(height),
+  });
+  // Anything else the operator put in the configured URL (an API key, a
+  // custom style) rides along, without overriding what we just set.
+  for (const [k, v] of Object.entries(params)) {
+    if (!search.has(k)) search.set(k, v);
+  }
+  return `${base}?${search.toString()}`;
 }
