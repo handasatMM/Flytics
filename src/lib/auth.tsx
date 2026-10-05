@@ -60,6 +60,8 @@ const ANONYMOUS: AuthState = {
 
 type AuthContextValue = AuthState & {
   loading: boolean;
+  /** Why a sign-in that came back through the page failed, or null. */
+  exchangeError: string | null;
   refresh: () => Promise<void>;
   signIn: (returnTo?: string) => void;
   signOut: () => Promise<void>;
@@ -70,6 +72,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>(ANONYMOUS);
   const [loading, setLoading] = useState(true);
+  /** Set when a page-delivered sign-in failed. Surfaced rather than swallowed:
+   * the alternative is a landing page that looks exactly like a logged-out
+   * one, with no clue why. */
+  const [exchangeError, setExchangeError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -86,7 +92,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  /** Completes a sign-in whose code was delivered to the page instead of to
+   * the callback endpoint.
+   *
+   * Some identity providers are provisioned with only the application's root
+   * URL as a permitted redirect target, so the browser comes back here with
+   * `?code=...&state=...` on whatever page it landed on. Without this the code
+   * simply sits in the address bar, unused, and the sign-in silently does
+   * nothing - which looks exactly like a redirect loop.
+   *
+   * The code goes straight to the server, which does every check it does for
+   * the direct callback. The URL is then cleaned with replaceState: the code
+   * is single-use and short-lived, but leaving it in the address bar and the
+   * back-history is untidy at best.
+   */
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const state = params.get('state');
+    if (!code || !state) { void refresh(); return; }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/flightdebrief/auth/exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ code, state }),
+        });
+        if (!cancelled && !res.ok) {
+          const body = await res.json().catch(() => ({}));
+          setExchangeError(body?.error?.message ?? `ההתחברות נכשלה (${res.status}).`);
+        }
+      } catch {
+        if (!cancelled) setExchangeError('ההתחברות נכשלה: לא ניתן לפנות לשרת.');
+      } finally {
+        if (!cancelled) {
+          // Strip the code/state whether or not it worked - a failed code is
+          // spent, and retrying the page would only produce a second,
+          // confusing failure.
+          params.delete('code'); params.delete('state');
+          params.delete('session_state'); params.delete('iss');
+          const q = params.toString();
+          window.history.replaceState(
+            {}, '',
+            window.location.pathname + (q ? `?${q}` : '') + window.location.hash,
+          );
+          await refresh();
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [refresh]);
 
   const signIn = useCallback((returnTo?: string) => {
     const next = returnTo ?? window.location.pathname + window.location.search + window.location.hash;
@@ -105,8 +163,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ ...state, loading, refresh, signIn, signOut }),
-    [state, loading, refresh, signIn, signOut],
+    () => ({ ...state, loading, exchangeError, refresh, signIn, signOut }),
+    [state, loading, exchangeError, refresh, signIn, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

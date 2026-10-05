@@ -39,8 +39,22 @@ def _public_base(request: Request) -> str:
     public origin, and getting this wrong produces a redirect_uri the IdP
     rejects, so it is worth reading them explicitly.
     """
-    proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+    forwarded_host = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+    host = forwarded_host or request.headers.get("host") or request.url.netloc
+
+    if forwarded_proto:
+        proto = forwarded_proto
+    elif forwarded_host:
+        # Forwarded host but no protocol header: we are behind a proxy that did
+        # not say. Assume https rather than echoing the scheme of the plaintext
+        # hop we received, because TLS terminating at a route is the normal
+        # arrangement and guessing "http" produces a redirect_uri the identity
+        # provider rejects - with an error that points at the IdP rather than
+        # at the proxy header that actually caused it.
+        proto = "https"
+    else:
+        proto = request.url.scheme
     return f"{proto}://{host.split(',')[0].strip()}"
 
 
@@ -112,20 +126,24 @@ async def auth_login(request: Request, next: str = "/"):
     return response
 
 
-@router.get("/api/flightdebrief/auth/callback")
-async def auth_callback(request: Request, code: str = "", state: str = "", error: str = ""):
-    if error:
-        raise HttpError(401, "SSO_REJECTED", f"The identity provider refused the sign-in: {error}")
-    if not code or not state:
-        raise HttpError(400, "SSO_BAD_CALLBACK", "The sign-in response was incomplete.")
+def _complete_sign_in(request: Request, code: str, state: str) -> tuple[str, dict]:
+    """Turns an authorization code into a session cookie value.
 
+    Shared by both ways a code can reach us - the direct redirect to
+    /auth/callback, and the page-delivered exchange below. Everything
+    security-relevant lives here precisely so there is exactly one copy of it:
+    the state check, the code exchange, and the ID-token validation.
+
+    Returns (cookie value, pending) - the caller decides what to do with the
+    response, which is the only thing the two routes disagree about.
+    """
     pending = sessions.unsign(request.cookies.get(sessions.LOGIN_COOKIE))
     if not pending:
         raise HttpError(
             400, "SSO_EXPIRED",
             "That sign-in took too long or was started in another browser. Try again.",
         )
-    # Constant-time, and against the value WE issued — this is the CSRF check
+    # Constant-time, and against the value WE issued - this is the CSRF check
     # for the callback, and the reason the state was in a signed cookie at all.
     if not secrets.compare_digest(str(pending.get("state", "")), state):
         raise HttpError(400, "SSO_STATE_MISMATCH", "The sign-in response did not match this browser's request.")
@@ -163,14 +181,62 @@ async def auth_callback(request: Request, code: str = "", state: str = "", error
     role = access_store.role_for(identifier, set(alts))
     log("auth", f"sign-in: {identifier} sub={sub[:12]} role={role}")
 
+    # Identity only. The role is resolved per request, so a revocation takes
+    # effect immediately rather than when this cookie expires.
+    return sessions.sign(
+        {"sub": sub, "id": identifier, "alts": alts, "name": display_name},
+        sessions.SESSION_TTL_SEC,
+    ), pending
+
+
+@router.get("/api/flightdebrief/auth/callback")
+async def auth_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    """The identity provider redirected the browser straight here.
+
+    Used when the registered redirect URI points at this endpoint.
+    """
+    if error:
+        raise HttpError(401, "SSO_REJECTED", f"The identity provider refused the sign-in: {error}")
+    if not code or not state:
+        raise HttpError(400, "SSO_BAD_CALLBACK", "The sign-in response was incomplete.")
+
+    session_value, pending = _complete_sign_in(request, code, state)
     target = str(pending.get("next", "/")) or "/"
     response = RedirectResponse(target, status_code=302)
     response.set_cookie(
-        sessions.SESSION_COOKIE,
-        # Identity only. The role is resolved per request, so a revocation
-        # takes effect immediately rather than when this cookie expires.
-        sessions.sign({"sub": sub, "id": identifier, "alts": alts, "name": display_name},
-                      sessions.SESSION_TTL_SEC),
+        sessions.SESSION_COOKIE, session_value,
+        **sessions.cookie_kwargs(_is_secure(request), sessions.SESSION_TTL_SEC),
+    )
+    response.delete_cookie(sessions.LOGIN_COOKIE, path="/")
+    return response
+
+
+@router.post("/api/flightdebrief/auth/exchange")
+async def auth_exchange(request: Request, body: dict = Body(...)) -> JSONResponse:
+    """The browser landed on a page carrying the code, and handed it here.
+
+    Some identity providers are provisioned with the application's root URL as
+    the only permitted redirect target - that is what this exists for. The code
+    then arrives at a page the SPA renders rather than at an endpoint, so the
+    page posts it here instead.
+
+    Security is unchanged, because every check that matters is in
+    _complete_sign_in above and is shared with the direct callback: the state
+    is still verified against the signed cookie this server issued, the code is
+    still exchanged back-channel with the client secret (which never reaches
+    the browser), and the ID token is still validated against the provider's
+    JWKS. What differs is only the transport of the code over one hop that was
+    already a browser redirect.
+    """
+    code = str(body.get("code") or "").strip()
+    state = str(body.get("state") or "").strip()
+    if not code or not state:
+        raise HttpError(400, "SSO_BAD_CALLBACK", "The sign-in response was incomplete.")
+
+    session_value, pending = _complete_sign_in(request, code, state)
+    response = JSONResponse({"ok": True, "next": str(pending.get("next", "/")) or "/"})
+    response.set_cookie(
+        sessions.SESSION_COOKIE, session_value,
         **sessions.cookie_kwargs(_is_secure(request), sessions.SESSION_TTL_SEC),
     )
     response.delete_cookie(sessions.LOGIN_COOKIE, path="/")

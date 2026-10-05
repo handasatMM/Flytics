@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import os
+import ssl
 import threading
 import time
 import urllib.parse
@@ -47,6 +48,20 @@ CLIENT_ID = os.environ.get("FLYTICS_OIDC_CLIENT_ID", "").strip()
 CLIENT_SECRET = os.environ.get("FLYTICS_OIDC_CLIENT_SECRET", "").strip()
 WELL_KNOWN = os.environ.get("FLYTICS_OIDC_WELL_KNOWN", "").strip()
 CONFIGURED_REDIRECT = os.environ.get("FLYTICS_OIDC_REDIRECT_URL", "").strip()
+
+# Where to find the CA that signed the identity provider's certificate.
+#
+# An enterprise IdP on a closed network is normally behind the organisation's
+# own CA, which is not in any public trust store - so Python rejects it with
+# "self-signed certificate in certificate chain" even though nothing is wrong.
+# Point this at the CA bundle (the same one the database connection uses, if
+# it is the same authority) and every TLS call this module makes will trust it:
+# discovery, the token exchange, and the JWKS fetch.
+#
+# Deliberately a path to a CA, not a switch to turn verification off. An
+# unverified token endpoint is a token endpoint anyone on the network can
+# impersonate, which would make the whole sign-in theatre.
+CA_CERT_PATH = os.environ.get("FLYTICS_OIDC_CA_CERT_PATH", "").strip()
 
 # Which claim identifies a person.
 #
@@ -97,6 +112,25 @@ class Discovery:
     end_session_endpoint: str | None
 
 
+def _ssl_context() -> ssl.SSLContext | None:
+    """The TLS context for every call to the IdP, or None for system defaults.
+
+    Built once per call rather than cached: it is cheap next to the network
+    round trip it guards, and it means dropping a corrected CA file into the
+    mount takes effect on the next sign-in instead of needing a restart.
+    """
+    if not CA_CERT_PATH:
+        return None
+    try:
+        return ssl.create_default_context(cafile=CA_CERT_PATH)
+    except (OSError, ssl.SSLError) as exc:
+        raise HttpError(
+            500, "OIDC_CA_UNREADABLE",
+            f"FLYTICS_OIDC_CA_CERT_PATH points at {CA_CERT_PATH}, which could not be "
+            f"read as a CA bundle ({type(exc).__name__}: {exc}).",
+        ) from exc
+
+
 _discovery: Discovery | None = None
 _discovery_at: float = 0.0
 _discovery_lock = threading.Lock()
@@ -105,7 +139,7 @@ _jwk_client: PyJWKClient | None = None
 
 def _get_json(url: str) -> dict:
     req = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT_SEC) as resp:
+    with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT_SEC, context=_ssl_context()) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -127,8 +161,15 @@ def discovery(force: bool = False) -> Discovery:
             raise HttpError(
                 502, "OIDC_DISCOVERY_FAILED",
                 f"Could not read the identity provider's configuration from {WELL_KNOWN} "
-                f"({type(exc).__name__}: {exc}). Check FLYTICS_OIDC_WELL_KNOWN and that the "
-                "pod can reach the identity provider.",
+                f"({type(exc).__name__}: {exc}). "
+                + (
+                    "This looks like a TLS trust problem: the identity provider's certificate "
+                    "is signed by a CA this pod does not trust. Set FLYTICS_OIDC_CA_CERT_PATH "
+                    "to that CA's bundle - the same authority the database connection uses, if "
+                    "it is the same one."
+                    if "CERTIFICATE_VERIFY_FAILED" in str(exc)
+                    else "Check FLYTICS_OIDC_WELL_KNOWN and that the pod can reach the identity provider."
+                ),
             ) from exc
 
         missing = [k for k in ("authorization_endpoint", "token_endpoint", "jwks_uri", "issuer") if not doc.get(k)]
@@ -147,7 +188,7 @@ def discovery(force: bool = False) -> Discovery:
         )
         _discovery_at = time.monotonic()
         # Rebuilt alongside discovery so a key rotation is picked up with it.
-        _jwk_client = PyJWKClient(_discovery.jwks_uri, cache_keys=True)
+        _jwk_client = PyJWKClient(_discovery.jwks_uri, cache_keys=True, ssl_context=_ssl_context())
         return _discovery
 
 
@@ -203,7 +244,7 @@ def exchange_code(code: str, redirect: str, code_verifier: str) -> dict:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT_SEC) as resp:
+        with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT_SEC, context=_ssl_context()) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:400]
