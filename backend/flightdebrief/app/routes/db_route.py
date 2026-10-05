@@ -23,10 +23,11 @@ from __future__ import annotations
 import time
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Body, Query
+from fastapi import APIRouter, Body, Depends, Query
 from starlette.concurrency import run_in_threadpool
 
 from app.lib.applog import log
+from app.lib.auth import Identity, require_owner
 from app.lib.build_flight_bundle import build_flight_bundle
 from app.lib.column_mapping_store import load_mapping
 from app.lib.column_sample_store import SavedColumnSample, load_column_sample, save_column_sample
@@ -61,12 +62,12 @@ PROFILE_SAMPLE_ROWS = 500
 
 
 @router.get("/api/flightdebrief/db-config")
-async def get_db_config() -> dict[str, object]:
+async def get_db_config(_owner: Identity = Depends(require_owner)) -> dict[str, object]:
     return {"config": load_config().to_json()}
 
 
 @router.put("/api/flightdebrief/db-config")
-async def put_db_config(payload: dict = Body(...)) -> dict[str, object]:
+async def put_db_config(payload: dict = Body(...), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
     # Env-managed fields (see db_config_store.ENV_VARS) are re-applied here
     # too, not just on load — otherwise a save while the environment has, say,
     # FLYTICS_DB_HOST set would write a different host into the file, which
@@ -272,26 +273,21 @@ async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
     if row_count == 0:
         raise HttpError(404, "FLIGHT_EMPTY", "The query returned no rows for that flight.")
 
-    # How many rows this flight actually HAS, not how many were fetched —
-    # DEFAULT_LOAD_SQL carries its own LIMIT (max_flight_rows), so row_count
-    # above is capped by design and can't answer that. Shown in the debrief
-    # header so a truncated flight is visible as truncated rather than
-    # silently passing for the whole thing. Best-effort: a count failure
-    # (e.g. a hand-edited table/identifier the COUNT can't resolve) must not
-    # cost the operator the flight they already successfully loaded, so this
-    # falls back to "total == fetched" rather than raising.
-    total_row_count = row_count
-    try:
-        count_sql, count_params = render_sql(DEFAULT_COUNT_SQL, config.identifiers, values, {})
-        _count_headers, count_data, count_rows = await run_in_threadpool(
-            run_query, config, count_sql, count_params, max_rows=1,
-        )
-        if count_rows > 0:
-            total_row_count = int(count_data["total_rows"][0])
-    except Exception:
-        pass
-    t_count = time.perf_counter()
-    log("db.load", f"count query: {t_count - t_query:.2f}s")
+    # The flight's true row count used to come from a SECOND full query
+    # (COUNT(*) over the same rows), run purely so the header could say
+    # "read X of Y". On a large flight that doubles the warehouse work for a
+    # label, and it was a measurable slice of a load that already takes too
+    # long.
+    #
+    # The signal it existed to protect is still here, for free: DEFAULT_LOAD_SQL
+    # carries LIMIT {row_limit}, so landing exactly on the limit means the
+    # database had more to give. That says "this flight is cut" without asking
+    # anything extra. It cannot say how much was cut, which is why the total is
+    # no longer reported at all rather than being guessed at - a wrong Y is
+    # worse than no Y.
+    truncated = row_count >= config.max_flight_rows
+    if truncated:
+        log("db.load", f"hit the {config.max_flight_rows}-row cap - flight is truncated")
 
     # Parsing/typing the fetched columns and computing every stats bundle are
     # both real CPU work that scales with row count — bundled into one
@@ -307,7 +303,7 @@ async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
             file_name=f"{payload.get('tailNumber')} · {payload.get('sessionNumber')}",
             platform_type_override=platform or None,
             saved_mapping=load_mapping(platform or "rotary"),
-            source_total_row_count=total_row_count,
+            truncated=truncated,
         )
         tp_parse = time.perf_counter()
         log("db.load", f"parse (build_flights_from_columns): {tp_parse - tp_start:.2f}s")
@@ -343,7 +339,7 @@ def _roles_and_saved_mapping_tail(platform: str) -> dict[str, object]:
 
 
 @router.post("/api/flightdebrief/db/profile")
-async def profile_from_db(payload: dict = Body(...)) -> dict[str, object]:
+async def profile_from_db(payload: dict = Body(...), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
     """Reads a few rows of one real flight and profiles its columns.
 
     This is what lets the SAME one-to-one column mapping cover the database
@@ -441,7 +437,7 @@ async def profile_sample(platform: str = Query("rotary")) -> dict[str, object]:
 
 
 @router.post("/api/flightdebrief/db/test")
-async def test_connection(payload: dict = Body(...)) -> dict[str, object]:
+async def test_connection(payload: dict = Body(...), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
     """Runs EITHER configured query for real and reports exactly what happened.
 
     Both are testable, because either can be the one that is wrong on site and

@@ -32,6 +32,11 @@ export type FlightDebriefDatasetMeta = {
    * the source is unknown/uncounted. Only shown in the header when it
    * differs from `rowCount`, i.e. the flight was actually truncated. */
   sourceTotalRowCount: number | null;
+  /** The load stopped at its configured row cap, so this flight is a prefix of
+   * itself. A flag rather than a total: knowing the real number would cost a
+   * second full query over the flight, and what an operator has to act on is
+   * that it was cut, not by how much. */
+  truncated?: boolean;
   mapping?: {
     roleByColumn: Record<string, string>;
     extraColumns: string[];

@@ -6,6 +6,7 @@ import { FlightDebriefView } from './components/debrief/FlightDebriefView';
 import { resetPdfExportCaches } from './lib/pdfExport';
 import type { FlightSearchRow } from './lib/apiTypes';
 import type { PlatformType } from './lib/types';
+import { DictionaryPage } from './components/mapping/DictionaryPage';
 
 type Props = {
   onBack: () => void;
@@ -19,6 +20,10 @@ type ViewState =
 
 export default function FlightDebriefApp({ onBack }: Props) {
   const [view, setView] = useState<ViewState>({ kind: 'search' });
+  // Layered over whatever is showing rather than being a view of its own, so
+  // closing the dictionaries puts you back exactly where you opened them -
+  // including mid-flight, with the flight still loaded.
+  const [dictionaryOpen, setDictionaryOpen] = useState(false);
   const flight = useFlightDebriefStore((s) => (view.kind === 'debrief' ? s.flights[view.flightId] : null));
   const removeFlight = useFlightDebriefStore((s) => s.removeFlight);
 
@@ -46,6 +51,9 @@ export default function FlightDebriefApp({ onBack }: Props) {
     setView({ kind: 'search' });
   };
 
+  if (dictionaryOpen) {
+    return <DictionaryPage onBack={() => setDictionaryOpen(false)} />;
+  }
   if (view.kind === 'loading') {
     return <UploadStatusScreen variant="loading" source={view.source} />;
   }
@@ -53,7 +61,13 @@ export default function FlightDebriefApp({ onBack }: Props) {
     return <UploadStatusScreen variant="error" message={view.message} onBack={backToSearch} />;
   }
   if (view.kind === 'debrief' && flight) {
-    return <FlightDebriefView flight={flight} onBack={backToSearch} />;
+    return (
+      <FlightDebriefView
+        flight={flight}
+        onBack={backToSearch}
+        onOpenDictionary={() => setDictionaryOpen(true)}
+      />
+    );
   }
   return (
     <FlightSearchScreen
@@ -67,6 +81,7 @@ export default function FlightDebriefApp({ onBack }: Props) {
       onLoadStart={(source) => setView({ kind: 'loading', source })}
       onLoadSuccess={(ids) => setView({ kind: 'debrief', flightId: ids[0] })}
       onLoadError={(message) => setView({ kind: 'error', message })}
+      onOpenDictionary={() => setDictionaryOpen(true)}
     />
   );
 }

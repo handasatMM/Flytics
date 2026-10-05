@@ -240,6 +240,11 @@ def build_flights_from_columns(
     # separately learned the true total (see db_route.py). None for a CSV
     # upload, where the whole file was read and there is no cap to speak of.
     source_total_row_count: int | None = None,
+    # True when the source had more rows than were fetched - i.e. the load hit
+    # its configured cap. Deliberately a flag and not a number: knowing the
+    # true total would cost a second full query over the flight, and "this is
+    # cut" is the part an operator has to act on.
+    truncated: bool = False,
 ) -> list[FlightDebriefDataset]:
     """Turns a table of raw string columns into finished flight datasets.
 
@@ -456,6 +461,7 @@ def build_flights_from_columns(
                     platformType=platform_type,
                     date=date,
                     sourceTotalRowCount=source_total_row_count,
+                    truncated=truncated,
                     mapping={
                         "roleByColumn": role_by_column,
                         "extraColumns": [e.column for e in extras_mapping],

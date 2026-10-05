@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LogoMark } from './LogoMark';
 
-/** How long the mark's build-on runs before the hand-off starts. Matches the
- * last animation to finish in index.css (the plane: 0.95s delay + 0.58s). */
-const INTRO_MS = 1550;
+/** How long the mark is on screen before the hand-off starts.
+ *
+ * The build-on itself finishes at 1.55s (the plane: 0.95s delay + 0.58s), and
+ * the splash used to leave the instant it did - so the mark was never actually
+ * *seen* finished, only seen assembling. The extra second is a hold on the
+ * completed mark, which is the frame worth looking at. */
+const INTRO_MS = 2550;
 
-/** The flight from centre screen to the header's logo slot. */
-const HANDOFF_MS = 620;
+/** The glide from centre screen to the header's logo slot, shrinking as it
+ * goes until it is exactly the size of the mark already sitting there.
+ *
+ * Slower than the 620ms it was: the point of this move is to be followed. The
+ * ground underneath dissolves in 460ms, so the mark spends its last ~300ms
+ * travelling over the live page it is about to belong to - which is what makes
+ * the arrival read as the app assembling rather than as a screen being
+ * replaced. */
+const HANDOFF_MS = 760;
 
 /** Selector for where the mark comes to rest. The landing header renders the
  * same LogoMark, so the two are identical artwork and the swap is invisible. */
@@ -57,20 +68,41 @@ export function SplashScreen({ onDone }: Props) {
         const dx = (to.left + to.width / 2) - (from.left + from.width / 2);
         const dy = (to.top + to.height / 2) - (from.top + from.height / 2);
         const scale = to.width / from.width;
+        // Lands at full opacity, not 0.9. Fading out on arrival means the
+        // mark dissolves *next to* its destination; arriving solid means it
+        // simply is the header's logo by the time the splash goes.
         el.animate(
           [
-            { transform: 'translate(0,0) scale(1)' },
-            { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, opacity: 0.9 },
+            { transform: 'translate(0,0) scale(1)', opacity: 1 },
+            { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, opacity: 1 },
           ],
-          { duration: HANDOFF_MS, easing: 'cubic-bezier(.6,0,.2,1)', fill: 'forwards' },
+          { duration: HANDOFF_MS, easing: 'cubic-bezier(.33,0,.1,1)', fill: 'forwards' },
         );
+        // Hide the real header logo for the duration of the flight. Without
+        // this both marks are on screen at once for the last stretch, and the
+        // arriving one visibly lands on top of a copy of itself - which is
+        // exactly the seam this hand-off exists to hide. Revealed again the
+        // moment the splash unmounts, so the swap happens under a mark that
+        // is already in position.
+        document.documentElement.classList.add('splash-handoff');
       }
     }
 
     // The ground fades while the mark flies, so the app is already visible
     // underneath by the time the mark lands on the header's slot.
     setLeaving(true);
-    window.setTimeout(onDone, HANDOFF_MS);
+    window.setTimeout(() => {
+      // Order matters, and it is the difference between a clean landing and a
+      // one-frame flicker. The flying mark is sitting exactly on the header's
+      // slot by now and the two are identical artwork, so revealing the real
+      // one underneath is invisible - but removing the flying one first would
+      // leave an empty slot for however long the next paint takes.
+      //
+      // So: reveal, let a frame paint, then unmount. Whatever gets dropped,
+      // there is always a mark in that position.
+      document.documentElement.classList.remove('splash-handoff');
+      requestAnimationFrame(() => requestAnimationFrame(onDone));
+    }, HANDOFF_MS);
   }, [onDone]);
 
   useEffect(() => {
@@ -80,6 +112,9 @@ export function SplashScreen({ onDone }: Props) {
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('keydown', onKey);
+      // Unmounting mid-flight (a fast skip, a hot reload) must not leave the
+      // header's logo permanently invisible.
+      document.documentElement.classList.remove('splash-handoff');
     };
   }, [finish]);
 

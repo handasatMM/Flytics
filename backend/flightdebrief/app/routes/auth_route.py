@@ -1,0 +1,247 @@
+"""Sign-in, sign-out, who-am-I, and who-may-do-what.
+
+    GET  /api/flightdebrief/auth/status    is SSO on, and who am I right now
+    GET  /api/flightdebrief/auth/login     start the sign-in (browser redirect)
+    GET  /api/flightdebrief/auth/callback  the IdP sends the browser back here
+    POST /api/flightdebrief/auth/logout    drop the session
+    GET  /api/flightdebrief/auth/grants    list access         (owner only)
+    PUT  /api/flightdebrief/auth/grants    grant/change access (owner only)
+    DELETE .../auth/grants/{email}         revoke access       (owner only)
+
+Everything lives under /api/flightdebrief/ because the cluster's nginx
+ConfigMap proxies only that prefix — a route outside it falls through to the
+SPA's catch-all and returns HTML with a 200, which looks like a frontend bug
+and is miserable to diagnose.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import secrets
+
+from fastapi import APIRouter, Body, Depends, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+
+from app.lib import access_store, oidc, sessions
+from app.lib.applog import log
+from app.lib.auth import Identity, identity_of, require_owner
+from app.lib.http_error import HttpError
+
+router = APIRouter()
+
+
+def _public_base(request: Request) -> str:
+    """The URL the browser actually reached us on.
+
+    Behind an OpenShift route and nginx, request.url is the pod-internal one —
+    http, and often the wrong host. The forwarded headers are what carry the
+    public origin, and getting this wrong produces a redirect_uri the IdP
+    rejects, so it is worth reading them explicitly.
+    """
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host.split(',')[0].strip()}"
+
+
+def _is_secure(request: Request) -> bool:
+    return _public_base(request).startswith("https://")
+
+
+@router.get("/api/flightdebrief/auth/status")
+async def auth_status(request: Request) -> dict[str, object]:
+    """Always answers, signed in or not — the frontend calls this on boot.
+
+    Never 401s: "nobody is signed in" is a perfectly good answer and the normal
+    one, since the app is open to anonymous use.
+    """
+    identity = identity_of(request)
+    configured = oidc.is_configured()
+    return {
+        "ssoConfigured": configured,
+        "identityClaim": oidc.IDENTITY_CLAIM or None,
+        # Surfaced so the admin screen can warn about it: with a per-process
+        # key, sessions silently die on restart and across replicas.
+        "sessionSecretConfigured": sessions.has_configured_secret(),
+        "authenticated": identity.authenticated,
+        "role": identity.role,
+        "identifier": identity.identifier,
+        "name": identity.name,
+        "canAdminister": identity.role == access_store.OWNER,
+        # Which platforms' dictionaries this person may edit. The settings
+        # button is hidden entirely when this is empty - offering a door to a
+        # room you may not enter is worse than no door.
+        "platforms": list(identity.platforms),
+        "allPlatforms": list(access_store.PLATFORMS),
+        "seededOwnerCount": len(access_store.seeded_owners()),
+    }
+
+
+@router.get("/api/flightdebrief/auth/login")
+async def auth_login(request: Request, next: str = "/"):
+    if not oidc.is_configured():
+        raise HttpError(
+            503, "SSO_NOT_CONFIGURED",
+            "Single sign-on is not configured on this deployment.",
+        )
+
+    state = secrets.token_urlsafe(24)
+    nonce = secrets.token_urlsafe(24)
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(
+        hashlib.sha256(verifier.encode("ascii")).digest()
+    ).decode("ascii").rstrip("=")
+
+    redirect = oidc.redirect_uri(_public_base(request))
+
+    # `next` is where to land afterwards. Only a same-site path is accepted:
+    # echoing an absolute URL back into a redirect is an open redirect, which
+    # turns this endpoint into a credible phishing hop.
+    safe_next = next if next.startswith("/") and not next.startswith("//") else "/"
+
+    response = RedirectResponse(
+        oidc.authorization_url(redirect, state, nonce, challenge),
+        status_code=302,
+    )
+    response.set_cookie(
+        sessions.LOGIN_COOKIE,
+        sessions.sign({"state": state, "nonce": nonce, "verifier": verifier, "next": safe_next},
+                      sessions.LOGIN_TTL_SEC),
+        **sessions.cookie_kwargs(_is_secure(request), sessions.LOGIN_TTL_SEC),
+    )
+    return response
+
+
+@router.get("/api/flightdebrief/auth/callback")
+async def auth_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    if error:
+        raise HttpError(401, "SSO_REJECTED", f"The identity provider refused the sign-in: {error}")
+    if not code or not state:
+        raise HttpError(400, "SSO_BAD_CALLBACK", "The sign-in response was incomplete.")
+
+    pending = sessions.unsign(request.cookies.get(sessions.LOGIN_COOKIE))
+    if not pending:
+        raise HttpError(
+            400, "SSO_EXPIRED",
+            "That sign-in took too long or was started in another browser. Try again.",
+        )
+    # Constant-time, and against the value WE issued — this is the CSRF check
+    # for the callback, and the reason the state was in a signed cookie at all.
+    if not secrets.compare_digest(str(pending.get("state", "")), state):
+        raise HttpError(400, "SSO_STATE_MISMATCH", "The sign-in response did not match this browser's request.")
+
+    redirect = oidc.redirect_uri(_public_base(request))
+    tokens = oidc.exchange_code(code, redirect, str(pending.get("verifier", "")))
+    id_token = tokens.get("id_token")
+    if not id_token:
+        raise HttpError(502, "SSO_NO_ID_TOKEN", "The identity provider returned no ID token.")
+
+    claims = oidc.validate_id_token(id_token, str(pending.get("nonce", "")))
+
+    identifier, display_name, shown_claims = oidc.identity_from_claims(claims)
+    sub = str(claims.get("sub", ""))
+    # Every claim that could name this person, so FLYTICS_OWNERS matches
+    # whichever one the operator knew to write down.
+    alts = sorted({
+        str(claims.get(c, "") or "").strip().lower()
+        for c in oidc.CANDIDATE_CLAIMS
+        if str(claims.get(c, "") or "").strip()
+    })
+
+    if not identifier:
+        raise HttpError(
+            401, "SSO_NO_IDENTIFIER",
+            "The identity provider returned no claim that identifies you. Set "
+            "FLYTICS_OIDC_IDENTITY_CLAIM to the claim it does send.",
+            {"claimsSeen": sorted(shown_claims)},
+        )
+
+    # Recorded so an owner can grant access by picking a person instead of
+    # typing an identifier, and so the claim layout is inspectable.
+    access_store.record_seen(identifier, display_name, shown_claims)
+
+    role = access_store.role_for(identifier, set(alts))
+    log("auth", f"sign-in: {identifier} sub={sub[:12]} role={role}")
+
+    target = str(pending.get("next", "/")) or "/"
+    response = RedirectResponse(target, status_code=302)
+    response.set_cookie(
+        sessions.SESSION_COOKIE,
+        # Identity only. The role is resolved per request, so a revocation
+        # takes effect immediately rather than when this cookie expires.
+        sessions.sign({"sub": sub, "id": identifier, "alts": alts, "name": display_name},
+                      sessions.SESSION_TTL_SEC),
+        **sessions.cookie_kwargs(_is_secure(request), sessions.SESSION_TTL_SEC),
+    )
+    response.delete_cookie(sessions.LOGIN_COOKIE, path="/")
+    return response
+
+
+@router.post("/api/flightdebrief/auth/logout")
+async def auth_logout(request: Request) -> JSONResponse:
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(sessions.SESSION_COOKIE, path="/")
+    response.delete_cookie(sessions.LOGIN_COOKIE, path="/")
+    return response
+
+
+@router.get("/api/flightdebrief/auth/grants")
+async def list_grants(_: Identity = Depends(require_owner)) -> dict[str, object]:
+    return access_store.list_grants()
+
+
+@router.put("/api/flightdebrief/auth/grants")
+async def put_grant(
+    body: dict = Body(...),
+    identity: Identity = Depends(require_owner),
+) -> dict[str, object]:
+    target = str(body.get("identifier") or body.get("email") or "").strip()
+    role = str(body.get("role", "")).strip()
+    try:
+        platforms = body.get("platforms")
+        result = access_store.set_grant(
+            target, role, body.get("displayName"),
+            platforms if isinstance(platforms, list) else None,
+        )
+    except ValueError as exc:
+        raise HttpError(400, "INVALID_GRANT", str(exc)) from exc
+    log("auth", f"{identity.identifier} set {target} -> {role} {body.get('platforms') or ''}")
+    return result
+
+
+@router.delete("/api/flightdebrief/auth/grants/{identifier:path}")
+async def delete_grant(
+    identifier: str,
+    identity: Identity = Depends(require_owner),
+) -> dict[str, object]:
+    # `:path` because an identifier may be a certificate subject DN, which
+    # contains slashes in some directories and would otherwise not survive
+    # being a single URL segment.
+    try:
+        result = access_store.remove_grant(identifier)
+    except ValueError as exc:
+        raise HttpError(400, "INVALID_GRANT", str(exc)) from exc
+    log("auth", f"{identity.identifier} revoked {identifier}")
+    return result
+
+
+@router.get("/api/flightdebrief/auth/claims")
+async def my_claims(request: Request) -> dict[str, object]:
+    """What the identity provider actually said about the caller.
+
+    Available to the signed-in person about themselves, and to nobody else.
+    With card-based sign-in the claim layout cannot be predicted from outside,
+    and the honest way to configure FLYTICS_OIDC_IDENTITY_CLAIM is to look at a
+    real token rather than guess. Only the caller's own claims are returned, so
+    this exposes nothing they did not already present.
+    """
+    identity = identity_of(request)
+    if not identity.authenticated:
+        raise HttpError(401, "NOT_SIGNED_IN", "Sign in first.")
+    return {
+        "identifier": identity.identifier,
+        "role": identity.role,
+        "claimUsed": oidc.IDENTITY_CLAIM or "(auto)",
+        "candidateOrder": list(oidc.CANDIDATE_CLAIMS),
+        "claims": access_store.claims_for(identity.identifier or ""),
+    }

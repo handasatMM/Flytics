@@ -7,3 +7,7 @@ reportlab==5.0.0
 pillow==12.3.0
 python-bidi==0.6.11
 trino==0.334.0
+# Single sign-on: validates the IdP's ID token against its published JWKS.
+# [crypto] pulls `cryptography`, which is what actually checks RS256/ES256
+# signatures - decoding a JWT without verifying it is not authentication.
+PyJWT[crypto]==2.10.1

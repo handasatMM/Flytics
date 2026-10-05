@@ -23,6 +23,14 @@ type Props = {
    * CsvFetchPanel below; everything past that point (the mapping/names tabs
    * themselves) is identical regardless of source. */
   source: 'db' | 'csv';
+  /** Which tabs to show. The dictionaries page passes the two dictionary tabs
+   * only; the admin screen passes nothing and gets all three. */
+  tabs?: Tab[];
+  /** Whether to offer re-reading the source schema. Off for the dictionaries
+   * page: re-profiling calls owner-only endpoints, so showing the panel to a
+   * base administrator would be offering a button that 403s. They work from
+   * the saved sample, which is exactly what translating columns needs. */
+  allowRefetch?: boolean;
 };
 
 /**
@@ -36,8 +44,9 @@ type Props = {
  * "שמות בעברית" is the default tab: it's the one an operator reaches for far
  * more often than remapping the wiring.
  */
-export function ColumnConfigTabs({ platform, source }: Props) {
-  const [tab, setTab] = useState<Tab>('names');
+export function ColumnConfigTabs({ platform, source, tabs, allowRefetch = true }: Props) {
+  const shown = TABS.filter((t) => !tabs || tabs.includes(t.id));
+  const [tab, setTab] = useState<Tab>(shown[0]?.id ?? 'names');
   const [profile, setProfile] = useState<ProfileCsvResponse | null>(null);
   const [loadingSaved, setLoadingSaved] = useState(true);
 
@@ -56,14 +65,14 @@ export function ColumnConfigTabs({ platform, source }: Props) {
 
   return (
     <div>
-      {source === 'db' ? (
+      {allowRefetch && (source === 'db' ? (
         <DbFetchPanel platform={platform} profile={profile} loadingSaved={loadingSaved} onProfile={setProfile} />
       ) : (
         <CsvFetchPanel platform={platform} profile={profile} loadingSaved={loadingSaved} onProfile={setProfile} />
-      )}
+      ))}
 
       <div className="dialog-tabs">
-        {TABS.map((t) => (
+        {shown.map((t) => (
           <button
             key={t.id}
             type="button"

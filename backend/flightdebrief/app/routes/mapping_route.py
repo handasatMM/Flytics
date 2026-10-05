@@ -18,9 +18,12 @@ from __future__ import annotations
 import json
 from typing import get_args
 
-from fastapi import APIRouter, Body, File, Form, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Query, UploadFile
 
 from app.lib.column_codebook_store import SavedCodebook, load_codebook, save_codebook
+from app.lib.auth import (
+    Identity, require_dictionary_access, require_dictionary_role, require_owner,
+)
 from app.lib.column_display_names_store import SavedDisplayNames, load_display_names, save_display_names
 from app.lib.column_mapping_store import clear_mapping, load_mapping, parse_mapping_payload, save_mapping
 from app.lib.column_sample_store import SavedColumnSample, save_column_sample
@@ -76,14 +79,14 @@ async def get_column_mapping(platform: str = Query("rotary")) -> dict[str, objec
 
 
 @router.put("/api/flightdebrief/column-mapping")
-async def put_column_mapping(payload: dict = Body(...)) -> dict[str, object]:
+async def put_column_mapping(payload: dict = Body(...), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
     platform = _parse_platform(payload.get("platform"))
     saved = save_mapping(platform, parse_mapping_payload(payload))
     return {"mapping": saved.to_json()}
 
 
 @router.delete("/api/flightdebrief/column-mapping")
-async def delete_column_mapping(platform: str = Query("rotary")) -> dict[str, object]:
+async def delete_column_mapping(platform: str = Query("rotary"), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
     """Forgets the saved wiring. The next upload falls back to auto-matching
     and the mapping screen opens again."""
     return {"cleared": clear_mapping(_parse_platform(platform)), "mapping": None}
@@ -114,8 +117,15 @@ async def get_column_display_names(platform: str = Query("rotary")) -> dict[str,
 
 
 @router.put("/api/flightdebrief/column-display-names")
-async def put_column_display_names(payload: dict = Body(...)) -> dict[str, object]:
+async def put_column_display_names(
+    payload: dict = Body(...),
+    identity: Identity = Depends(require_dictionary_role),
+) -> dict[str, object]:
+    # Not owner-only any more: a base administrator may edit the dictionaries
+    # of the platforms granted to them, and only those. The role check above
+    # keeps plain users out; this is what scopes the ones who got in.
     platform = _parse_platform(payload.get("platform"))
+    require_dictionary_access(identity, platform)
     saved = save_display_names(platform, _parse_display_names_payload(payload))
     return {"names": saved.to_json()}
 
@@ -150,7 +160,7 @@ async def get_column_thresholds(platform: str = Query("rotary")) -> dict[str, ob
 
 
 @router.put("/api/flightdebrief/column-thresholds")
-async def put_column_thresholds(payload: dict = Body(...)) -> dict[str, object]:
+async def put_column_thresholds(payload: dict = Body(...), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
     platform = _parse_platform(payload.get("platform"))
     saved = save_thresholds(platform, _parse_thresholds_payload(payload))
     return {"thresholds": saved.to_json()}
@@ -194,18 +204,23 @@ async def get_column_codebook(platform: str = Query("rotary")) -> dict[str, obje
 
 
 @router.put("/api/flightdebrief/column-codebook")
-async def put_column_codebook(payload: dict = Body(...)) -> dict[str, object]:
+async def put_column_codebook(
+    payload: dict = Body(...),
+    identity: Identity = Depends(require_dictionary_role),
+) -> dict[str, object]:
+    # Not owner-only any more: a base administrator may edit the dictionaries
+    # of the platforms granted to them, and only those. The role check above
+    # keeps plain users out; this is what scopes the ones who got in.
     platform = _parse_platform(payload.get("platform"))
+    require_dictionary_access(identity, platform)
     saved = save_codebook(platform, _parse_codebook_payload(payload))
     return {"codebook": saved.to_json()}
 
 
 @router.post("/api/flightdebrief/profile")
-async def profile_upload(
-    file: UploadFile | None = File(None),
+async def profile_upload(file: UploadFile | None = File(None),
     encoding: str = Form("auto"),
-    platform: str = Form("rotary"),
-) -> dict[str, object]:
+    platform: str = Form("rotary"), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
     """Inspects an uploaded file without importing it: returns its headers,
     each column's detected type and examples, the auto-proposed role for each,
     and whatever mapping is already saved — everything the screen needs to

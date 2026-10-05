@@ -16,6 +16,7 @@ import type { CommsSubTab } from './CommsTab';
 import { PersonalDashboardTab } from './personalDashboard/PersonalDashboardTab';
 import { ProfileChartPanel } from './ProfileChartPanel';
 import type { ChartMetric } from './chartKinds';
+import { DictionaryButton } from '../DictionaryButton';
 
 /** Formats an optional stat: a dash when the source column wasn't present, so
  * a missing reading is never shown as a real measurement of zero. */
@@ -38,6 +39,9 @@ const TABS: { id: Tab; label: string }[] = [
 type Props = {
   flight: FlightDebriefBundle;
   onBack: () => void;
+  /** Opens the dictionaries. The button that calls it hides itself for
+   * anyone without access, so this is often never invoked. */
+  onOpenDictionary: () => void;
 };
 
 /**
@@ -46,7 +50,8 @@ type Props = {
  * CSV, or built client-side for a demo flight) — this view and every tab only
  * ever render, never compute.
  */
-export function FlightDebriefView({ flight, onBack }: Props) {
+export function FlightDebriefView({ flight, onBack, onOpenDictionary,
+}: Props) {
   const [tab, setTab] = useState<Tab>('overview');
   const [commsSubTab, setCommsSubTab] = useState<CommsSubTab>('main');
   const [profileMetrics, setProfileMetrics] = useState<Set<ChartMetric>>(new Set());
@@ -98,6 +103,10 @@ export function FlightDebriefView({ flight, onBack }: Props) {
   const stats = flight.stats.overview;
   const segments = flight.stats.flightPhases;
   const modeSegments = flight.stats.flightModeSegments;
+  /** The flight mode picked in the legend, or null. Clicking the same one
+   * again clears it, so the legend is a toggle rather than a trap - there is
+   * no other way back to "show me everything". */
+  const [highlightedMode, setHighlightedMode] = useState<number | null>(null);
 
   useEffect(() => { setSelectedEventIndex(null); }, [flight]);
   useEffect(() => { setSelectedTimeSec(null); }, [flight]);
@@ -245,8 +254,15 @@ export function FlightDebriefView({ flight, onBack }: Props) {
                 ? `${flight.meta.rowCount.toLocaleString('he-IL')} מתוך ${flight.meta.sourceTotalRowCount.toLocaleString('he-IL')}`
                 : flight.meta.rowCount.toLocaleString('he-IL')}
             </b>
+            {/* A truncated flight must never pass for a whole one. The exact
+                total is no longer fetched (it cost a second full query), so
+                this says what matters: there was more. */}
+            {flight.meta.truncated && (
+              <span className="debrief-truncated-note"> · נקטע במגבלת השורות</span>
+            )}
           </span>
         </div>
+        <DictionaryButton onOpen={onOpenDictionary} />
         <div className="brand">
           <img src="/top-logo.jpg" alt="" className="brand-logo-img" width={60} height={60} />
           <span className="brand-name">Flytics</span>
@@ -264,6 +280,7 @@ export function FlightDebriefView({ flight, onBack }: Props) {
             // the map keeps its existing behaviour untouched.
             selectedTimeSec={tab === 'personaldashboard' ? selectedTimeSec : null}
             onSelectTime={tab === 'personaldashboard' ? setSelectedTimeSec : undefined}
+            highlightedMode={highlightedMode}
           />
         </div>
 
@@ -403,9 +420,22 @@ export function FlightDebriefView({ flight, onBack }: Props) {
                       />
                     ))}
                   </div>
-                  <div className="debrief-phases-legend">
+                  <div className={`debrief-phases-legend ${highlightedMode !== null ? 'has-selection' : ''}`}>
                     {dedupeModeLegend(modeSegments).map(({ value, colorHex }) => (
-                      <span key={value ?? 'gap'} className="debrief-phases-legend-item">
+                      <span
+                        key={value ?? 'gap'}
+                        className={`debrief-phases-legend-item ${highlightedMode === value ? 'active' : ''}`}
+                        role="button"
+                        tabIndex={0}
+                        title="הדגשת המצב על המפה"
+                        onClick={() => setHighlightedMode((cur) => (cur === value ? null : value))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setHighlightedMode((cur) => (cur === value ? null : value));
+                          }
+                        }}
+                      >
                         <span className="debrief-phases-legend-swatch" style={{ background: colorHex }} />
                         {/* Admin-defined dictionary label when one is set for
                             this value on the mapped flight-mode column (see

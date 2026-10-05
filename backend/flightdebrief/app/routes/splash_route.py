@@ -12,9 +12,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Depends
 
 from app.lib.http_error import HttpError
+from app.lib.auth import Identity, require_owner
 from app.lib.splash_store import load_splash_enabled, save_splash_enabled
 from app.lib.support_link_store import is_allowed, load_support_link, save_support_link
 
@@ -27,7 +28,7 @@ async def get_splash() -> dict[str, object]:
 
 
 @router.put("/api/flightdebrief/splash")
-async def put_splash(body: dict[str, Any] = Body(...)) -> dict[str, object]:
+async def put_splash(body: dict[str, Any] = Body(...), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
     enabled = body.get("enabled")
     if not isinstance(enabled, bool):
         raise HttpError(400, "INVALID_BODY", '"enabled" must be true or false.')
@@ -40,7 +41,7 @@ async def get_support_link() -> dict[str, object]:
 
 
 @router.put("/api/flightdebrief/support-link")
-async def put_support_link(body: dict[str, Any] = Body(...)) -> dict[str, object]:
+async def put_support_link(body: dict[str, Any] = Body(...), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
     url = body.get("url")
     if not isinstance(url, str):
         raise HttpError(400, "INVALID_BODY", '"url" must be a string.')

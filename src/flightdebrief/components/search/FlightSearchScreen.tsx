@@ -7,6 +7,7 @@ import { LogoLoaderInline } from '../../../components/LogoLoader';
 import type { LoadSource } from './UploadStatusScreen';
 import type { FlightSearchRow } from '../../lib/apiTypes';
 import { PLATFORM_LABELS, type PlatformType } from '../../lib/types';
+import { DictionaryButton } from '../DictionaryButton';
 
 // Partial, not a full Record: כוכב/זיק have no data source configured yet (a
 // separate, not-yet-done task) — omitting them here just means they never
@@ -53,6 +54,9 @@ type Props = {
   setRows: (v: FlightSearchRow[] | null) => void;
   onSelectFlight: (id: string) => void;
   onBack: () => void;
+  /** Opens the dictionaries. The button that calls it hides itself for
+   * anyone without access, so this is often never invoked. */
+  onOpenDictionary: () => void;
   /** Shared loading-screen plumbing. The source decides how the wait is
    * narrated: סהרון reads a file, every other platform queries the lake. */
   onLoadStart: (source: LoadSource) => void;
@@ -63,7 +67,7 @@ type Props = {
 export function FlightSearchScreen({
   fromDate, setFromDate, toDate, setToDate, platformType, setPlatformType,
   tailNumber, setTailNumber, rows, setRows,
-  onBack, onLoadStart, onLoadSuccess, onLoadError,
+  onBack, onLoadStart, onLoadSuccess, onLoadError, onOpenDictionary,
 }: Props) {
   const addFlight = useFlightDebriefStore((s) => s.addFlight);
 
@@ -182,6 +186,7 @@ export function FlightSearchScreen({
         <button type="button" className="back-btn" onClick={onBack}>חזרה למסך הבחירה</button>
         <div className="spacer" />
         <AiExploreButton />
+        <DictionaryButton onOpen={onOpenDictionary} />
         <div className="brand">
           <img src="/top-logo.jpg" alt="" className="brand-logo-img" width={60} height={60} />
           <span className="brand-name">Flytics</span>

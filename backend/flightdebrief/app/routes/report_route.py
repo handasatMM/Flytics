@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Depends
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
 from app.lib.http_error import HttpError
+from app.lib.auth import Identity, require_owner
 from app.lib.pdf_map_source_store import load_map_source, save_map_source
 from app.lib.pdf_report import build_report_pdf
 
@@ -27,7 +28,7 @@ async def get_report_map_source() -> dict[str, object]:
 
 
 @router.put("/api/flightdebrief/report-map-source")
-async def put_report_map_source(body: dict[str, Any] = Body(...)) -> dict[str, object]:
+async def put_report_map_source(body: dict[str, Any] = Body(...), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
     source = body.get("source")
     if not isinstance(source, str) or not source.strip():
         raise HttpError(400, "INVALID_BODY", '"source" must be a non-empty string.')

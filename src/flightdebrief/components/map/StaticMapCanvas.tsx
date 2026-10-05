@@ -377,6 +377,11 @@ type Props = {
    * map itself) — draws a marker at that time's nearest fix. Null/undefined
    * draws nothing. */
   selectedTimeSec?: number | null;
+  /** A flight-mode value picked in the "מצבי טיסה" legend, or null. The
+   * stretches of route flown in that mode are drawn with a glow beneath them
+   * so the mode's position in the flight is visible on the map, not only on
+   * the bar. */
+  highlightedMode?: number | null;
   /** When given, clicking anywhere on the map resolves to the geographically
    * nearest real fix and reports ITS timestamp — the map's half of the
    * personal dashboard's click-to-filter. Undefined leaves the map exactly as
@@ -386,6 +391,7 @@ type Props = {
 
 export function StaticMapCanvas({
   flight, commsMode = null, selectedEvent = null, onMapReady, selectedTimeSec = null, onSelectTime,
+  highlightedMode = null,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
@@ -503,6 +509,16 @@ export function StaticMapCanvas({
     // are further split into separate connecting lines at every gap
     // boundary, so the line itself never bridges a stretch with no real
     // data (only the dots either side of a gap render).
+    // Which index ranges belong to the highlighted mode. Resolved from the
+    // backend's own mode segments rather than re-derived here, so the glow
+    // covers exactly the stretches the legend and the bar are describing.
+    const glowRanges = highlightedMode === null || commsMode
+      ? []
+      : (flight.stats.flightModeSegments ?? [])
+          .filter((m) => m.value === highlightedMode)
+          .map((m) => ({ startIdx: m.startIdx, endIdx: m.endIdx }));
+    const inGlow = (i: number) => glowRanges.some((r) => i >= r.startIdx && i <= r.endIdx);
+
     for (const seg of segments) {
       const segIdx = renderIdx.filter((i) => i >= seg.startIdx && i <= seg.endIdx);
       if (segIdx.length === 0) continue;
@@ -512,8 +528,27 @@ export function StaticMapCanvas({
           const run = segIdx.slice(runStart, k + 1);
           if (run.length >= 2) {
             const pts = run.map((i): [number, number] => [lat[i], lon[i]]);
+            const lit = glowRanges.length > 0 && inGlow(run[0]);
+            if (lit) {
+              // Two wide, faint strokes under the trail rather than one: the
+              // outer one spreads the halo, the inner one keeps it bright
+              // next to the line, which is what reads as a glow rather than
+              // as a second thicker route.
+              for (const [weight, opacity] of [[16, 0.18], [9, 0.3]] as const) {
+                new Polyline(pts, {
+                  color: seg.color, weight, opacity,
+                  lineCap: 'round', lineJoin: 'round', interactive: false,
+                }).addTo(group);
+              }
+            }
             new Polyline(pts, {
-              color: commsMode ? '#3a4a60' : seg.color, weight: commsMode ? 1.5 : 2.5, opacity: 0.85, lineCap: 'round', interactive: false,
+              color: commsMode ? '#3a4a60' : seg.color,
+              weight: commsMode ? 1.5 : lit ? 4 : 2.5,
+              // Everything that is NOT the chosen mode recedes, so the glow
+              // is a contrast and not just an addition.
+              opacity: glowRanges.length > 0 && !lit ? 0.3 : 0.85,
+              lineCap: 'round',
+              interactive: false,
             }).addTo(group);
           }
           runStart = k + 1;
@@ -620,7 +655,11 @@ export function StaticMapCanvas({
     // unmounts (e.g. clicking "back" right after selecting a flight), and Leaflet's
     // zoom-transition-end callback then fires against an already torn-down map.
     if (bounds.isValid()) map.fitBounds(bounds, { padding: [48, 48], animate: false });
-  }, [flight, commsMode]);
+    // highlightedMode belongs here: the route is drawn inside this effect, so
+    // leaving it out meant picking a flight mode changed the prop, re-rendered
+    // the component, and redrew nothing - the trail on screen was still the
+    // one built on the previous pass.
+  }, [flight, commsMode, highlightedMode]);
 
   // Selected event-log row: a big marker at its nearest valid fix by
   // timestamp, plus (for a durationSec event) the trail across that window

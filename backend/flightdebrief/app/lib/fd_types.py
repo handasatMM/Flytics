@@ -149,6 +149,8 @@ class FlightDebriefDatasetMeta:
     # None for a CSV upload, or when the source is unknown/uncounted — the
     # header only shows a "read X of Y" note when this differs from rowCount.
     sourceTotalRowCount: int | None = None
+    # The load stopped at its row cap, so this flight is a prefix of itself.
+    truncated: bool = False
     mapping: dict[str, object] | None = None
 
 

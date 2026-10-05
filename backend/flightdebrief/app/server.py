@@ -13,6 +13,7 @@ from fastapi.responses import ORJSONResponse
 from app.lib.applog import log
 from app.lib.http_error import HttpError
 from app.routes.analytics_config_route import router as analytics_config_router
+from app.routes.auth_route import router as auth_router
 from app.routes.db_route import router as db_router
 from app.routes.demo_route import router as demo_router
 from app.routes.import_route import router as import_router
@@ -67,6 +68,10 @@ async def build_info() -> dict[str, object]:
     return {"build": BUILD_VERSION}
 
 
+# Registered first so the sign-in endpoints exist even if a later router
+# fails to import - locking everyone out of the admin screen because an
+# unrelated feature broke would be a bad failure mode.
+app.include_router(auth_router)
 app.include_router(import_router)
 app.include_router(mapping_router)
 app.include_router(db_router)
