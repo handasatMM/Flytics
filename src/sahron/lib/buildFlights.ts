@@ -4,9 +4,13 @@ import type {
 } from '../../flightdebrief/lib/apiTypes';
 import type { StreamedColumns } from '../../lib/csv/streamDsvToColumns';
 import { computeBbox } from '../../lib/geo/distance';
-import { CONVERSION_FACTOR, SAHRON_ROLES, sahronRole } from './schema/roles';
+import { SAHRON_ROLES, sahronRole } from './schema/roles';
+import { conversionFactor, inspectPositionUnits } from './schema/units';
 import { splitSorties, type SortieRange, type SplitOptions } from './splitSorties';
-import type { SahronAnalysis, SahronFlightBundle } from './types';
+import type {
+  SahronAnalysis, SahronFlightBundle, VerticalPhase, VerticalProfile,
+} from './types';
+import type { FlightPhase, FlightPhaseSegment } from '../../flightdebrief/lib/flightPhases';
 import {
   cylinderBalance, fuelBudget, groupStats, massBalance, verticalProfile, windAnalysis,
 } from './stats/analysis';
@@ -33,6 +37,26 @@ export type BuildOptions = {
 /** Charts get a few thousand points regardless of row count, so the pairs
  * array stays small even when the flight does not. */
 const FUEL_SERIES_TARGET = 4000;
+
+const RAD_TO_DEG = 180 / Math.PI;
+
+/** climb -> 1, cruise -> 2, descent -> 3, matching PHASE_COLORS' three slots. */
+const PHASE_BY_VERTICAL: Record<VerticalPhase, FlightPhase> = {
+  climb: 1,
+  cruise: 2,
+  descent: 3,
+};
+
+function phasesFromVerticalProfile(profile: VerticalProfile | null): FlightPhaseSegment[] {
+  if (!profile) return [];
+  return profile.segments.map((segment) => ({
+    phase: PHASE_BY_VERTICAL[segment.phase],
+    startIdx: segment.startIdx,
+    endIdx: segment.endIdx,
+    startTimeSec: segment.startTimeSec,
+    endTimeSec: segment.endTimeSec,
+  }));
+}
 
 /** No comms columns exist in this export, so these are structurally present
  * and semantically empty. The comms tab is hidden for סהרון rather than shown
@@ -145,6 +169,28 @@ export function buildSahronFlights(
     throw new Error('לא נמצאה עמודת חותמת זמן — לא ניתן לפצל את הקובץ לגיחות.');
   }
 
+  // Position is checked against its own values, not just its column name.
+  // The annotation handles a correctly-labelled export; this catches one that
+  // is unannotated, mislabelled, or renamed by hand on the way through a
+  // spreadsheet. Left uncorrected, a radian latitude is still a VALID
+  // latitude, so nothing downstream objects: the flight imports, the trail
+  // draws, the map fits bounds to it, and the aircraft sits off West Africa
+  // with its distance 98% short. Corrected in place, before the file is split,
+  // so every sortie, the bbox and the distance all see the same numbers.
+  const columnFor = (roleId: string) => Object.entries(options.roleByColumn)
+    .find(([, id]) => id === roleId)?.[0] ?? '';
+  let positionUnitsCorrected = false;
+  const latWhole = wholeFileByRole.lat;
+  const lonWhole = wholeFileByRole.lon;
+  if (latWhole && lonWhole) {
+    const verdict = inspectPositionUnits(latWhole, lonWhole, columnFor('lat'), columnFor('lon'));
+    if (verdict.looksLikeRadians) {
+      for (let i = 0; i < latWhole.length; i++) latWhole[i] = latWhole[i]! * RAD_TO_DEG;
+      for (let i = 0; i < lonWhole.length; i++) lonWhole[i] = lonWhole[i]! * RAD_TO_DEG;
+      positionUnitsCorrected = true;
+    }
+  }
+
   const extraColumns = parsed.headers.filter((h) => !(h in options.roleByColumn));
   const ranges = splitSorties(timeSec, options.split);
   if (ranges.length === 0) {
@@ -158,7 +204,21 @@ export function buildSahronFlights(
     for (const [roleId, series] of Object.entries(wholeFileByRole)) {
       seriesByRole[roleId] = sliceSeries(series, range);
     }
-    const time = seriesByRole.timestamp!;
+
+    // The row's position in its sortie, and the ONLY key anything here uses —
+    // every chart and every derived figure. This source stamps about ten rows
+    // with the same GPS second, so the clock cannot separate one sample from
+    // the next: against it, nine samples in ten land on top of the tenth and
+    // any interval taken from it is quantised to whole seconds. The row is the
+    // only key that actually distinguishes a sample, so it is the key.
+    //
+    // The consequence is deliberate and stated where it shows: figures that
+    // would need real elapsed seconds — litres per hour, an integrated flow —
+    // are not reported rather than reported in units nobody can act on. The
+    // raw clock is still present as an ordinary column, so it remains visible
+    // in the table and the dashboard.
+    const rowIndex = new Float64Array(rows);
+    for (let i = 0; i < rows; i++) rowIndex[i] = i;
 
     // Every column, mapped or not, so the personal dashboard's picker sees the
     // whole file rather than only what happens to have a role.
@@ -199,7 +259,7 @@ export function buildSahronFlights(
     const empty = new Float64Array(0);
 
     const raw: FlightDebriefRawSeries = {
-      timeSec: time,
+      timeSec: rowIndex,
       lat: seriesByRole.lat ?? empty,
       lon: seriesByRole.lon ?? empty,
       altitude: primaryAltitude,
@@ -219,17 +279,20 @@ export function buildSahronFlights(
       columnsByName,
     };
 
-    const exceedances = buildExceedances(seriesByRole, time, thresholdsByRole);
-    const overview = buildOverview(seriesByRole, time, rows, exceedances.length);
-    const eventLog = buildEventLog(seriesByRole, time, exceedances);
+    // Events are reported at the row they happened on, matching the axis an
+    // operator is reading them against.
+    const exceedances = buildExceedances(seriesByRole, rowIndex, thresholdsByRole);
+    const eventLog = buildEventLog(seriesByRole, rowIndex, exceedances);
+    const overview = buildOverview(seriesByRole, rowIndex, rows, exceedances.length);
 
     const analysis: SahronAnalysis = {
       groups: groupStats(seriesByRole),
-      cylinders: cylinderBalance(seriesByRole, time),
-      fuelBudget: fuelBudget(seriesByRole, time),
+      cylinders: cylinderBalance(seriesByRole, rowIndex),
+      fuelBudget: fuelBudget(seriesByRole, rowIndex),
       massBalance: massBalance(seriesByRole),
       wind: windAnalysis(seriesByRole),
-      verticalProfile: verticalProfile(seriesByRole, time),
+      verticalProfile: verticalProfile(seriesByRole, rowIndex),
+      positionUnitsCorrected,
       seriesByRole,
     };
 
@@ -266,11 +329,13 @@ export function buildSahronFlights(
       raw,
       stats: {
         overview,
-        // Left empty deliberately: this field's labels are the generic
-        // "מצב טיסה 1/2/3", which would be actively wrong for a climb. The
-        // climb/cruise/descent breakdown lives in `sahron.verticalProfile`
-        // with its own names, shown in the air-data tab.
-        flightPhases: [],
+        // Climb / cruise / descent, which is what this source can actually
+        // establish. These drive the map's trail, not only its colouring, so
+        // leaving the list empty (as an earlier version did, to avoid the
+        // generic "מצב טיסה 1/2/3" labels) removed the flight path from the
+        // map altogether. The labels are solved where they belong instead —
+        // see SAHRON_PHASE_LABELS in the debrief view.
+        flightPhases: phasesFromVerticalProfile(analysis.verticalProfile),
         flightModeSegments: null,
         eventLog,
         exceedances,
@@ -279,7 +344,7 @@ export function buildSahronFlights(
         // No tank-capacity column in this export; the real fuel figures are in
         // `sahron.fuelBudget`, in the units the source actually reports.
         fuelEngine: { capacityL: 0, fuelAtTakeoffL: 0, fuelAtLandingL: 0 },
-        fuelConsumptionSeries: fuelRatePairs(seriesByRole.fuelFlow, time),
+        fuelConsumptionSeries: fuelRatePairs(seriesByRole.fuelFlow, rowIndex),
       },
       sahron: analysis,
     };
@@ -302,7 +367,12 @@ export function sahronStoragePlan(
       storage[header] = role.dataType === 'timestamp'
         ? 'TimeSec'
         : role.storage === 'Float64' ? 'Float64' : 'Float32';
-      if (role.convert) scale[header] = CONVERSION_FACTOR[role.convert];
+      // Read off THIS column's own unit annotation, falling back to the role's
+      // default only when the column declares nothing. Deriving it from the
+      // role alone meant `Position.Lat[Radians]` was stored unconverted while
+      // `Attitude.Psi[Degrees]` was converted a second time.
+      const factor = conversionFactor(role, header);
+      if (factor !== 1) scale[header] = factor;
       continue;
     }
     // Unmapped columns are still kept, so a personal dashboard can chart them.

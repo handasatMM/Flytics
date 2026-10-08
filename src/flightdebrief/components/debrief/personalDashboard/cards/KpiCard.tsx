@@ -7,7 +7,7 @@ import {
 import { MissingColumn } from './MissingColumn';
 import { displayName, type ColumnDisplayNames } from '../../../../lib/columnDisplayNames';
 import { translateValue, type Codebook } from '../../../../lib/columnCodebook';
-import { formatClockTime } from '../../../../../lib/geo/time';
+import { formatXValue, type XAxisMode } from '../../../../lib/xAxisMode';
 
 const AGGREGATION_LABELS: Record<KpiCardConfig['aggregation'], string> = {
   average: 'ממוצע',
@@ -20,11 +20,12 @@ const AGGREGATION_LABELS: Record<KpiCardConfig['aggregation'], string> = {
 };
 
 export function KpiCard({
-  config, timeSec, columnsByName, displayNames, codebook = {},
+  config, timeSec, xMode = 'time', columnsByName, displayNames, codebook = {},
   selectedTimeSec = null, rangeSec = null,
 }: {
   config: KpiCardConfig;
   timeSec: NumericSeries;
+  xMode?: XAxisMode;
   columnsByName: Record<string, FlightDebriefColumnEntry>;
   displayNames: ColumnDisplayNames;
   /** Admin-defined raw-value -> label translations, by raw column name —
@@ -56,7 +57,7 @@ export function KpiCard({
   if (selectedTimeSec !== null && timeSec.length > 0) {
     const idx = nearestTimeIndex(timeSec, selectedTimeSec);
     result = translate(valueAtIndex(col, idx));
-    subLabel = `בזמן ${formatClockTime(timeSec[idx])} · ${colLabel}`;
+    subLabel = `בזמן ${formatXValue(xMode, timeSec[idx])} · ${colLabel}`;
   } else {
     const indexRange = rangeSecToIndexRange(timeSec, rangeSec ?? null);
     switch (config.aggregation) {
@@ -72,7 +73,7 @@ export function KpiCard({
       ? `${AGGREGATION_LABELS.count} "${config.matchValue}"`
       : AGGREGATION_LABELS[config.aggregation];
     subLabel = rangeSec
-      ? `${aggLabel} · ${colLabel} · ${formatClockTime(rangeSec[0])}–${formatClockTime(rangeSec[1])}`
+      ? `${aggLabel} · ${colLabel} · ${formatXValue(xMode, rangeSec[0])}–${formatXValue(xMode, rangeSec[1])}`
       : `${aggLabel} · ${colLabel}`;
   }
   const display = result === null ? '—' : typeof result === 'number' ? result.toFixed(2) : result;

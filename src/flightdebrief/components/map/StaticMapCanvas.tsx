@@ -334,9 +334,19 @@ export function buildRouteSegments(
   if (modeSegments && modeSegments.length > 0) {
     return modeSegments.map((s) => ({ startIdx: s.startIdx, endIdx: s.endIdx, color: s.colorHex }));
   }
-  return flight.stats.flightPhases.map(
-    (s) => ({ startIdx: s.startIdx, endIdx: s.endIdx, color: PHASE_COLORS[s.phase] }),
-  );
+  if (flight.stats.flightPhases.length > 0) {
+    return flight.stats.flightPhases.map(
+      (s) => ({ startIdx: s.startIdx, endIdx: s.endIdx, color: PHASE_COLORS[s.phase] }),
+    );
+  }
+  // No phase information at all still means a flight that was flown. The
+  // segments drive the polyline itself, not just its colouring, so returning
+  // an empty list here drew NO TRAIL — only the start and end markers, on a
+  // correctly-positioned map, which reads as "the aircraft did not move"
+  // rather than as "the colouring is unavailable". One segment over the whole
+  // route is the honest fallback.
+  const lastIdx = Math.max(0, flight.raw.lat.length - 1);
+  return [{ startIdx: 0, endIdx: lastIdx, color: PHASE_COLORS[1] }];
 }
 
 /** Indices where the active channel itself was down (raw value 1). These

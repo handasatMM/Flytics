@@ -13,7 +13,8 @@
  * whole axis.
  */
 
-import { formatClockTime, formatTimestamp } from '../../lib/geo/time';
+import { formatClockTime } from '../../lib/geo/time';
+import { formatXHeader, xAxisLabel, type XAxisMode } from './xAxisMode';
 
 /** Matches telemetry's palette exactly. */
 export const AXIS_LABEL_COLOR = '#94a3b8';
@@ -48,17 +49,39 @@ export const TIME_SCALE = 1000;
  * ECharts otherwise draws a tick per "nice" interval regardless of chart
  * width, which mashes the labels into an unreadable blur.
  */
-export const timeAxis = () => ({
-  type: 'time' as const,
-  axisLabel: {
-    color: AXIS_LABEL_COLOR,
-    fontSize: AXIS_FONT_SIZE,
-    hideOverlap: true,
-    formatter: (v: number) => formatClockTime(v / TIME_SCALE),
-  },
-  axisLine: { lineStyle: { color: GRIDLINE_COLOR } },
-  splitLine: { lineStyle: { color: GRIDLINE_COLOR } },
-});
+export const timeAxis = (mode: XAxisMode = 'time') => (mode === 'index'
+  // Keyed by row position rather than by clock (see xAxisMode.ts). A 'time'
+  // axis would read these as epoch milliseconds and label row 12 as 1970; a
+  // plain value axis is also the honest shape, since consecutive rows are
+  // evenly spaced by construction.
+  ? {
+    type: 'value' as const,
+    name: xAxisLabel(mode),
+    nameLocation: 'middle' as const,
+    nameGap: 20,
+    nameTextStyle: { color: AXIS_LABEL_COLOR, fontSize: AXIS_FONT_SIZE },
+    min: 'dataMin' as const,
+    max: 'dataMax' as const,
+    axisLabel: {
+      color: AXIS_LABEL_COLOR,
+      fontSize: AXIS_FONT_SIZE,
+      hideOverlap: true,
+      formatter: (v: number) => Math.round(v / TIME_SCALE).toLocaleString('he-IL'),
+    },
+    axisLine: { lineStyle: { color: GRIDLINE_COLOR } },
+    splitLine: { lineStyle: { color: GRIDLINE_COLOR } },
+  }
+  : {
+    type: 'time' as const,
+    axisLabel: {
+      color: AXIS_LABEL_COLOR,
+      fontSize: AXIS_FONT_SIZE,
+      hideOverlap: true,
+      formatter: (v: number) => formatClockTime(v / TIME_SCALE),
+    },
+    axisLine: { lineStyle: { color: GRIDLINE_COLOR } },
+    splitLine: { lineStyle: { color: GRIDLINE_COLOR } },
+  });
 
 export const valueAxis = (overrides: Record<string, unknown> = {}) => ({
   type: 'value' as const,
@@ -148,7 +171,10 @@ export const relativeAxis = () => valueAxis({
   axisLabel: { color: AXIS_LABEL_COLOR, fontSize: AXIS_FONT_SIZE, formatter: (v: number) => `${v}%` },
 });
 
-export function multiSeriesTooltip(unitByName: Record<string, string | undefined>) {
+export function multiSeriesTooltip(
+  unitByName: Record<string, string | undefined>,
+  mode: XAxisMode = 'time',
+) {
   return {
     trigger: 'axis' as const,
     confine: true,
@@ -169,7 +195,7 @@ export function multiSeriesTooltip(unitByName: Record<string, string | undefined
       // survives a gap that would leave every value non-finite.
       const stamp = list.find((p) => p.value)?.value?.[0] ?? list[0].axisValue;
       if (stamp === undefined || stamp === null) return '';
-      const header = formatTimestamp(Number(stamp) / TIME_SCALE);
+      const header = formatXHeader(mode, Number(stamp) / TIME_SCALE);
       // Every plotted series gets a row, every time - including the ones with
       // no reading at this instant. Dropping those made the tooltip look like
       // it was answering a different question than the one the chart asked,

@@ -142,6 +142,12 @@ export type SahronAnalysis = {
   wind: WindAnalysis | null;
   verticalProfile: VerticalProfile | null;
   /**
+   * True when the position columns held radians and were converted on import.
+   * Worth surfacing rather than fixing silently: it means the file disagreed
+   * with what its own column names claimed, which is a problem at the source.
+   */
+  positionUnitsCorrected: boolean;
+  /**
    * roleId -> series, so a tab charts by role without having to know which
    * source column fed it. Only roles the file actually carried appear.
    */

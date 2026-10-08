@@ -3,6 +3,7 @@ import type { FlightDebriefRole, ProfileCsvResponse, ProfiledColumn, RoleBounds 
 import type { PlatformType } from '../../lib/types';
 import { ColumnCombobox } from './ColumnCombobox';
 import { displayName, fetchColumnDisplayNames, type ColumnDisplayNames } from '../../lib/columnDisplayNames';
+import { unitNoteFor } from '../../../sahron/lib/adminProfile';
 import { fetchColumnThresholds, saveColumnThresholds } from '../../lib/api';
 
 /** Sentinel for "this role has no column in this file". */
@@ -272,6 +273,14 @@ export function ColumnMappingDialog({
                       {role.unit && <span className="cm-role-unit"> ({role.unit})</span>}
                     </div>
                     {role.description && <div className="cm-role-desc">{role.description}</div>}
+                    {/* What the CHOSEN column declares it is measured in, and
+                        what will therefore happen to it on import. A source
+                        whose position is in radians is converted rather than
+                        plotted in the Gulf of Guinea, and saying so here is
+                        what makes that visible instead of magic. */}
+                    {picked !== UNMAPPED && unitNoteFor(picked) && (
+                      <div className="cm-role-source-unit">{unitNoteFor(picked)}</div>
+                    )}
                   </td>
                   <td className="cm-cell-col">
                     <ColumnCombobox

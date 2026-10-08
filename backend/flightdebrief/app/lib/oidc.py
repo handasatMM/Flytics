@@ -205,7 +205,23 @@ def redirect_uri(request_base: str) -> str:
     return request_base.rstrip("/") + CALLBACK_PATH
 
 
-def authorization_url(redirect: str, state: str, nonce: str, code_challenge: str) -> str:
+def authorization_url(
+    redirect: str,
+    state: str,
+    nonce: str,
+    code_challenge: str,
+    prompt: str | None = None,
+) -> str:
+    """Build the authorization request.
+
+    `prompt="none"` asks the provider to authenticate the browser WITHOUT any
+    interaction: if it already knows who this is - an existing provider
+    session, or a smart card it can read - it returns a code as usual, and if
+    it does not it returns `error=login_required` instead of showing a login
+    screen. That is what lets the app identify someone on the way into a
+    module without a visible sign-in step, and without trapping anyone who
+    has no provider session in a page they did not ask for.
+    """
     d = discovery()
     params = {
         "response_type": "code",
@@ -220,6 +236,8 @@ def authorization_url(redirect: str, state: str, nonce: str, code_challenge: str
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
     }
+    if prompt:
+        params["prompt"] = prompt
     return d.authorization_endpoint + "?" + urllib.parse.urlencode(params)
 
 

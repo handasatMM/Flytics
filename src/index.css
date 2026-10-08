@@ -6790,3 +6790,12 @@ td.sahron-num {
 .debrief-map-area .leaflet-bottom {
   z-index: 400
 }
+
+/* The source unit a mapped column declares, under its role in "מיפוי עמודות".
+   Shown because a radians-vs-degrees mismatch is silent otherwise: the import
+   succeeds either way and only the map betrays it. */
+.cm-role-source-unit {
+  font-size: 0.625rem;
+  color: #7dd3fc;
+  margin-top: 0.125rem
+}

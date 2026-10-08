@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatClockTime } from '../../../../lib/geo/time';
+import type { XAxisMode } from '../../../lib/xAxisMode';
 
 type Props = {
   /** The flight's own first/last timestamp — the slider's fixed bounds. */
@@ -8,6 +9,8 @@ type Props = {
   /** null means "whole flight" (both handles at their extremes). */
   range: readonly [number, number] | null;
   onChange: (range: readonly [number, number] | null) => void;
+  /** Clock or row position — see xAxisMode.ts. */
+  xMode?: XAxisMode;
 };
 
 /** Parses "H:MM" / "HH:MM:SS" typed by the operator into that same clock time
@@ -25,16 +28,27 @@ function parseClockOnDate(baseSec: number, text: string): number | null {
  * in the toolbar. Two overlaid native range inputs (a standard lightweight
  * dual-handle pattern: both full-width and transparent, only their thumbs
  * accept pointer events via CSS) rather than a custom drag implementation. */
-export function DashboardTimeRangeSlider({ minSec, maxSec, range, onChange }: Props) {
+export function DashboardTimeRangeSlider({ minSec, maxSec, range, onChange, xMode = 'time' }: Props) {
+  // In row mode the handles select a span of rows, so the boxes show and
+  // accept plain integers. Rendering a row number as a clock would read as
+  // 00:00:12 for row 12, which is not a time and not a row.
+  const show = (v: number) => (xMode === 'index'
+    ? String(Math.round(v))
+    : formatClockTime(v));
+  const parse = (text: string): number | null => {
+    if (xMode !== 'index') return parseClockOnDate(minSec, text);
+    const n = Number(text.trim().replace(/[^\d-]/g, ''));
+    return Number.isFinite(n) ? n : null;
+  };
   const [start, end] = range ?? [minSec, maxSec];
-  const [startText, setStartText] = useState(formatClockTime(start));
-  const [endText, setEndText] = useState(formatClockTime(end));
+  const [startText, setStartText] = useState(show(start));
+  const [endText, setEndText] = useState(show(end));
 
   // Keeps the text boxes following the sliders/clear button — but not
   // fighting the operator's own typing (only resyncs when the committed
   // value actually moved, not on every keystroke of the other field).
-  useEffect(() => { setStartText(formatClockTime(start)); }, [start]);
-  useEffect(() => { setEndText(formatClockTime(end)); }, [end]);
+  useEffect(() => { setStartText(show(start)); }, [start, xMode]);
+  useEffect(() => { setEndText(show(end)); }, [end, xMode]);
 
   const span = Math.max(1, maxSec - minSec);
 
@@ -76,8 +90,8 @@ export function DashboardTimeRangeSlider({ minSec, maxSec, range, onChange }: Pr
           type="text" className="dashboard-range-time-input" value={startText}
           onChange={(e) => setStartText(e.target.value)}
           onBlur={() => {
-            const t = parseClockOnDate(minSec, startText);
-            if (t !== null) commit(t, end); else setStartText(formatClockTime(start));
+            const t = parse(startText);
+            if (t !== null) commit(t, end); else setStartText(show(start));
           }}
         />
         <span>–</span>
@@ -85,8 +99,8 @@ export function DashboardTimeRangeSlider({ minSec, maxSec, range, onChange }: Pr
           type="text" className="dashboard-range-time-input" value={endText}
           onChange={(e) => setEndText(e.target.value)}
           onBlur={() => {
-            const t = parseClockOnDate(minSec, endText);
-            if (t !== null) commit(start, t); else setEndText(formatClockTime(end));
+            const t = parse(endText);
+            if (t !== null) commit(start, t); else setEndText(show(end));
           }}
         />
         {range !== null && (

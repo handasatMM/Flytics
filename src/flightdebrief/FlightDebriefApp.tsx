@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useFlightDebriefStore } from './features/aircraft/store';
 import { FlightSearchScreen } from './components/search/FlightSearchScreen';
 import { UploadStatusScreen, type LoadSource } from './components/search/UploadStatusScreen';
@@ -7,6 +7,7 @@ import { resetPdfExportCaches } from './lib/pdfExport';
 import type { FlightSearchRow } from './lib/apiTypes';
 import type { PlatformType } from './lib/types';
 import { DictionaryPage } from './components/mapping/DictionaryPage';
+import { useAuth } from '../lib/auth';
 
 type Props = {
   onBack: () => void;
@@ -19,6 +20,25 @@ type ViewState =
   | { kind: 'debrief'; flightId: string };
 
 export default function FlightDebriefApp({ onBack }: Props) {
+  // Identify the visitor on the way in, without asking them anything.
+  //
+  // This module is the one that behaves differently for a known person — the
+  // dictionaries button appears, the admin wiring is reachable — so waiting
+  // for someone to find a sign-in button means showing them a lesser version
+  // of the product first and giving no clue that a better one exists. With
+  // smart-card sign-in the provider can usually answer without any
+  // interaction at all, so for most people this costs two invisible redirects
+  // and nothing else.
+  //
+  // Safe to call unconditionally: it is a no-op when SSO is not configured,
+  // when someone is already signed in, and after one attempt per tab — so a
+  // provider that declines is asked once, not on every mount, and anonymous
+  // use is never interrupted more than that.
+  const { loading, trySilentSignIn } = useAuth();
+  useEffect(() => {
+    if (!loading) trySilentSignIn();
+  }, [loading, trySilentSignIn]);
+
   const [view, setView] = useState<ViewState>({ kind: 'search' });
   // Layered over whatever is showing rather than being a view of its own, so
   // closing the dictionaries puts you back exactly where you opened them -

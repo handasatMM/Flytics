@@ -92,7 +92,7 @@ async def auth_status(request: Request) -> dict[str, object]:
 
 
 @router.get("/api/flightdebrief/auth/login")
-async def auth_login(request: Request, next: str = "/"):
+async def auth_login(request: Request, next: str = "/", prompt: str = ""):
     if not oidc.is_configured():
         raise HttpError(
             503, "SSO_NOT_CONFIGURED",
@@ -113,14 +113,23 @@ async def auth_login(request: Request, next: str = "/"):
     # turns this endpoint into a credible phishing hop.
     safe_next = next if next.startswith("/") and not next.startswith("//") else "/"
 
+    # Only "none" is accepted. It is the one value with a defined meaning here
+    # - try silently, do not show anything - and passing an arbitrary string
+    # through to the provider would let a link decide what a user is prompted
+    # with on their own identity provider.
+    silent = prompt == "none"
+
     response = RedirectResponse(
-        oidc.authorization_url(redirect, state, nonce, challenge),
+        oidc.authorization_url(redirect, state, nonce, challenge, prompt="none" if silent else None),
         status_code=302,
     )
     response.set_cookie(
         sessions.LOGIN_COOKIE,
-        sessions.sign({"state": state, "nonce": nonce, "verifier": verifier, "next": safe_next},
-                      sessions.LOGIN_TTL_SEC),
+        sessions.sign(
+            {"state": state, "nonce": nonce, "verifier": verifier,
+             "next": safe_next, "silent": silent},
+            sessions.LOGIN_TTL_SEC,
+        ),
         **sessions.cookie_kwargs(_is_secure(request), sessions.LOGIN_TTL_SEC),
     )
     return response
@@ -196,6 +205,19 @@ async def auth_callback(request: Request, code: str = "", state: str = "", error
     Used when the registered redirect URI points at this endpoint.
     """
     if error:
+        # A silent attempt that the provider declined is the expected outcome
+        # for anyone without a provider session, not a failure: it means
+        # "nobody is signed in here", which is exactly what the app assumed
+        # before it asked. Sending them back to where they were, still
+        # anonymous, is the whole point - raising would turn an ordinary
+        # anonymous visit into an error page nobody asked for.
+        pending = sessions.unsign(request.cookies.get(sessions.LOGIN_COOKIE)) or {}
+        if pending.get("silent"):
+            target = str(pending.get("next", "/")) or "/"
+            log("auth", f"silent sign-in declined ({error}) -> {target}")
+            response = RedirectResponse(target, status_code=302)
+            response.delete_cookie(sessions.LOGIN_COOKIE, path="/")
+            return response
         raise HttpError(401, "SSO_REJECTED", f"The identity provider refused the sign-in: {error}")
     if not code or not state:
         raise HttpError(400, "SSO_BAD_CALLBACK", "The sign-in response was incomplete.")

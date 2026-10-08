@@ -65,7 +65,42 @@ type AuthContextValue = AuthState & {
   refresh: () => Promise<void>;
   signIn: (returnTo?: string) => void;
   signOut: () => Promise<void>;
+  /**
+   * Identify the visitor without asking them anything.
+   *
+   * Redirects to the provider with `prompt=none`, which answers with a code
+   * if it already knows who this is — an existing provider session, or a
+   * smart card it can read — and with `login_required` if it does not. Either
+   * way the browser comes straight back; the only visible difference is
+   * whether the person is named afterwards.
+   *
+   * Call it when entering somewhere that behaves differently for a known
+   * person. Does nothing when SSO is not configured, when someone is already
+   * signed in, or when it has already been tried in this browser tab — a
+   * provider that says no must be asked once, not on every mount.
+   */
+  trySilentSignIn: () => void;
 };
+
+/** One silent attempt per tab. Survives the full-page redirect the attempt
+ * itself causes, which a React ref would not, and is deliberately NOT
+ * localStorage: a new tab tomorrow should try again. */
+const SILENT_TRIED_KEY = 'flytics.silentSignInTried';
+
+function silentAlreadyTried(): boolean {
+  try {
+    return window.sessionStorage.getItem(SILENT_TRIED_KEY) === '1';
+  } catch {
+    // Private windows and blocked site-data throw rather than return null.
+    // Treating that as "already tried" is the safe way round: it forgoes the
+    // convenience instead of risking a redirect every single mount.
+    return true;
+  }
+}
+
+function markSilentTried(): void {
+  try { window.sessionStorage.setItem(SILENT_TRIED_KEY, '1'); } catch { /* see above */ }
+}
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -110,6 +145,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code');
     const state = params.get('state');
+
+    // The provider can also answer a PAGE-delivered attempt with an error
+    // rather than a code — a declined silent sign-in arrives exactly this way
+    // when the registered redirect target is the application root. It is not
+    // worth reporting: it means nobody was signed in, which is what the app
+    // already assumed. Strip it so a refresh does not re-read a spent answer.
+    const idpError = params.get('error');
+    if (!code && idpError) {
+      markSilentTried();
+      params.delete('error'); params.delete('error_description');
+      params.delete('state'); params.delete('session_state'); params.delete('iss');
+      const rest = params.toString();
+      window.history.replaceState(
+        {}, '',
+        window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash,
+      );
+      void refresh();
+      return;
+    }
+
     if (!code || !state) { void refresh(); return; }
 
     let cancelled = false;
@@ -146,6 +201,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { cancelled = true; };
   }, [refresh]);
 
+  const trySilentSignIn = useCallback(() => {
+    if (!state.ssoConfigured || state.authenticated || silentAlreadyTried()) return;
+    markSilentTried();
+    const next = window.location.pathname + window.location.search + window.location.hash;
+    // A full navigation for the same reason signIn uses one: the provider
+    // answers with redirects and sets cookies on its own domain, and neither
+    // survives an XHR. With prompt=none this is invisible when it works —
+    // two redirects and back to the same place, already identified.
+    window.location.href =
+      `/api/flightdebrief/auth/login?prompt=none&next=${encodeURIComponent(next)}`;
+  }, [state.ssoConfigured, state.authenticated]);
+
   const signIn = useCallback((returnTo?: string) => {
     const next = returnTo ?? window.location.pathname + window.location.search + window.location.hash;
     // A full navigation, not fetch: the IdP answers with redirects and sets
@@ -163,8 +230,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ ...state, loading, exchangeError, refresh, signIn, signOut }),
-    [state, loading, exchangeError, refresh, signIn, signOut],
+    () => ({ ...state, loading, exchangeError, refresh, signIn, signOut, trySilentSignIn }),
+    [state, loading, exchangeError, refresh, signIn, signOut, trySilentSignIn],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

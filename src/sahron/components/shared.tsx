@@ -133,9 +133,9 @@ export function RoleChart({
     const multiple = series.length > 1;
     return {
       grid: chartGrid(multiple ? 1 : 0),
-      xAxis: timeAxis(),
+      xAxis: timeAxis('index'),
       yAxis: valueAxis(),
-      tooltip: multiSeriesTooltip(unitByName),
+      tooltip: multiSeriesTooltip(unitByName, 'index'),
       // A legend is always present for two or more series, so identity never
       // rests on colour alone; one series is named by its section heading.
       ...(multiple

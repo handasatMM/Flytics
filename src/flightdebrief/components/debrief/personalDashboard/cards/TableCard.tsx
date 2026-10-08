@@ -5,7 +5,7 @@ import { nearestTimeIndex, rangeSecToIndexRange } from '../dashboardAggregations
 import { MissingColumn } from './MissingColumn';
 import { displayName, type ColumnDisplayNames } from '../../../../lib/columnDisplayNames';
 import { translateValue, type Codebook } from '../../../../lib/columnCodebook';
-import { formatClockTime } from '../../../../../lib/geo/time';
+import { formatXValue, type XAxisMode } from '../../../../lib/xAxisMode';
 
 /** Rows drawn before the card asks whether you want more.
  *
@@ -16,11 +16,12 @@ import { formatClockTime } from '../../../../../lib/geo/time';
 const PAGE_SIZE = 200;
 
 export function TableCard({
-  config, timeSec, columnsByName, displayNames, codebook = {},
+  config, timeSec, xMode = 'time', columnsByName, displayNames, codebook = {},
   selectedTimeSec = null, rangeSec = null,
 }: {
   config: TableCardConfig;
   timeSec: NumericSeries;
+  xMode?: XAxisMode;
   columnsByName: Record<string, FlightDebriefColumnEntry>;
   displayNames: ColumnDisplayNames;
   /** Admin-defined raw-value -> label translations, by raw column name — a
@@ -78,7 +79,7 @@ export function TableCard({
         <tbody>
           {shown.map((i) => (
             <tr key={i}>
-              <td>{timeSec[i] !== undefined ? formatClockTime(timeSec[i]) : ''}</td>
+              <td>{timeSec[i] !== undefined ? formatXValue(xMode, timeSec[i]) : ''}</td>
               {config.columns.map((col) => {
                 const raw = columnsByName[col].values[i] ?? null;
                 return <td key={col}>{translateValue(codebook, col, raw)}</td>;

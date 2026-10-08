@@ -3,6 +3,7 @@ import GridLayout from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import type { FlightDebriefColumnEntry, NumericSeries } from '../../../lib/apiTypes';
+import type { XAxisMode } from '../../../lib/xAxisMode';
 import type { DashboardCard, DashboardLayoutItem } from './dashboardTypes';
 import { GRID_COLS } from './dashboardTypes';
 import { CardConfigEditor } from './cards/CardConfigEditor';
@@ -45,7 +46,7 @@ function RelativeIcon() {
 }
 
 function CardBody({
-  card, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, rangeSec, onSelectTime,
+  card, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, rangeSec, onSelectTime, xMode,
 }: {
   card: DashboardCard;
   timeSec: NumericSeries;
@@ -55,6 +56,7 @@ function CardBody({
   selectedTimeSec: number | null;
   rangeSec: readonly [number, number] | null;
   onSelectTime: (t: number) => void;
+  xMode: XAxisMode;
 }) {
   switch (card.type) {
     case 'graph':
@@ -63,6 +65,7 @@ function CardBody({
           config={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames}
           codebook={codebook}
           selectedTimeSec={selectedTimeSec} rangeSec={rangeSec} onSelectTime={onSelectTime}
+          xMode={xMode}
         />
       );
     case 'table':
@@ -70,7 +73,7 @@ function CardBody({
         <TableCard
           config={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames}
           codebook={codebook}
-          selectedTimeSec={selectedTimeSec} rangeSec={rangeSec}
+          selectedTimeSec={selectedTimeSec} rangeSec={rangeSec} xMode={xMode}
         />
       );
     case 'kpi':
@@ -86,10 +89,12 @@ function CardBody({
 
 export function DashboardGrid({
   cards, layout, timeSec, columnsByName, displayNames, codebook,
-  editingId, onToggleEdit, onCardChange, onRemoveCard, onLayoutChange,
+  editingId, onToggleEdit, onCardChange, onRemoveCard, onLayoutChange, xMode,
   selectedTimeSec, rangeSec, onSelectTime,
 }: {
   cards: DashboardCard[];
+  /** Whether samples are keyed by clock or by row position (xAxisMode.ts). */
+  xMode: XAxisMode;
   layout: DashboardLayoutItem[];
   timeSec: NumericSeries;
   columnsByName: Record<string, FlightDebriefColumnEntry>;
@@ -165,7 +170,7 @@ export function DashboardGrid({
               <div className="dashboard-card-body" dir="rtl">
                 <CardBody
                   card={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames}
-                  codebook={codebook}
+                  codebook={codebook} xMode={xMode}
                   selectedTimeSec={selectedTimeSec} rangeSec={rangeSec} onSelectTime={onSelectTime}
                 />
               </div>

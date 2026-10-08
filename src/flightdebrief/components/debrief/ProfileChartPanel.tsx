@@ -9,6 +9,7 @@ import {
 import type { FlightDebriefBundle, NumericSeries } from '../../lib/apiTypes';
 import type { ChartMetric } from './chartKinds';
 import { displayName, fetchColumnDisplayNames, type ColumnDisplayNames } from '../../lib/columnDisplayNames';
+import { xAxisModeFor } from '../../lib/xAxisMode';
 
 /**
  * A metric that has its own stat tile, plus the series behind it.
@@ -107,6 +108,8 @@ export function ProfileChartPanel({
     (col) => flight.raw.columnsByName[col]?.kind === 'numeric',
   );
 
+  const xMode = xAxisModeFor(flight);
+
   const option = useMemo(() => {
     // The annotation is needed because `timeSec` is now a union of array kinds
     // (see NumericSeries) and `Float64Array.from` cannot infer the element type
@@ -170,15 +173,15 @@ export function ProfileChartPanel({
     const legendRows = specs.length > 1 ? 1 : 0;
     return {
       grid: chartGrid(legendRows),
-      xAxis: timeAxis(),
+      xAxis: timeAxis(xMode),
       yAxis: yAxis.length ? yAxis : [valueAxis()],
-      tooltip: multiSeriesTooltip(unitByName),
+      tooltip: multiSeriesTooltip(unitByName, xMode),
       ...(legendRows
         ? { legend: { data: specs.map((s) => s.name), bottom: 2, textStyle: { color: AXIS_LABEL_COLOR, fontSize: 10 } } }
         : {}),
       series,
     };
-  }, [flight, active, plottableExtras, names, relative]);
+  }, [flight, active, plottableExtras, names, relative, xMode]);
 
   const title = [...active.map((s) => s.name), ...plottableExtras.map((c) => displayName(names, c))].join(' · ') || 'גרף';
   const totalSeries = active.length + plottableExtras.length;

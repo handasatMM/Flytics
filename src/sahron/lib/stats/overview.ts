@@ -42,12 +42,15 @@ export function routeDistanceKm(lat: NumericSeries, lon: NumericSeries): number 
  */
 export function buildOverview(
   seriesByRole: Record<string, NumericSeries>,
-  timeSec: NumericSeries,
+  /** The row key — the only key this platform uses. See xAxisMode.ts. */
+  axisSec: NumericSeries,
   rowCount: number,
   exceedanceCount: number,
 ): OverviewStats {
-  const first = firstFinite(timeSec);
-  const last = lastFinite(timeSec);
+  // A span of ROWS, not of seconds. The UI labels it as rows for this
+  // platform rather than formatting it as a clock (see FlightDebriefView).
+  const first = firstFinite(axisSec);
+  const last = lastFinite(axisSec);
   const durationSec = Number.isFinite(first) && Number.isFinite(last) ? last - first : 0;
 
   const altitude = seriesByRole.altitude ?? seriesByRole.altitudeGps;
@@ -69,24 +72,27 @@ export function buildOverview(
   const fuelUsedL = Number.isFinite(counterFirst) && Number.isFinite(counterLast)
     ? counterLast - counterFirst
     : null;
-  const hours = durationSec > 0 ? durationSec / 3600 : null;
+  // Deliberately absent: a per-hour rate needs elapsed hours, and this
+  // platform is keyed by rows. Reporting litres-per-row as though it were
+  // litres-per-hour would be a number an operator could plan against and be
+  // wrong by whatever the sample rate happens to be.
 
   return {
     durationSec,
     windowFromWow: false,
-    takeoffTimeSec: Number.isFinite(first) ? first : 0,
-    landingTimeSec: Number.isFinite(last) ? last : 0,
+    takeoffTimeSec: firstFinite(axisSec) || 0,
+    landingTimeSec: lastFinite(axisSec) || 0,
     takeoffDurationSec: null,
     distanceKm,
     distanceSource: 'computed',
     maxAltitudeFt: Number.isFinite(altitudeExtent.max) ? altitudeExtent.max : 0,
-    maxAltitudeTimeSec: timeOfMax(altitude, timeSec),
+    maxAltitudeTimeSec: timeOfMax(altitude, axisSec),
     maxSpeedKmh: Number.isFinite(speedExtent.max) ? speedExtent.max : 0,
-    maxSpeedTimeSec: timeOfMax(speed, timeSec),
+    maxSpeedTimeSec: timeOfMax(speed, axisSec),
     avgGroundSpeedKmh: Number.isFinite(speedExtent.mean) ? speedExtent.mean : null,
     avgBatteryV: Number.isFinite(battery) ? battery : null,
     fuelUsedL,
-    avgFuelConsumptionLph: fuelUsedL !== null && hours ? fuelUsedL / hours : null,
+    avgFuelConsumptionLph: null,
     fuelAtLandingL: null,
     fuelAtTakeoffL: null,
     disconnectCount: 0,

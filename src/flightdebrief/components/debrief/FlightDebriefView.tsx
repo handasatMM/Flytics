@@ -58,6 +58,20 @@ const TABS: { id: Tab; label: string }[] = [
  * and air data. See src/sahron/lib/schema/roles.ts for the column mapping
  * these rest on.
  */
+/**
+ * What סהרון's three phase slots actually mean.
+ *
+ * The slots are shared with שובל, whose source reports its own flight modes
+ * and so labels them generically. סהרון has no flight-mode column; its phases
+ * are derived from the barometric climb rate, so they have real names and
+ * calling them "מצב טיסה 1" would be hiding information the data does carry.
+ */
+const SAHRON_PHASE_LABELS: Record<1 | 2 | 3, string> = {
+  1: 'נסיקה',
+  2: 'טיסה אופקית',
+  3: 'נחיתה',
+};
+
 const SAHRON_TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'נתוני גיחה' },
   { id: 'eventlog', label: 'לוג אירועים' },
@@ -360,11 +374,18 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
 
               <div className="debrief-stat-grid">
                 <StatTile
-                  label="משך גיחה"
-                  value={formatDuration(stats.durationSec)}
-                  hint={stats.windowFromWow
-                    ? `${formatTime(stats.landingTimeSec)} ← ${formatTime(stats.takeoffTimeSec)}`
-                    : 'כל הקובץ'}
+                  // A row-keyed platform has no elapsed-time span to report —
+                  // its samples are counted, not clocked (see xAxisMode.ts).
+                  label={sahron ? 'אורך גיחה' : 'משך גיחה'}
+                  value={sahron
+                    ? `${stats.rowCount.toLocaleString('he-IL')} שורות`
+                    : formatDuration(stats.durationSec)}
+                  hint={sahron
+                    ? `שורה ${Math.round(stats.takeoffTimeSec).toLocaleString('he-IL')}`
+                      + ` – ${Math.round(stats.landingTimeSec).toLocaleString('he-IL')}`
+                    : (stats.windowFromWow
+                      ? `${formatTime(stats.landingTimeSec)} ← ${formatTime(stats.takeoffTimeSec)}`
+                      : 'כל הקובץ')}
                 />
                 <StatTile
                   label="גובה מקסימלי" value={`${stats.maxAltitudeFt.toFixed(0)} ft`}
@@ -510,7 +531,7 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
                     {[1, 2, 3].map((p) => (
                       <span key={p} className="debrief-phases-legend-item">
                         <span className="debrief-phases-legend-swatch" style={{ background: PHASE_COLORS[p as 1 | 2 | 3] }} />
-                        {PHASE_LABELS[p as 1 | 2 | 3]}
+                        {(sahron ? SAHRON_PHASE_LABELS : PHASE_LABELS)[p as 1 | 2 | 3]}
                       </span>
                     ))}
                   </div>

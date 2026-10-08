@@ -10,6 +10,7 @@ import type { GraphCardConfig } from '../dashboardTypes';
 import { MissingColumn } from './MissingColumn';
 import { displayName, type ColumnDisplayNames } from '../../../../lib/columnDisplayNames';
 import { translateValue, type Codebook } from '../../../../lib/columnCodebook';
+import type { XAxisMode } from '../../../../lib/xAxisMode';
 
 const MIN_HEIGHT = 140;
 
@@ -35,7 +36,7 @@ function buildOption(
   config: GraphCardConfig, timeSec: NumericSeries, columnsByName: Record<string, FlightDebriefColumnEntry>,
   displayNames: ColumnDisplayNames, codebook: Codebook,
   selectedTimeSec: number | null, rangeSec: readonly [number, number] | null,
-  relative: boolean,
+  relative: boolean, xMode: XAxisMode,
 ) {
   const isSingle = config.columns.length === 1;
   const times = Float64Array.from(timeSec, (t) => t * TIME_SCALE);
@@ -97,10 +98,10 @@ function buildOption(
     // clips to [start, end] — no separate resampling path to keep in sync
     // with the un-cropped one.
     xAxis: rangeSec
-      ? { ...timeAxis(), min: rangeSec[0] * TIME_SCALE, max: rangeSec[1] * TIME_SCALE }
-      : timeAxis(),
+      ? { ...timeAxis(xMode), min: rangeSec[0] * TIME_SCALE, max: rangeSec[1] * TIME_SCALE }
+      : timeAxis(xMode),
     yAxis,
-    tooltip: multiSeriesTooltip({}),
+    tooltip: multiSeriesTooltip({}, xMode),
     ...(isSingle
       ? {}
       : {
@@ -116,7 +117,7 @@ function buildOption(
 
 export function GraphCard({
   config, timeSec, columnsByName, displayNames, codebook = {},
-  selectedTimeSec = null, rangeSec = null, onSelectTime,
+  selectedTimeSec = null, rangeSec = null, onSelectTime, xMode = 'time',
 }: {
   config: GraphCardConfig;
   timeSec: NumericSeries;
@@ -135,6 +136,8 @@ export function GraphCard({
   /** Clicking the plot reports the clicked moment (elapsed/absolute seconds,
    * matching `timeSec`'s own unit) so every other card can filter to it. */
   onSelectTime?: (timeSec: number) => void;
+  /** Whether samples are keyed by clock or by row position. */
+  xMode?: XAxisMode;
 }) {
   // One wrapper stays mounted across every state (empty/missing/chart) so
   // ResizeObserver attaches once and keeps tracking - if the ref'd element
@@ -156,7 +159,7 @@ export function GraphCard({
         height={height}
         option={buildOption(
           config, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, rangeSec,
-          config.relative ?? false,
+          config.relative ?? false, xMode,
         )}
         notMerge
         onPointClick={onSelectTime ? (xMs) => onSelectTime(xMs / TIME_SCALE) : undefined}

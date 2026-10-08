@@ -35,11 +35,12 @@ export function groupStats(seriesByRole: Record<string, NumericSeries>): GroupSt
 
 const CYLINDER_ROLES = ['cht1', 'cht2', 'cht3'] as const;
 
-/** A carried-forward cylinder reading older than this is not comparable with
- * a fresh one any more. Five seconds is long enough to bridge a sparse
- * column's reporting interval, short enough that the two readings still
- * describe the same moment in the flight. */
-const CYLINDER_STALE_SEC = 5;
+/** A carried-forward cylinder reading older than this many ROWS is not
+ * comparable with a fresh one any more (this platform is keyed by row — see
+ * xAxisMode.ts). Twenty rows is long enough to bridge a sparse column's
+ * reporting interval, short enough that the two readings still describe the
+ * same moment in the flight. */
+const CYLINDER_STALE_SEC = 20;
 
 /**
  * Cylinder-head-temperature balance. Needs at least two cylinders — a spread
@@ -147,10 +148,14 @@ export function fuelBudget(
     ? counterLast - counterFirst
     : null;
 
-  // Flow is litres per MINUTE while the time base is seconds, so the integral
-  // comes out in litre-minutes-per-second and needs dividing by 60.
-  const flowIntegral = integrate(flow, timeSec);
-  const usedFromFlowL = Number.isFinite(flowIntegral) ? flowIntegral / 60 : null;
+  // NOT computed: integrating a litres-per-minute flow needs real elapsed
+  // seconds, and this platform is keyed by row position (see xAxisMode.ts).
+  // Integrating against rows would produce litre-minutes-per-row — a number
+  // with no meaning that nonetheless looks like litres beside the counter it
+  // is supposed to cross-check. The counter and the measured mass below both
+  // need no clock at all, so the cross-check survives with two witnesses
+  // instead of three.
+  const usedFromFlowL = null;
 
   const massFirst = firstFinite(fuelMass);
   const massLast = lastFinite(fuelMass);
@@ -169,9 +174,7 @@ export function fuelBudget(
   return {
     usedFromCounterL,
     usedFromFlowL,
-    discrepancyL: usedFromCounterL !== null && usedFromFlowL !== null
-      ? usedFromCounterL - usedFromFlowL
-      : null,
+    discrepancyL: null,
     massDropKg,
     meanFlowLPerMin,
     enduranceAtMeanFlowMin,
@@ -266,13 +269,15 @@ export function windAnalysis(
 }
 
 /** Above this many feet per minute the aircraft is climbing or descending
- * rather than holding altitude. Below it, instrument noise dominates. */
+ * rather than holding altitude. Below it, instrument noise dominates. (The
+ * reading is still feet per minute — it is a measured column, not something
+ * derived from the axis.) */
 const VERTICAL_THRESHOLD_FT_MIN = 150;
 /** Climb rate is smoothed over this many samples before phases are cut, or the
  * sign flips constantly and the flight shatters into thousands of segments. */
 const SMOOTHING_SAMPLES = 41;
-/** Segments shorter than this are absorbed into their neighbour. */
-const MIN_SEGMENT_SEC = 20;
+/** Segments shorter than this many ROWS are absorbed into their neighbour. */
+const MIN_SEGMENT_SEC = 100;
 
 function phaseOf(rate: number): VerticalPhase {
   if (!Number.isFinite(rate)) return 'cruise';

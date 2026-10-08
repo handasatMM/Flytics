@@ -73,8 +73,11 @@ export const SAHRON_ROLES: SahronRoleSpec[] = [
     required: true,
     storage: 'Float64',
     core: true,
-    synonyms: ['position.lat[degrees]', 'position.lat', 'positionlat', 'lat', 'latitude'],
-    description: 'מעלות עשרוניות. ייצוא רדיאנים חייב המרה לפני העלייה.',
+    synonyms: [
+      'position.lat[degrees]', 'position.lat[radians]', 'position.lat', 'positionlat',
+      'lat', 'latitude',
+    ],
+    description: 'רדיאנים או מעלות — היחידה נקראת מתוך שם העמודה ומומרת בייבוא.',
   },
   {
     id: 'lon',
@@ -85,7 +88,11 @@ export const SAHRON_ROLES: SahronRoleSpec[] = [
     required: true,
     storage: 'Float64',
     core: true,
-    synonyms: ['position.lon[degrees]', 'position.lon', 'positionlon', 'lon', 'lng', 'longitude'],
+    synonyms: [
+      'position.lon[degrees]', 'position.lon[radians]', 'position.lon', 'positionlon',
+      'lon', 'lng', 'longitude',
+    ],
+    description: 'רדיאנים או מעלות — היחידה נקראת מתוך שם העמודה ומומרת בייבוא.',
   },
   {
     id: 'altitude',
@@ -121,7 +128,11 @@ export const SAHRON_ROLES: SahronRoleSpec[] = [
     storage: 'Float32',
     core: true,
     convert: 'msToKnots',
-    synonyms: ['groundvelocity.speed[meterspersecond]', 'groundvelocity.speed', 'groundspeed', 'gs', 'speed'],
+    // NOT the bare 'speed': the matcher scores a substring hit, and
+    // 'windstatuswindspeeddirectiondegrees' contains it — which mapped the wind
+    // direction column onto ground speed. Same trap as the single-letter 'y'
+    // synonym that claimed latitude in the backend's own registry.
+    synonyms: ['groundvelocity.speed[meterspersecond]', 'groundvelocity.speed', 'groundspeed', 'gs'],
     description: 'המקור במ/ש — מומר לקשר בייבוא.',
   },
 
@@ -193,7 +204,10 @@ export const SAHRON_ROLES: SahronRoleSpec[] = [
     storage: 'Float32',
     core: true,
     convert: 'radToDeg',
-    synonyms: ['windstatus.windspeed.direction[radians]', 'windstatus.windspeed.direction', 'winddirection', 'winddir'],
+    synonyms: [
+      'windstatus.windspeed.direction[radians]', 'windstatus.windspeed.direction[degrees]',
+      'windstatus.windspeed.direction', 'windspeeddirection', 'winddirection', 'winddir',
+    ],
     description: 'המקור ברדיאנים — מומר למעלות בייבוא.',
   },
   {
@@ -220,7 +234,7 @@ export const SAHRON_ROLES: SahronRoleSpec[] = [
     storage: 'Float32',
     core: true,
     convert: 'radToDeg',
-    synonyms: ['attitude.phi[radians]', 'attitude.phi', 'phi', 'roll', 'bank'],
+    synonyms: ['attitude.phi[radians]', 'attitude.phi[degrees]', 'attitude.phi', 'phi', 'roll', 'bank'],
     description: 'המקור ברדיאנים — מומר למעלות בייבוא.',
   },
   {
@@ -233,7 +247,7 @@ export const SAHRON_ROLES: SahronRoleSpec[] = [
     storage: 'Float32',
     core: true,
     convert: 'radToDeg',
-    synonyms: ['attitude.theta[radians]', 'attitude.theta', 'theta', 'pitch'],
+    synonyms: ['attitude.theta[radians]', 'attitude.theta[degrees]', 'attitude.theta', 'theta', 'pitch'],
   },
   {
     id: 'heading',
@@ -245,7 +259,7 @@ export const SAHRON_ROLES: SahronRoleSpec[] = [
     storage: 'Float32',
     core: true,
     convert: 'radToDeg',
-    synonyms: ['attitude.psi[radians]', 'attitude.psi', 'psi', 'heading', 'yaw', 'hdg'],
+    synonyms: ['attitude.psi[radians]', 'attitude.psi[degrees]', 'attitude.psi', 'psi', 'heading', 'yaw', 'hdg'],
   },
   {
     id: 'yawRate',
@@ -257,7 +271,7 @@ export const SAHRON_ROLES: SahronRoleSpec[] = [
     storage: 'Float32',
     core: true,
     convert: 'radToDeg',
-    synonyms: ['psirate[radianspersecond]', 'psirate', 'yawrate', 'headingrate'],
+    synonyms: ['psirate[radianspersecond]', 'psirate[degreespersecond]', 'psirate', 'yawrate', 'headingrate'],
   },
 
   // ---- engine: the part שובל has no equivalent of at all -------------------

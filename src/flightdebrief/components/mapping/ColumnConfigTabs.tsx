@@ -3,6 +3,9 @@ import { DataConnectionCard } from './DataConnectionCard';
 import { ColumnDisplayNamesCard } from './ColumnDisplayNamesCard';
 import { CodebookCard } from './CodebookCard';
 import { fetchSavedProfileSample, profileCsv, profileFromDb } from '../../lib/api';
+import {
+  compactSampleCsv, profileSahronCsvLocally, withSahronRoles,
+} from '../../../sahron/lib/adminProfile';
 import { LogoLoaderInline } from '../../../components/LogoLoader';
 import type { ProfileCsvResponse } from '../../lib/apiTypes';
 import type { PlatformType } from '../../lib/types';
@@ -54,7 +57,10 @@ export function ColumnConfigTabs({ platform, source, tabs, allowRefetch = true }
     setLoadingSaved(true);
     setProfile(null);
     fetchSavedProfileSample(platform)
-      .then((p) => setProfile(p))
+      // A stored sample carries whatever roles the server worked it out
+      // with, which is always שובל's registry. סהרון's screens have to show
+      // סהרון's roles, so the proposals are re-derived on the way in.
+      .then((p) => setProfile(p && platform === 'sahron' ? withSahronRoles(p) : p))
       .catch(() => {
         // No saved sample yet (or it failed to load) is a normal starting
         // state, not an error worth surfacing — the fetch panel below covers
@@ -204,7 +210,20 @@ function CsvFetchPanel({
     setReading(true);
     setError(null);
     try {
-      onProfile(await profileCsv(file, 'auto', platform));
+      if (platform === 'sahron') {
+        // Read in the browser, against סהרון's own registry. Only the head of
+        // the file is touched, so picking a 100 MB export costs no upload.
+        const local = await profileSahronCsvLocally(file);
+        onProfile(local);
+        // Persisted separately, and only as a header row plus the sampled
+        // values, so revisiting this tab — and the dictionaries page, which
+        // never offers a re-read — finds the columns already known. Failing
+        // to save is not worth blocking on: the screen in front of the
+        // operator is already correct.
+        void profileCsv(compactSampleCsv(local), 'auto', platform).catch(() => {});
+      } else {
+        onProfile(await profileCsv(file, 'auto', platform));
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -239,7 +258,7 @@ function CsvFetchPanel({
           )}
           <div className="dc-db-sample-row">
             <input
-              type="file" accept=".csv,text/csv" className="db-input" dir="ltr"
+              type="file" accept=".csv,.xlsx,.xls,.xlsm,text/csv" className="db-input" dir="ltr"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
             <button

@@ -6,35 +6,30 @@ import {
 /**
  * The fuel system.
  *
- * The export carries three independent witnesses to the same quantity: a
- * cumulative litres counter, an instantaneous litres-per-minute flow, and a
- * measured fuel mass. Showing whichever one is read first would hide the most
- * useful thing here — whether they agree. A counter and an integrated flow
- * that disagree by more than measurement noise means one of the two sensors is
- * wrong, and that is worth knowing before anyone plans against either.
+ * The export carries three readings of the same quantity: a cumulative litres
+ * counter, an instantaneous litres-per-minute flow, and a measured fuel mass.
+ * Two of them — the counter and the mass — need no clock, so they are shown
+ * side by side and can still contradict each other, which is the useful thing
+ * here.
+ *
+ * The third cannot be turned into litres on this platform: integrating a
+ * per-minute flow needs elapsed seconds, and סהרון is keyed by row position
+ * because its GPS clock stamps about ten rows with the same second (see
+ * xAxisMode.ts). The flow is therefore shown as what it is — a reading, and
+ * its own mean — rather than converted into a total that would look
+ * comparable with the counter while being out by whatever the sample rate is.
  */
-
-/**
- * How far the two litre figures may differ before the tab flags it, as a
- * fraction of the larger. Trapezoid integration of a sampled flow will never
- * reproduce a counter exactly, so a few percent is expected; a tenth is not.
- */
-const FUEL_AGREEMENT_TOLERANCE = 0.1;
 
 export function FuelSystemTab({ flight }: { flight: SahronFlightBundle }) {
   const { fuelBudget, groups, seriesByRole } = flight.sahron;
   const fuelStats = groups.find((g) => g.group === 'fuel')?.stats ?? [];
   const timeSec = flight.raw.timeSec;
 
-  const { usedFromCounterL, usedFromFlowL, discrepancyL } = fuelBudget;
-  const comparable = usedFromCounterL !== null && usedFromFlowL !== null && discrepancyL !== null;
-  const largest = comparable ? Math.max(Math.abs(usedFromCounterL), Math.abs(usedFromFlowL)) : 0;
-  const disagrees = comparable && largest > 0
-    && Math.abs(discrepancyL) / largest > FUEL_AGREEMENT_TOLERANCE;
+  const { usedFromCounterL } = fuelBudget;
 
   return (
     <div>
-      <SectionTitle hint="שלושה מקורות בלתי-תלויים לאותה כמות. אי-התאמה ביניהם מצביעה על חיישן שגוי">
+      <SectionTitle hint="שני מקורות בלתי-תלויים לאותה כמות. אי-התאמה ביניהם מצביעה על חיישן שגוי. אינטגרל הספיקה אינו מחושב — הוא דורש זמן שחלף, והמודול מתוייק לפי מספר שורה">
         מאזן דלק
       </SectionTitle>
       <TileGrid columns={2}>
@@ -44,23 +39,16 @@ export function FuelSystemTab({ flight }: { flight: SahronFlightBundle }) {
           hint="מונה מצטבר במקור"
         />
         <StatTile
-          label="נצרך לפי אינטגרל הספיקה"
-          value={`${fmt(usedFromFlowL, 2)} L`}
-          hint="מחושב מקריאת הספיקה"
-          warn={disagrees}
+          label="ירידת מסת הדלק"
+          value={`${fmt(fuelBudget.massDropKg, 2)} kg`}
+          hint="נמדד בנפרד מהמונה — עדות שנייה ובלתי-תלויה"
         />
       </TileGrid>
       <TileGrid columns={2}>
         <StatTile
-          label="פער בין המקורות"
-          value={comparable ? `${fmt(discrepancyL, 2)} L` : '—'}
-          hint={disagrees ? 'פער גדול מהצפוי — כדאי לבדוק את החיישנים' : 'בתחום הצפוי'}
-          warn={disagrees}
-        />
-        <StatTile
-          label="ירידת מסת הדלק"
-          value={`${fmt(fuelBudget.massDropKg, 2)} kg`}
-          hint="עד לשקילה — עדות שלישית ובלתי-תלויה"
+          label="ספיקה ממוצעת"
+          value={`${fmt(fuelBudget.meanFlowLPerMin, 3)} L/min`}
+          hint="ממוצע הקריאה עצמה — לא נגזר מזמן"
         />
       </TileGrid>
 

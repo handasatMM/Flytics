@@ -7,6 +7,7 @@ import { DashboardToolbar } from './DashboardToolbar';
 import { DashboardGrid } from './DashboardGrid';
 import { fetchColumnDisplayNames, type ColumnDisplayNames } from '../../../lib/columnDisplayNames';
 import { fetchCodebook, type Codebook } from '../../../lib/columnCodebook';
+import { xAxisModeFor } from '../../../lib/xAxisMode';
 
 type Props = {
   flight: FlightDebriefBundle;
@@ -162,11 +163,13 @@ export function PersonalDashboardTab({ flight, selectedTimeSec, onSelectTime, on
         onClearSelectedTime={onClearSelectedTime}
         flightMinSec={flight.raw.timeSec[0] ?? 0}
         flightMaxSec={flight.raw.timeSec[flight.raw.timeSec.length - 1] ?? 0}
+        xMode={xAxisModeFor(flight)}
         rangeSec={rangeSec}
         onRangeChange={setRangeSec}
       />
       <DashboardGrid
         cards={cards}
+        xMode={xAxisModeFor(flight)}
         layout={layout}
         timeSec={flight.raw.timeSec}
         columnsByName={flight.raw.columnsByName}

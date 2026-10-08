@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { DashboardCardType, DashboardPreset } from './dashboardTypes';
-import { formatClockTime } from '../../../../lib/geo/time';
+import { formatXValue, type XAxisMode } from '../../../lib/xAxisMode';
 import { DashboardTimeRangeSlider } from './DashboardTimeRangeSlider';
 
 function GraphIcon() {
@@ -46,6 +46,7 @@ const ADD_BUTTONS: { type: DashboardCardType; label: string; icon?: () => JSX.El
 export function DashboardToolbar({
   onAddCard, presets, activePresetId, dirty, onSelectPreset, onSave, onSaveAs, onRename, onDelete,
   selectedTimeSec, onClearSelectedTime, flightMinSec, flightMaxSec, rangeSec, onRangeChange,
+  xMode = 'time',
 }: {
   onAddCard: (type: DashboardCardType) => void;
   presets: DashboardPreset[];
@@ -64,6 +65,8 @@ export function DashboardToolbar({
   /** The flight's own first/last timestamp — the range slider's fixed bounds. */
   flightMinSec: number;
   flightMaxSec: number;
+  /** Clock or row position — see xAxisMode.ts. */
+  xMode?: XAxisMode;
   /** null means "whole flight" (the slider's default, both handles at the ends). */
   rangeSec: readonly [number, number] | null;
   onRangeChange: (range: readonly [number, number] | null) => void;
@@ -91,6 +94,7 @@ export function DashboardToolbar({
       {flightMaxSec > flightMinSec && (
         <DashboardTimeRangeSlider
           minSec={flightMinSec} maxSec={flightMaxSec} range={rangeSec} onChange={onRangeChange}
+          xMode={xMode}
         />
       )}
 
@@ -159,7 +163,7 @@ export function DashboardToolbar({
 
       {selectedTimeSec !== null && (
         <div className="dashboard-time-filter-chip">
-          <span>מוצג רגע: {formatClockTime(selectedTimeSec)}</span>
+          <span>מוצג רגע: {formatXValue(xMode, selectedTimeSec)}</span>
           <button type="button" onClick={onClearSelectedTime} title="נקה בחירת זמן — חזרה לתצוגת כל הגיחה">✕</button>
         </div>
       )}
