@@ -4,14 +4,31 @@ import type { EventLogRow } from './eventLog';
 import type { CsvTextEncoding } from '../../lib/csv/encoding';
 
 /**
- * Time-series arrays actually consumed by a chart or the map — plain JSON-safe
- * number arrays, produced by the Python backend for both real imports and
- * demo flights, so both produce/consume the exact same shape.
+ * One numeric time series.
+ *
+ * `number[]` is what the Python backend sends (it arrives as JSON), and what
+ * demo flights build. A typed array is what the client-side סהרון reader
+ * produces (src/lib/csv/streamDsvToColumns.ts): it never materialises row
+ * objects, which is the only way a 700,000-row file fits in a tab at all.
+ *
+ * The two are interchangeable here because every consumer in this app only
+ * ever READS a series — by index, `length`, `slice`, or iteration. Nothing
+ * pushes to one or concatenates them, so there is no behaviour that depends on
+ * which form arrived.
+ */
+import type { NumericSeries } from '../../lib/analysis/stats';
+
+export type { NumericSeries };
+
+/**
+ * Time-series arrays actually consumed by a chart or the map — produced by the
+ * Python backend for real imports and demo flights, and by the סהרון reader in
+ * the browser, so all three produce/consume the exact same shape.
  */
 export type AltitudeSeries = {
   id: string;
   label: string;
-  values: number[];
+  values: NumericSeries;
 };
 
 /** One raw CSV column's values, keyed by its literal original header — the
@@ -19,29 +36,29 @@ export type AltitudeSeries = {
 export type FlightDebriefColumnEntry = {
   kind: 'numeric' | 'string';
   label: string;
-  values: (number | null)[] | string[];
+  values: (number | null)[] | string[] | Float64Array | Float32Array;
 };
 
 export type FlightDebriefRawSeries = {
-  timeSec: number[];
-  lat: number[];
-  lon: number[];
+  timeSec: NumericSeries;
+  lat: NumericSeries;
+  lon: NumericSeries;
   /** Legacy single altitude field — always populated (falls back to whichever
    * source `altitudeSeries` chose as primary), kept for existing consumers. */
-  altitude: number[];
+  altitude: NumericSeries;
   /** Named altitude sources (GPS and/or barometric) — the UI shows a toggle
    * when there's more than one. GPS is always listed first when present: it's
    * the app-wide authoritative height indicator, barometric is the fallback. */
   altitudeSeries: AltitudeSeries[];
-  speedKmh: number[];
+  speedKmh: NumericSeries;
   /** Fuel remaining, in liters — normalized server-side from whichever form
    * the source used (absolute reading, or percentage × tank capacity). */
-  fuelLiters: number[];
-  batteryVoltage: number[];
-  engineTempC: number[];
-  channel1Quality: number[];
-  channel2Quality: number[];
-  channel3Quality: number[];
+  fuelLiters: NumericSeries;
+  batteryVoltage: NumericSeries;
+  engineTempC: NumericSeries;
+  channel1Quality: NumericSeries;
+  channel2Quality: NumericSeries;
+  channel3Quality: NumericSeries;
   /** Every raw CSV column (mapped or not), keyed by its literal original
    * header — feeds the personal-dashboard tab's column picker. */
   columnsByName: Record<string, FlightDebriefColumnEntry>;

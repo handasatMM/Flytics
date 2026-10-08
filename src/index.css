@@ -6721,3 +6721,72 @@ html.splash-handoff .landing-header-logo { opacity: 0 }
 }
 
 .debrief-status-elapsed b { color: #94a3b8; font-weight: 600 }
+
+/* Numeric cells and values in the סהרון tabs. `direction: ltr` stops the bidi
+   algorithm reordering a number and its sign/decimal point inside the RTL
+   layout — the same reason .debrief-results-time needs it — and `text-align`
+   puts the column back where the surrounding RTL table expects it. */
+.sahron-num {
+  direction: ltr;
+  text-align: end;
+  font-variant-numeric: tabular-nums
+}
+
+td.sahron-num {
+  text-align: start
+}
+
+/* Pop-out graph header controls. `.debrief-chart-add-btn` already carries the
+   auto start-margin that pushes the group away from the title, so these two
+   only need to sit beside it. */
+.debrief-chart-rel-btn {
+  background: #16202c;
+  border: 1px solid #243041;
+  color: #94a3b8;
+  border-radius: 0.3125rem;
+  font-size: 0.6875rem;
+  padding: 0.1875rem 0.5rem;
+  cursor: pointer;
+  transition: color .15s, border-color .15s, background-color .15s
+}
+
+.debrief-chart-rel-btn:hover {
+  color: #cbd5e1;
+  border-color: #38506e
+}
+
+.debrief-chart-rel-btn.active {
+  background: #1d3350;
+  border-color: #3b82f6;
+  color: #bfdbfe
+}
+
+.debrief-chart-close-btn {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  font-size: 1.125rem;
+  line-height: 1;
+  padding: 0 0.25rem;
+  cursor: pointer;
+  transition: color .15s
+}
+
+.debrief-chart-close-btn:hover {
+  color: #e2e8f0
+}
+
+/* Leaflet puts its control corners at z-index 1000; the pop-out graph floats
+   over the same map at 500. In RTL the panel sits at its inline-end — the LEFT
+   edge — which is exactly where the zoom control lives, so the control
+   rendered on top of the panel's header and swallowed clicks aimed at it.
+   That went unnoticed while the header held only a title; it bites as soon as
+   there is a button there. Lowering the control layer within this view keeps
+   the panel usable and leaves the zoom buttons working everywhere the panel
+   does not cover. Scoped to the debrief map so no other module's map changes,
+   and left well below the app's modal overlays (z-index 1000) so raising the
+   panel itself is not needed. */
+.debrief-map-area .leaflet-top,
+.debrief-map-area .leaflet-bottom {
+  z-index: 400
+}

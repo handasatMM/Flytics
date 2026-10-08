@@ -1,4 +1,4 @@
-import type { FlightDebriefColumnEntry } from '../../../lib/apiTypes';
+import type { FlightDebriefColumnEntry, NumericSeries } from '../../../lib/apiTypes';
 
 function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
@@ -110,7 +110,7 @@ export function countMatching(col: FlightDebriefColumnEntry, matchValue: string,
 /** Converts a [startSec, endSec] time range into inclusive row indices via
  * `nearestTimeIndex` on each end — the bridge between the slider (seconds)
  * and every aggregation above (row indices). */
-export function rangeSecToIndexRange(timeSec: number[], rangeSec: readonly [number, number] | null): IndexRange {
+export function rangeSecToIndexRange(timeSec: NumericSeries, rangeSec: readonly [number, number] | null): IndexRange {
   if (rangeSec === null || timeSec.length === 0) return null;
   const lo = nearestTimeIndex(timeSec, rangeSec[0]);
   const hi = nearestTimeIndex(timeSec, rangeSec[1]);
@@ -120,7 +120,7 @@ export function rangeSecToIndexRange(timeSec: number[], rangeSec: readonly [numb
 /** Index of the `timeSec` entry closest to `target` (binary search — `timeSec`
  * is always sorted ascending). Used to resolve a click on a graph or the map
  * into "which sample is this" for the personal dashboard's time-filter. */
-export function nearestTimeIndex(timeSec: number[], target: number): number {
+export function nearestTimeIndex(timeSec: NumericSeries, target: number): number {
   let lo = 0;
   let hi = timeSec.length - 1;
   while (lo < hi) {

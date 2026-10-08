@@ -1,4 +1,4 @@
-import type { FlightDebriefColumnEntry } from '../../../../lib/apiTypes';
+import type { FlightDebriefColumnEntry, NumericSeries } from '../../../../lib/apiTypes';
 import type { KpiCardConfig } from '../dashboardTypes';
 import {
   average, minValue, maxValue, lastDefined, firstDefined, sumNumeric, countMatching,
@@ -24,7 +24,7 @@ export function KpiCard({
   selectedTimeSec = null, rangeSec = null,
 }: {
   config: KpiCardConfig;
-  timeSec: number[];
+  timeSec: NumericSeries;
   columnsByName: Record<string, FlightDebriefColumnEntry>;
   displayNames: ColumnDisplayNames;
   /** Admin-defined raw-value -> label translations, by raw column name —

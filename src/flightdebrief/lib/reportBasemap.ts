@@ -165,7 +165,10 @@ export async function renderReportBasemap(
 }
 
 /** The route's bounds, padded slightly so the trail never touches the frame. */
-export function boundsOf(lat: Float64Array | number[], lon: Float64Array | number[]): Bounds | null {
+export function boundsOf(
+  lat: Float64Array | Float32Array | number[],
+  lon: Float64Array | Float32Array | number[],
+): Bounds | null {
   let north = -Infinity; let south = Infinity; let east = -Infinity; let west = Infinity;
   let found = false;
   for (let i = 0; i < lat.length; i++) {

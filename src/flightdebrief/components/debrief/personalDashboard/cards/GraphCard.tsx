@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { StaticChart, downsamplePairs } from '../../../../../components/charts/base';
 import {
-  avgMarkLine, chartGrid, lineSeries, meanOf, multiSeriesTooltip, selectionMarkLine,
-  seriesColor, timeAxis, TIME_SCALE, valueAxis, AXIS_LABEL_COLOR, AXIS_FONT_SIZE,
+  avgMarkLine, chartGrid, lineSeries, meanOf, multiSeriesTooltip, relativeAxis,
+  selectionMarkLine, seriesColor, timeAxis, TIME_SCALE, toRelativePairs, valueAxis,
+  AXIS_LABEL_COLOR, AXIS_FONT_SIZE,
 } from '../../../../lib/chartTheme';
-import type { FlightDebriefColumnEntry } from '../../../../lib/apiTypes';
+import type { FlightDebriefColumnEntry, NumericSeries } from '../../../../lib/apiTypes';
 import type { GraphCardConfig } from '../dashboardTypes';
 import { MissingColumn } from './MissingColumn';
 import { displayName, type ColumnDisplayNames } from '../../../../lib/columnDisplayNames';
@@ -31,9 +32,10 @@ function useMeasuredHeight() {
 /** Styled through the shared chartTheme so a dashboard card, the Flight Info
  * pop-out, and a telemetry strip all read as the same chart. */
 function buildOption(
-  config: GraphCardConfig, timeSec: number[], columnsByName: Record<string, FlightDebriefColumnEntry>,
+  config: GraphCardConfig, timeSec: NumericSeries, columnsByName: Record<string, FlightDebriefColumnEntry>,
   displayNames: ColumnDisplayNames, codebook: Codebook,
   selectedTimeSec: number | null, rangeSec: readonly [number, number] | null,
+  relative: boolean,
 ) {
   const isSingle = config.columns.length === 1;
   const times = Float64Array.from(timeSec, (t) => t * TIME_SCALE);
@@ -46,12 +48,20 @@ function buildOption(
     // one per series, but its `data` array can mix a horizontal (yAxis) entry
     // with a vertical (xAxis) one freely. Attached to the first series only;
     // a markLine draws across the whole plot regardless of which series owns it.
+    // The average line is suppressed in relative mode: it is drawn at a real
+    // value, and the axis is no longer in real values, so it would sit at an
+    // arbitrary height. The selection marker is vertical and unaffected.
     const markLineData = [
-      ...(isSingle ? avgMarkLine(meanOf(values))?.data ?? [] : []),
+      ...(isSingle && !relative ? avgMarkLine(meanOf(values))?.data ?? [] : []),
       ...(i === 0 ? selectionMarkLine(selectionMs)?.data ?? [] : []),
     ];
+    const pairs = downsamplePairs(times, values);
     return {
-      ...lineSeries({ name: displayName(displayNames, col), color, data: downsamplePairs(times, values) }),
+      ...lineSeries({
+        name: displayName(displayNames, col),
+        color,
+        data: (relative ? toRelativePairs(pairs) : pairs) as [number, number][],
+      }),
       // A lone series reads well as a wash under its own line; several series
       // skip the fill so overlapping washes don't muddy the comparison.
       ...(isSingle ? { areaStyle: { color, opacity: 0.1 } } : {}),
@@ -68,7 +78,9 @@ function buildOption(
   // meaningful with one series: two differently-coded columns sharing an
   // axis would have their ticks collide.
   const singleColumn = isSingle ? config.columns[0] : undefined;
-  const singleCodebook = singleColumn ? codebook[singleColumn] : undefined;
+  // A dictionary labels the axis with what each raw value MEANS, which only
+  // makes sense while the axis still shows raw values.
+  const singleCodebook = relative ? undefined : (singleColumn ? codebook[singleColumn] : undefined);
   const yAxis = singleCodebook
     ? valueAxis({
       axisLabel: {
@@ -76,7 +88,7 @@ function buildOption(
         formatter: (v: number) => translateValue(codebook, singleColumn!, v),
       },
     })
-    : valueAxis();
+    : (relative ? relativeAxis() : valueAxis());
 
   return {
     grid: chartGrid(isSingle ? 0 : 1),
@@ -107,7 +119,7 @@ export function GraphCard({
   selectedTimeSec = null, rangeSec = null, onSelectTime,
 }: {
   config: GraphCardConfig;
-  timeSec: number[];
+  timeSec: NumericSeries;
   columnsByName: Record<string, FlightDebriefColumnEntry>;
   displayNames: ColumnDisplayNames;
   /** Admin-defined raw-value -> label translations, by raw column name —
@@ -142,7 +154,10 @@ export function GraphCard({
     content = (
       <StaticChart
         height={height}
-        option={buildOption(config, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, rangeSec)}
+        option={buildOption(
+          config, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, rangeSec,
+          config.relative ?? false,
+        )}
         notMerge
         onPointClick={onSelectTime ? (xMs) => onSelectTime(xMs / TIME_SCALE) : undefined}
       />

@@ -4,7 +4,7 @@ import { renderReportBasemap, renderWmsBasemap, boundsOf } from './reportBasemap
 import { fetchMapConfig } from '../../lib/mapConfig';
 import { wmsGetMapUrl } from '../../lib/mapWmsLayer';
 import { resolveTileConfig } from '../components/map/StaticMapCanvas';
-import type { FlightDebriefBundle, FlightDebriefColumnEntry } from './apiTypes';
+import type { FlightDebriefBundle, FlightDebriefColumnEntry, NumericSeries } from './apiTypes';
 import type { CommsSubTab } from '../components/debrief/CommsTab';
 import { buildCommsBlankSet, buildCommsDotColors, buildRouteSegments } from '../components/map/StaticMapCanvas';
 import type { DashboardCard, KpiCardConfig } from '../components/debrief/personalDashboard/dashboardTypes';
@@ -320,7 +320,7 @@ export type ReportProjection = (lat: number, lon: number) => { x: number; y: num
 let projectionCache: { key: unknown; points: RoutePoint[] } | null = null;
 
 function projectRoute(
-  project: ReportProjection, lat: number[], lon: number[], key: unknown,
+  project: ReportProjection, lat: NumericSeries, lon: NumericSeries, key: unknown,
 ): RoutePoint[] {
   // Keyed on the projection itself: four comms trails share one basemap and
   // one projection, so the route is projected once and reused for all of them.

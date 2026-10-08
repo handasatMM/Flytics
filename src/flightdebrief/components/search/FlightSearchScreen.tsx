@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useFlightDebriefStore } from '../../features/aircraft/store';
-import { importFlightsFromCsv, loadFlightFromDb, searchFlights } from '../../lib/api';
+import { loadFlightFromDb, searchFlights } from '../../lib/api';
+import { importSahronCsv } from '../../../sahron/features/upload/importer';
 import { StaticMapCanvas } from '../map/StaticMapCanvas';
 import { AiExploreButton } from '../AiExploreButton';
 import { LogoLoaderInline } from '../../../components/LogoLoader';
@@ -78,11 +79,11 @@ export function FlightSearchScreen({
    * describes one search run, not the selection the rest of the app shares. */
   const [truncatedAt, setTruncatedAt] = useState<number | null>(null);
 
-  // סהרון has no database connection — it loads a flight by uploading a CSV
-  // (or Excel, converted client-side — see importFlightsFromCsv) directly,
-  // the same one-time action as every other platform's "load" step, just
-  // skipping the search-by-date-range-and-tail step entirely since the file
-  // itself IS the flight.
+  // סהרון has no database connection — a flight is a file the operator picks,
+  // read in the browser (see sahron/features/upload/importer.ts) rather than
+  // uploaded anywhere. The same one-time action as every other platform's
+  // "load" step, just skipping the search-by-date-range-and-tail step entirely
+  // since the file itself IS the flight.
   const isCsvPlatform = platformType === 'sahron';
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
@@ -130,20 +131,32 @@ export function FlightSearchScreen({
     }
   }, [blocker, fromDate, toDate, tailNumber, platformType, isCsvPlatform, setRows]);
 
-  /** סהרון's whole "load a flight" step: the uploaded file goes straight
-   * through the same import pipeline any CSV/Excel upload always has (see
-   * import_route.py) — no search step, since the file itself is the flight.
-   * Uses whatever mapping is saved for "sahron" (see PlatformMappingPage's
-   * admin tab); the backend falls back to auto-matching if none is saved yet. */
+  /**
+   * סהרון's whole "load a flight" step — and it never leaves the browser.
+   *
+   * The file the operator just picked is already in the page. The previous
+   * version uploaded it to the pod so the pod could parse it, compute the
+   * stats and send a larger payload back; for a 700,000-row export that is
+   * ~100 MB up against a 200 MB cap, a parse needing roughly twice the memory
+   * the pod is allowed, and a bigger download than the upload. Reading it
+   * where it already sits replaces all of that (see sahron/features/upload).
+   *
+   * שובל still goes through the pod on `handleOpenRow` below, because its data
+   * comes from the datalake and there is no local file to read.
+   */
   const handleImportCsv = useCallback(async () => {
     if (!csvFile) return;
     setImporting(true);
-    // One id per load, handed to both the server and the loading screen, so
-    // the screen can ask the server which stage this particular load is in.
+    // No server is involved, so this id is only the loading screen's handle on
+    // this particular load; the worker publishes its real position directly
+    // (see sahron/lib/importProgress.ts).
     const loadId = crypto.randomUUID();
     onLoadStart('file', loadId);
     try {
-      const result = await importFlightsFromCsv(csvFile, 'auto', 'sahron', undefined, loadId);
+      const result = await importSahronCsv(csvFile);
+      // null means the operator closed the mapping dialog — a cancellation,
+      // not a failure, so it goes back to the search screen without an error.
+      if (!result) { onBack(); return; }
       if (result.flights.length === 0) throw new Error('לא נמצאו גיחות בקובץ.');
       for (const flight of result.flights) addFlight(flight);
       onLoadSuccess(result.flights.map((f) => f.id));
@@ -152,7 +165,7 @@ export function FlightSearchScreen({
     } finally {
       setImporting(false);
     }
-  }, [csvFile, addFlight, onLoadStart, onLoadSuccess, onLoadError]);
+  }, [csvFile, addFlight, onLoadStart, onLoadSuccess, onLoadError, onBack]);
 
   // Reruns the search automatically when this screen mounts with filters
   // already filled in — which only happens after returning from a debriefed

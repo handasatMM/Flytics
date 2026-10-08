@@ -269,7 +269,28 @@ function mergeDefaults(opt: EChartsOption): EChartsOption {
 /**
  * Stride-based downsampling for display only. Raw values preserved.
  * Returns pairs [x, y] suitable for ECharts data arrays.
+ *
+ * Within each stride bucket this takes the first sample that actually HAS a
+ * value, rather than whatever sits at the bucket's first index. On a densely
+ * populated column those are the same sample and nothing changes. On a sparse
+ * one — a column that only reports when its value changes, which is common in
+ * these telemetry exports — they are very different: taking the first index
+ * blindly means most kept points are gaps, consecutive kept points are almost
+ * never both real, and since ECharts only draws a segment between two real
+ * points, the series renders as an empty chart despite being full of data.
+ *
+ * A bucket with no value at all still emits one gap, so a genuine outage
+ * breaks the line instead of being bridged by a segment across data that was
+ * never recorded.
  */
+/**
+ * How many times its own average sample spacing a column may skip before the
+ * line is cut. Four keeps an isolated dropped sample from shattering a trace,
+ * while still cutting anything long enough to be a real stretch of missing
+ * data — about a second on a 4 Hz feed.
+ */
+const GAP_FACTOR = 4;
+
 export function downsamplePairs(
   x: Float64Array | Float32Array | number[],
   y: Float64Array | Float32Array | number[],
@@ -281,9 +302,50 @@ export function downsamplePairs(
     for (let i = 0; i < n; i++) out[i] = [x[i], y[i]];
     return out;
   }
-  const stride = Math.ceil(n / target);
+  // The stride counts REAL samples, not rows. Striding by row index assumes
+  // the column is populated on every row; when it is not, a column with fewer
+  // real samples than the target still has most of them thrown away, and what
+  // survives renders as a dashed line that reads as data loss rather than as
+  // the sparse-but-complete series it is.
+  let finite = 0;
+  for (let i = 0; i < n; i++) {
+    if (Number.isFinite(x[i]) && Number.isFinite(y[i])) finite++;
+  }
+  if (finite === 0) return [];
+
+  const stride = Math.max(1, Math.ceil(finite / target));
+
+  // A hole is judged against the column's OWN average spacing between real
+  // samples, never against the display stride. Measuring it against the stride
+  // made the threshold depend on how many points the chart happened to be
+  // drawing: on a densely populated 700k-row column the stride is ~175 rows,
+  // so any outage shorter than ~700 rows counted as "normal spacing" and the
+  // line was drawn straight across it. On a 0/1 state column that produced a
+  // diagonal sweep between 0 and 1 over a stretch where nothing was recorded
+  // at all — the chart's most confident-looking line being its least real one.
+  const sampleSpacing = n / finite;
+  const gapThreshold = Math.max(2, sampleSpacing * GAP_FACTOR);
+
   const out: [number, number][] = [];
-  for (let i = 0; i < n; i += stride) out.push([x[i], y[i]]);
-  if (n > 0 && out[out.length - 1][0] !== x[n - 1]) out.push([x[n - 1], y[n - 1]]);
+  let sinceKept = 0;
+  let prevFiniteIdx = -1;
+  let pendingGapIdx = -1;
+  for (let i = 0; i < n; i++) {
+    if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) continue;
+    // Detected across consecutive RAW samples, so a hole is still found when
+    // the points on either side of it are the ones thinning drops.
+    if (prevFiniteIdx >= 0 && i - prevFiniteIdx > gapThreshold) {
+      // The middle of the hole, so the break is drawn across the span that is
+      // actually missing rather than at its edge.
+      pendingGapIdx = (prevFiniteIdx + i) >> 1;
+    }
+    prevFiniteIdx = i;
+
+    if (sinceKept > 0 && sinceKept < stride) { sinceKept++; continue; }
+    sinceKept = 1;
+    if (pendingGapIdx >= 0 && out.length > 0) out.push([x[pendingGapIdx], NaN]);
+    pendingGapIdx = -1;
+    out.push([x[i], y[i]]);
+  }
   return out;
 }

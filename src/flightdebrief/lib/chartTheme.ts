@@ -97,6 +97,57 @@ export function lineSeries(spec: {
 }
 
 /** Tooltip showing the full timestamp and every series at that instant. */
+/**
+ * A point in "relative" mode: [x, 0..100 within this series' own range, the
+ * real value]. The third element is what the tooltip reports, so switching to
+ * relative changes what the chart SHOWS without changing what it SAYS.
+ */
+export type RelativePoint = [number, number, number];
+
+/** The axis every relative series shares. */
+export const RELATIVE_AXIS_MAX = 100;
+
+/**
+ * Rescales a series to 0..100 of its own observed range.
+ *
+ * Without this, two series of different magnitude cannot be compared on one
+ * axis at all: an RPM trace in the thousands and a 0/1 state flag plotted
+ * together leave the flag as an invisible line along the bottom. Giving each
+ * series its own axis is the other way out, and it is worse — two scales
+ * invite reading a crossing between the lines as meaningful when it is an
+ * artefact of the scaling. Rescaling both to their own range is honest about
+ * what it is: shape compared with shape, with the real numbers still in the
+ * tooltip.
+ *
+ * A series that never changes maps to the middle of the axis rather than to
+ * 0 or 100, since neither "lowest" nor "highest" is true of a constant.
+ */
+export function toRelativePairs(pairs: [number, number][]): RelativePoint[] {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const [, value] of pairs) {
+    if (!Number.isFinite(value)) continue;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  if (!Number.isFinite(min)) return pairs.map(([x, v]) => [x, NaN, v]);
+  const span = max - min;
+  return pairs.map(([x, value]) => {
+    if (!Number.isFinite(value)) return [x, NaN, value];
+    const scaled = span > 0 ? ((value - min) / span) * RELATIVE_AXIS_MAX : RELATIVE_AXIS_MAX / 2;
+    return [x, scaled, value];
+  });
+}
+
+/** The 0..100 axis relative mode plots against. */
+export const relativeAxis = () => valueAxis({
+  min: 0,
+  max: RELATIVE_AXIS_MAX,
+  name: 'יחסי %',
+  nameTextStyle: { color: AXIS_LABEL_COLOR, fontSize: 9 },
+  axisLabel: { color: AXIS_LABEL_COLOR, fontSize: AXIS_FONT_SIZE, formatter: (v: number) => `${v}%` },
+});
+
 export function multiSeriesTooltip(unitByName: Record<string, string | undefined>) {
   return {
     trigger: 'axis' as const,
@@ -110,7 +161,8 @@ export function multiSeriesTooltip(unitByName: Record<string, string | undefined
     axisPointer: { type: 'line' as const, lineStyle: { color: AXIS_LABEL_COLOR } },
     formatter: (params: unknown) => {
       const list = (Array.isArray(params) ? params : [params]) as {
-        value?: [number, number]; seriesName?: string; color?: string; axisValue?: number;
+        value?: [number, number] | RelativePoint;
+        seriesName?: string; color?: string; axisValue?: number;
       }[];
       if (!list.length) return '';
       // axisValue is set even where a series has no reading, so the header
@@ -123,7 +175,11 @@ export function multiSeriesTooltip(unitByName: Record<string, string | undefined
       // it was answering a different question than the one the chart asked,
       // and left a stretch of missing data with no tooltip at all.
       const rows = list.map((p) => {
-        const raw = p.value?.[1];
+        // In relative mode the plotted height is a percentage of the series'
+        // own range; the third element carries what was actually measured, and
+        // that is what the tooltip must report. Plain pairs have no third
+        // element, so this falls through to the plotted value unchanged.
+        const raw = p.value?.[2] ?? p.value?.[1];
         const has = raw !== undefined && Number.isFinite(Number(raw));
         const unit = unitByName[p.seriesName ?? ''];
         const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;`

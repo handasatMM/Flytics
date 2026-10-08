@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import GridLayout from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
-import type { FlightDebriefColumnEntry } from '../../../lib/apiTypes';
+import type { FlightDebriefColumnEntry, NumericSeries } from '../../../lib/apiTypes';
 import type { DashboardCard, DashboardLayoutItem } from './dashboardTypes';
 import { GRID_COLS } from './dashboardTypes';
 import { CardConfigEditor } from './cards/CardConfigEditor';
@@ -34,11 +34,21 @@ function CloseIcon() {
   );
 }
 
+/** Two bars levelled to the same height — the point of relative mode. */
+function RelativeIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4 13V6M8 13V3M12 13V8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M2 14h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity=".5" />
+    </svg>
+  );
+}
+
 function CardBody({
   card, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, rangeSec, onSelectTime,
 }: {
   card: DashboardCard;
-  timeSec: number[];
+  timeSec: NumericSeries;
   columnsByName: Record<string, FlightDebriefColumnEntry>;
   displayNames: ColumnDisplayNames;
   codebook: Codebook;
@@ -81,7 +91,7 @@ export function DashboardGrid({
 }: {
   cards: DashboardCard[];
   layout: DashboardLayoutItem[];
-  timeSec: number[];
+  timeSec: NumericSeries;
   columnsByName: Record<string, FlightDebriefColumnEntry>;
   displayNames: ColumnDisplayNames;
   /** Admin-defined raw-value -> label translations, by raw column name. */
@@ -135,6 +145,19 @@ export function DashboardGrid({
               <div className="dashboard-card-header">
                 <span className="dashboard-card-title dashboard-card-drag-handle" dir="rtl">{card.title}</span>
                 <span className="dashboard-card-header-actions">
+                  {card.type === 'graph' && (
+                    <button
+                      type="button"
+                      className={`dashboard-card-config-btn${card.relative ? ' active' : ''}`}
+                      onClick={() => onCardChange({ ...card, relative: !card.relative })}
+                      title={card.relative
+                        ? 'הצג ערכים אמיתיים'
+                        : 'הצג יחסית — כל סדרה מתוחה לטווח שלה, כדי שסדרות בסדרי גודל שונים ייראו יחד'}
+                      aria-pressed={card.relative ?? false}
+                    >
+                      <RelativeIcon />
+                    </button>
+                  )}
                   <button type="button" className="dashboard-card-config-btn" onClick={() => onToggleEdit(card.id)} title="הגדרות"><GearIcon /></button>
                   <button type="button" className="dashboard-card-remove-btn" onClick={() => onRemoveCard(card.id)} title="הסר"><CloseIcon /></button>
                 </span>

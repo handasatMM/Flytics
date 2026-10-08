@@ -8,7 +8,14 @@ type DashboardCardBase = {
   title: string;
 };
 
-export type GraphCardConfig = DashboardCardBase & { type: 'graph'; columns: string[] };
+export type GraphCardConfig = DashboardCardBase & {
+  type: 'graph';
+  columns: string[];
+  /** Plot each series rescaled to its own range instead of its real values,
+   * so columns of wildly different magnitude stay comparable on one axis.
+   * Optional: a preset saved before this existed simply reads as off. */
+  relative?: boolean;
+};
 export type TableCardConfig = DashboardCardBase & { type: 'table'; columns: string[] };
 /** `matchValue` is only used when `aggregation === 'count'` — the value to
  * count occurrences of within `column` (e.g. column="link1_loss_rpt",

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { FlightDebriefColumnEntry } from '../../../../lib/apiTypes';
+import type { FlightDebriefColumnEntry, NumericSeries } from '../../../../lib/apiTypes';
 import type { TableCardConfig } from '../dashboardTypes';
 import { nearestTimeIndex, rangeSecToIndexRange } from '../dashboardAggregations';
 import { MissingColumn } from './MissingColumn';
@@ -20,7 +20,7 @@ export function TableCard({
   selectedTimeSec = null, rangeSec = null,
 }: {
   config: TableCardConfig;
-  timeSec: number[];
+  timeSec: NumericSeries;
   columnsByName: Record<string, FlightDebriefColumnEntry>;
   displayNames: ColumnDisplayNames;
   /** Admin-defined raw-value -> label translations, by raw column name — a

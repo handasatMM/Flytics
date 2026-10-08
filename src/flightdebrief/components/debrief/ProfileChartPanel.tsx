@@ -3,9 +3,10 @@ import { StaticChart, downsamplePairs } from '../../../components/charts/base';
 import { ColumnPickerMulti } from './personalDashboard/cards/ColumnPicker';
 import {
   avgMarkLine, axisBoundsFor, chartGrid, lineSeries, meanOf, multiSeriesTooltip,
-  seriesColor, timeAxis, TIME_SCALE, valueAxis, AXIS_LABEL_COLOR,
+  relativeAxis, seriesColor, timeAxis, TIME_SCALE, toRelativePairs, valueAxis,
+  AXIS_LABEL_COLOR,
 } from '../../lib/chartTheme';
-import type { FlightDebriefBundle } from '../../lib/apiTypes';
+import type { FlightDebriefBundle, NumericSeries } from '../../lib/apiTypes';
 import type { ChartMetric } from './chartKinds';
 import { displayName, fetchColumnDisplayNames, type ColumnDisplayNames } from '../../lib/columnDisplayNames';
 
@@ -21,7 +22,7 @@ type BuiltInSeries = {
   metric: ChartMetric;
   name: string;
   unit: string;
-  values?: number[];
+  values?: NumericSeries;
   pairs?: [number, number][];
 };
 
@@ -35,6 +36,8 @@ type Props = {
   onChangeExtraColumns: (columns: string[]) => void;
   altitudeSourceId?: string;
   onSelectAltitudeSource: (id: string) => void;
+  /** Closes the panel outright, by clearing everything it is plotting. */
+  onClose: () => void;
 };
 
 /**
@@ -49,9 +52,12 @@ type Props = {
  */
 export function ProfileChartPanel({
   flight, metrics, onToggleMetric, extraColumns, onChangeExtraColumns,
-  altitudeSourceId, onSelectAltitudeSource,
+  altitudeSourceId, onSelectAltitudeSource, onClose,
 }: Props) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Not persisted: this is a way of looking at the chart for a moment, not a
+  // property of the flight.
+  const [relative, setRelative] = useState(false);
   const [names, setNames] = useState<ColumnDisplayNames>({});
   useEffect(() => {
     fetchColumnDisplayNames(flight.meta.platformType ?? 'rotary').then(setNames);
@@ -102,12 +108,15 @@ export function ProfileChartPanel({
   );
 
   const option = useMemo(() => {
-    const times = Float64Array.from(flight.raw.timeSec, (t) => t * TIME_SCALE);
+    // The annotation is needed because `timeSec` is now a union of array kinds
+    // (see NumericSeries) and `Float64Array.from` cannot infer the element type
+    // across it.
+    const times = Float64Array.from(flight.raw.timeSec as ArrayLike<number>, (t: number) => t * TIME_SCALE);
 
     // Normalized to [timeMs, value] pairs here so everything downstream —
     // axes, tooltip, average line — treats every series identically regardless
     // of which form it arrived in.
-    const specs: { name: string; unit?: string; data: [number, number][]; values?: number[] }[] = [
+    const specs: { name: string; unit?: string; data: [number, number][]; values?: NumericSeries }[] = [
       ...active.map((s) => ({
         name: s.name,
         unit: s.unit,
@@ -123,7 +132,12 @@ export function ProfileChartPanel({
     const unitByName: Record<string, string | undefined> = {};
     for (const s of specs) unitByName[s.name] = s.unit;
 
-    const yAxis = specs.map((s, i) => valueAxis({
+    // Relative mode collapses the stack of per-series axes into one. That is
+    // the real gain, not just a rescale: with its own axis per series, two
+    // traces can be made to cross anywhere at all by the independent scaling,
+    // so where they meet means nothing. On a shared 0..100 axis the comparison
+    // is between shapes, and the tooltip still reports the real numbers.
+    const yAxis = relative ? [relativeAxis()] : specs.map((s, i) => valueAxis({
       name: s.unit,
       nameTextStyle: { color: AXIS_LABEL_COLOR, fontSize: 9 },
       position: i % 2 === 0 ? 'left' : 'right',
@@ -140,13 +154,15 @@ export function ProfileChartPanel({
       ...lineSeries({
         name: s.name,
         color: seriesColor(i),
-        data: s.data,
-        yAxisIndex: i,
+        data: (relative ? toRelativePairs(s.data) : s.data) as [number, number][],
+        yAxisIndex: relative ? 0 : i,
       }),
       // Only meaningful with one series on screen — with several, a stack of
       // dashed lines is noise rather than a reference. Averaged over the
       // plotted points when the raw values aren't separately available.
-      ...(specs.length === 1
+      // Suppressed in relative mode, where it would be drawn at a real value
+      // against an axis that no longer carries real values.
+      ...(specs.length === 1 && !relative
         ? { markLine: avgMarkLine(meanOf(s.values ?? s.data.map(([, y]) => y))) }
         : {}),
     }));
@@ -162,7 +178,7 @@ export function ProfileChartPanel({
         : {}),
       series,
     };
-  }, [flight, active, plottableExtras, names]);
+  }, [flight, active, plottableExtras, names, relative]);
 
   const title = [...active.map((s) => s.name), ...plottableExtras.map((c) => displayName(names, c))].join(' · ') || 'גרף';
   const totalSeries = active.length + plottableExtras.length;
@@ -177,6 +193,26 @@ export function ProfileChartPanel({
           onClick={() => setPickerOpen((v) => !v)}
         >
           {pickerOpen ? 'סגור' : '+ הוסף עמודה'}
+        </button>
+        <button
+          type="button"
+          className={`debrief-chart-rel-btn ${relative ? 'active' : ''}`}
+          onClick={() => setRelative((v) => !v)}
+          aria-pressed={relative}
+          title={relative
+            ? 'הצג ערכים אמיתיים'
+            : 'הצג יחסית — כל סדרה מתוחה לטווח שלה, כדי שסדרות בסדרי גודל שונים ייראו יחד'}
+        >
+          יחסי
+        </button>
+        <button
+          type="button"
+          className="debrief-chart-close-btn"
+          onClick={onClose}
+          title="סגור את הגרף"
+          aria-label="סגור את הגרף"
+        >
+          ×
         </button>
       </div>
 

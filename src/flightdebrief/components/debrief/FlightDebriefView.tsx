@@ -14,6 +14,11 @@ import { EventLogTab } from './EventLogTab';
 import { CommsTab } from './CommsTab';
 import type { CommsSubTab } from './CommsTab';
 import { PersonalDashboardTab } from './personalDashboard/PersonalDashboardTab';
+import { isSahronFlight } from '../../../sahron/lib/types';
+import { EngineTab } from '../../../sahron/components/EngineTab';
+import { FuelSystemTab } from '../../../sahron/components/FuelSystemTab';
+import { MassBalanceTab } from '../../../sahron/components/MassBalanceTab';
+import { AirDataTab } from '../../../sahron/components/AirDataTab';
 import { ProfileChartPanel } from './ProfileChartPanel';
 import type { ChartMetric } from './chartKinds';
 import { DictionaryButton } from '../DictionaryButton';
@@ -25,7 +30,10 @@ function optional(value: number | null | undefined, digits: number, unit: string
   return `${value.toFixed(digits)} ${unit}`;
 }
 
-type Tab = 'overview' | 'eventlog' | 'comms' | 'navigation' | 'maatadim' | 'personaldashboard';
+type Tab =
+  | 'overview' | 'eventlog' | 'comms' | 'navigation' | 'maatadim' | 'personaldashboard'
+  // סהרון only — see SAHRON_TABS below.
+  | 'engine' | 'fuelsystem' | 'massbalance' | 'airdata';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'נתוני גיחה' },
@@ -33,6 +41,30 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'comms', label: 'תקשורת' },
   { id: 'navigation', label: 'ניווט' },
   { id: 'maatadim', label: 'מטע"דים' },
+  { id: 'personaldashboard', label: 'דאשבורד אישי' },
+];
+
+/**
+ * סהרון's tabs, which are not שובל's.
+ *
+ * The comms tabs are dropped rather than shown empty: the סהרון export has no
+ * channel-quality, link-loss or satellite columns at all, so "תקשורת" could
+ * only ever display zeros, and a zero reads as a measurement. The same goes
+ * for מטע"דים and ניווט, which are placeholders for שובל and have no סהרון
+ * content pending either.
+ *
+ * In their place are the four subjects this source does carry in depth and
+ * שובל has no columns for — the engine, the fuel system, weight and balance,
+ * and air data. See src/sahron/lib/schema/roles.ts for the column mapping
+ * these rest on.
+ */
+const SAHRON_TABS: { id: Tab; label: string }[] = [
+  { id: 'overview', label: 'נתוני גיחה' },
+  { id: 'eventlog', label: 'לוג אירועים' },
+  { id: 'engine', label: 'מנוע' },
+  { id: 'fuelsystem', label: 'מערכת דלק' },
+  { id: 'airdata', label: 'אוויר ורוח' },
+  { id: 'massbalance', label: 'משקל ומאזן' },
   { id: 'personaldashboard', label: 'דאשבורד אישי' },
 ];
 
@@ -54,6 +86,10 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
 }: Props) {
   const [tab, setTab] = useState<Tab>('overview');
   const [commsSubTab, setCommsSubTab] = useState<CommsSubTab>('main');
+  // A סהרון flight carries its own analysis and so gets its own tab set; every
+  // other platform is unaffected.
+  const sahron = isSahronFlight(flight) ? flight : null;
+  const tabs = sahron ? SAHRON_TABS : TABS;
   const [profileMetrics, setProfileMetrics] = useState<Set<ChartMetric>>(new Set());
   // Raw columns the user added to the pop-out graph on top of the tile metrics.
   const [chartExtraColumns, setChartExtraColumns] = useState<string[]>([]);
@@ -293,12 +329,16 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
             onChangeExtraColumns={setChartExtraColumns}
             altitudeSourceId={altitudeSourceId}
             onSelectAltitudeSource={setAltitudeSourceId}
+            // The panel is visible precisely while it has something to draw,
+            // so closing it means dropping what it is drawing. A tile click
+            // brings it straight back.
+            onClose={() => { setProfileMetrics(new Set()); setChartExtraColumns([]); }}
           />
         )}
 
         <div className={`debrief-tab-panel${tab === 'personaldashboard' ? ' wide' : ''}`}>
           <div className="dialog-tabs">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <button
                 key={t.id}
                 type="button"
@@ -492,6 +532,14 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
               onSelectTime={setSelectedTimeSec}
               onClearSelectedTime={() => setSelectedTimeSec(null)}
             />
+          ) : sahron && tab === 'engine' ? (
+            <EngineTab flight={sahron} />
+          ) : sahron && tab === 'fuelsystem' ? (
+            <FuelSystemTab flight={sahron} />
+          ) : sahron && tab === 'airdata' ? (
+            <AirDataTab flight={sahron} />
+          ) : sahron && tab === 'massbalance' ? (
+            <MassBalanceTab flight={sahron} />
           ) : (
             <div className="debrief-tab-placeholder">בבנייה</div>
           )}
