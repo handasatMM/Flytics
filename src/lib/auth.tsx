@@ -76,15 +76,27 @@ type AuthContextValue = AuthState & {
    *
    * Call it when entering somewhere that behaves differently for a known
    * person. Does nothing when SSO is not configured, when someone is already
-   * signed in, or when it has already been tried in this browser tab — a
-   * provider that says no must be asked once, not on every mount.
+   * signed in, or when an attempt is already outstanding for this visit.
    */
   trySilentSignIn: () => void;
+  /**
+   * Arms the next `trySilentSignIn`.
+   *
+   * The attempt is guarded because it RELOADS THE PAGE back into the place it
+   * was called from: without a guard, a provider that declines would redirect,
+   * return, be asked again, and redirect again, forever. The guard therefore
+   * cannot simply be dropped to re-authenticate more often — it has to be
+   * released somewhere the post-redirect landing never passes through, which
+   * is the landing page. Each genuine entry into a module then gets exactly
+   * one attempt, and the return leg of that attempt gets none.
+   */
+  resetSilentSignIn: () => void;
 };
 
-/** One silent attempt per tab. Survives the full-page redirect the attempt
- * itself causes, which a React ref would not, and is deliberately NOT
- * localStorage: a new tab tomorrow should try again. */
+/** Marks an outstanding silent attempt. Survives the full-page redirect the
+ * attempt itself causes, which a React ref would not, and is deliberately NOT
+ * localStorage: a new tab tomorrow should try again. Cleared on the landing
+ * page, so re-entering a module asks the provider again. */
 const SILENT_TRIED_KEY = 'flytics.silentSignInTried';
 
 function silentAlreadyTried(): boolean {
@@ -201,6 +213,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { cancelled = true; };
   }, [refresh]);
 
+  const resetSilentSignIn = useCallback(() => {
+    try { window.sessionStorage.removeItem(SILENT_TRIED_KEY); } catch { /* see silentAlreadyTried */ }
+  }, []);
+
   const trySilentSignIn = useCallback(() => {
     if (!state.ssoConfigured || state.authenticated || silentAlreadyTried()) return;
     markSilentTried();
@@ -230,8 +246,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ ...state, loading, exchangeError, refresh, signIn, signOut, trySilentSignIn }),
-    [state, loading, exchangeError, refresh, signIn, signOut, trySilentSignIn],
+    () => ({
+      ...state, loading, exchangeError, refresh, signIn, signOut,
+      trySilentSignIn, resetSilentSignIn,
+    }),
+    [state, loading, exchangeError, refresh, signIn, signOut, trySilentSignIn, resetSilentSignIn],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

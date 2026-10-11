@@ -8,6 +8,7 @@ import { AdminPage } from './admin/AdminPage';
 import { SplashScreen } from './components/SplashScreen';
 import { fetchSplashEnabled } from './flightdebrief/lib/api';
 import { initAnalytics, trackScreen } from './lib/matomoTracker';
+import { useAuth } from './lib/auth';
 
 // Hash-based routing (no router dependency needed for 4 screens) — keeps the choice
 // refresh-safe and back/forward-button friendly without adding react-router.
@@ -170,6 +171,15 @@ export default function App() {
     setAdmin(false);
     setChoice(readChoiceFromHash());
   };
+
+  // Standing on the landing page arms the next silent sign-in, so entering a
+  // module asks the provider again rather than once per tab. It is released
+  // HERE specifically because the return leg of an attempt lands straight on
+  // the module's own hash and never renders this screen — which is what stops
+  // a declined attempt from redirecting in a loop.
+  const { resetSilentSignIn } = useAuth();
+  const onLanding = !admin && choice === null;
+  useEffect(() => { if (onLanding) resetSilentSignIn(); }, [onLanding, resetSilentSignIn]);
 
   const screen = admin ? <AdminPage onExit={exitAdmin} />
     : choice === 'satcom' ? <SatelliteCommsApp onBack={backToLanding} />
