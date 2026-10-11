@@ -8,6 +8,7 @@ import { fetchColumnMapping, fetchColumnThresholds } from '../../../flightdebrie
 import { toCsvFile } from '../../../flightdebrief/lib/excelToCsv';
 import type { RoleBounds } from '../../../flightdebrief/lib/apiTypes';
 import { SAHRON_ROLES } from '../../lib/schema/roles';
+import { mergeSavedOverAuto } from '../../lib/resolveMapping';
 import type { SahronFlightBundle } from '../../lib/types';
 import {
   clearSahronImportProgress, setSahronImportProgress,
@@ -104,16 +105,22 @@ async function resolveRoleByColumn(
 ): Promise<{ roleByColumn: Record<string, string>; source: 'saved' | 'auto' | 'manual' } | null> {
   const headerSet = new Set(headers);
 
-  const saved = await fetchColumnMapping('sahron').catch(() => null);
-  if (saved) {
-    const restricted = restrictToHeaders(saved.roleByColumn, headerSet);
-    if (coversRequiredRoles(restricted)) return { roleByColumn: restricted, source: 'saved' };
-  }
-
   const auto: Record<string, string> = {};
   for (const proposal of proposals) {
     if (proposal.roleId) auto[proposal.column] = proposal.roleId;
   }
+
+  const saved = await fetchColumnMapping('sahron').catch(() => null);
+  const savedWiring = saved ? restrictToHeaders(saved.roleByColumn, headerSet) : {};
+
+  if (Object.keys(savedWiring).length > 0) {
+    const merged = mergeSavedOverAuto(
+      auto, savedWiring, saved?.ignoredColumns ?? [],
+      new Set(SAHRON_ROLES.map((r) => r.id)),
+    );
+    if (coversRequiredRoles(merged)) return { roleByColumn: merged, source: 'saved' };
+  }
+
   if (coversRequiredRoles(auto)) return { roleByColumn: auto, source: 'auto' };
 
   if (!resolveMapping) {

@@ -127,28 +127,37 @@ export async function attachConfiguredMapLayers(
     .map((l) => buildWmsLayer(l));
 
   const baseLayers: Record<string, Layer> = {};
-  let fallbackDefaultName: string | null = null;
-  if (offlineLayer) {
-    baseLayers[offlineLabel] = offlineLayer;
-    fallbackDefaultName = offlineLabel;
-  }
+  if (offlineLayer) baseLayers[offlineLabel] = offlineLayer;
 
+  // The first CONFIGURED base layer, which is what a deployment that bothered
+  // to configure one is asking to see.
+  let firstConfiguredBase: string | null = null;
   for (const layerConfig of cfg.layers) {
     if (layerConfig.role === 'overlay') continue;
     const wmsLayer = buildWmsLayer(layerConfig);
     baseLayers[layerConfig.name] = overlayLayers.length > 0
       ? new LayerGroup([wmsLayer, ...overlayLayers])
       : wmsLayer;
-    // Nothing is showing yet (no offline tiles, and this is the first
-    // configured base layer) — make it the map's fallback default so
-    // something is visible without the operator opening the switcher.
-    if (fallbackDefaultName === null) fallbackDefaultName = layerConfig.name;
+    if (firstConfiguredBase === null) firstConfiguredBase = layerConfig.name;
   }
+
+  // A configured base layer beats the built-in offline tiles. Those tiles are
+  // what a deployment falls back to when nothing else is available, not a
+  // preference — so while they used to win by being registered first, a
+  // deployment that had gone to the trouble of configuring a real basemap
+  // still opened on the offline raster and every operator had to pick the
+  // real one by hand, once per browser. Configuring a base layer IS the
+  // decision; it no longer needs FLYTICS_DEFAULT_MAP_LAYER to be repeated
+  // alongside it. A deployment with no configured base is unaffected, and one
+  // that genuinely wants to open on the offline tiles still can, by naming
+  // them in FLYTICS_DEFAULT_MAP_LAYER.
+  const fallbackDefaultName = firstConfiguredBase
+    ?? (offlineLayer ? offlineLabel : null);
 
   // Order of preference, strongest first:
   //   1. what this operator last picked - a deliberate choice, never overridden
   //   2. the deployment's configured default (FLYTICS_DEFAULT_MAP_LAYER)
-  //   3. whatever happened to be first, which is an accident of ordering
+  //   3. the first configured base layer, falling back to the offline tiles
   const saved = getSavedMapLayer();
   const configuredDefault = cfg.defaultLayer && baseLayers[cfg.defaultLayer]
     ? cfg.defaultLayer
