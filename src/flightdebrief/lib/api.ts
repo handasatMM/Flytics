@@ -260,7 +260,15 @@ export async function downloadFlightReportPdf(flight: FlightDebriefBundle, paylo
     id: flight.id,
     label: flight.label,
     meta: flight.meta,
-    raw: { timeSec: flight.raw.timeSec.slice(0, 1) },
+    // Array.from, because this is the one field in the payload that can be a
+    // TYPED array. JSON.stringify serialises a Float64Array as an object —
+    // {"0": 1234.5} — not as [1234.5], and the report reads it positionally
+    // (pdf_report.py's `.get("timeSec", [None])[0]`), where a dict keyed by
+    // the string "0" raises KeyError and the whole request 500s. שובל never
+    // hit it because its series arrive from JSON as plain arrays; סהרון's are
+    // typed arrays straight from the reader, so for סהרון the PDF button
+    // simply failed.
+    raw: { timeSec: Array.from(flight.raw.timeSec.slice(0, 1)) },
     stats: {
       overview: flight.stats.overview,
       comms: flight.stats.comms,
