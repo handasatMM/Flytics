@@ -58,7 +58,11 @@ _LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "mate.png"
 # transparent edges trimmed, so the drawn box is the visible artwork and the
 # logo sits exactly on the margin instead of floating inside its own padding.
 
-_PLATFORM_LABELS = {"fixedWing": "כוכב", "rotary": "שובל", "jet": "זיק"}
+_PLATFORM_LABELS = {"fixedWing": "כוכב", "rotary": "שובל", "jet": "זיק", "sahron": "סהרון"}
+
+# Platforms keyed by row rather than by clock (see the frontend's xAxisMode.ts):
+# their first "timestamp" is row 0, so the title carries the date alone.
+_ROW_KEYED_PLATFORMS = {"sahron"}
 
 # Matches pdfExport.ts's ReportChapter — the report's 4 possible sections.
 # `chapters=None` (the API default, also every existing/older caller) means
@@ -119,6 +123,7 @@ _STYLES = {
     "subtitle": ParagraphStyle("subtitle", fontName=_FONT, fontSize=10, leading=15, alignment=TA_RIGHT, textColor=_TEXT_GRAY, spaceBefore=2),
     "section": ParagraphStyle("section", fontName=_FONT_BOLD, fontSize=13, leading=17, alignment=TA_RIGHT, spaceBefore=2, spaceAfter=6),
     "body": ParagraphStyle("body", fontName=_FONT, fontSize=9.5, leading=14, alignment=TA_RIGHT),
+    "hint": ParagraphStyle("hint", fontName=_FONT, fontSize=7.5, leading=10, alignment=TA_RIGHT, textColor=_TEXT_GRAY),
     "note": ParagraphStyle("note", fontName=_FONT, fontSize=9.5, leading=14, alignment=TA_RIGHT, textColor=_TEXT_GRAY),
     "caption": ParagraphStyle("caption", fontName=_FONT, fontSize=8, leading=11, alignment=TA_CENTER, textColor=_TEXT_GRAY, spaceBefore=3, spaceAfter=10),
     # Sits directly ABOVE its chart with a tight gap, so the binding between
@@ -134,6 +139,30 @@ _STYLES = {
 
 def _p(text: Any, style: str = "body") -> Paragraph:
     return Paragraph(_rtl(text), _STYLES[style])
+
+
+def _p_wrapped(text: Any, style: str, width: float) -> Paragraph:
+    """Like _p(), for text long enough to wrap.
+
+    get_display() reorders a whole string as ONE visual line; when reportlab
+    then wraps that line, the pieces come out in the wrong vertical order —
+    the sentence's first words land on the last line. Breaking the logical
+    text into lines that fit first, and reordering each line on its own, keeps
+    every line where a reader expects it."""
+    st = _STYLES[style]
+    words = str(text).split()
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if current and pdfmetrics.stringWidth(candidate, st.fontName, st.fontSize) > width:
+            lines.append(current)
+            current = word
+        else:
+            current = candidate
+    if current:
+        lines.append(current)
+    return Paragraph("<br/>".join(_rtl(line) for line in lines), st)
 
 
 def _p_visual(visual_text: str, style: str = "body") -> Paragraph:
@@ -236,6 +265,97 @@ def _not_available(message: str) -> Paragraph:
     return _p(message, "note")
 
 
+_GRID_STYLE = [
+    ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
+    ("LINEBELOW", (0, 0), (-1, 0), 1, colors.black),
+    ("LINEBELOW", (0, 1), (-1, -1), 0.3, _LINE_GRAY),
+    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ("TOPPADDING", (0, 0), (-1, -1), 4),
+    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+]
+
+
+def _kv_table(rows: list[dict]) -> Table:
+    """Like _stat_table, with each tile's hint printed small under its value —
+    the same three lines a stat tile shows on screen."""
+    data = []
+    for row in rows:
+        value_cell: list = [_p(row.get("value", "—"))]
+        if row.get("hint"):
+            value_cell.append(_p_wrapped(row["hint"], "hint", _CONTENT_W * 0.55 - 20))
+        data.append([value_cell, _p(row.get("label", ""))])
+    t = Table(data, colWidths=[_CONTENT_W * 0.55, _CONTENT_W * 0.45])
+    t.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("BOX", (0, 0), (-1, -1), 0.75, _RULE_BLACK),
+                ("LINEBELOW", (0, 0), (-1, -2), 0.4, _LINE_GRAY),
+                ("LINEAFTER", (0, 0), (0, -1), 0.4, _LINE_GRAY),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("BACKGROUND", (1, 0), (1, -1), _FILL_GRAY),
+            ]
+        )
+    )
+    return t
+
+
+def _grid_table(columns: list[str], rows: list[list[str]]) -> Table:
+    """A table whose columns arrive in reading order (right to left). reportlab
+    always lays the first column leftmost, so the order is reversed here."""
+    cols = list(reversed(columns))
+    data = [[_p(c, "note") for c in cols]]
+    for row in rows:
+        data.append([_p(v) for v in reversed(row)])
+    width = _CONTENT_W / max(1, len(cols))
+    t = Table(data, colWidths=[width] * len(cols), repeatRows=1)
+    t.setStyle(TableStyle(_GRID_STYLE))
+    return t
+
+
+def _render_items(items: list, next_fig) -> list:
+    """One chapter described as items (see the frontend's sahron/lib/report.ts):
+    headings, label/value tables, data tables, charts and notes, in order."""
+    block: list = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("type")
+        if kind == "heading":
+            block.append(Spacer(1, 12))
+            block.append(_p(item.get("text", ""), "figure_title"))
+            if item.get("hint"):
+                block.append(_p_wrapped(item["hint"], "hint", _CONTENT_W - 4))
+            block.append(Spacer(1, 4))
+        elif kind == "kv":
+            rows = [r for r in item.get("rows") or [] if isinstance(r, dict)]
+            if rows:
+                block.append(_kv_table(rows))
+                block.append(Spacer(1, 4))
+        elif kind == "table":
+            columns = [str(c) for c in item.get("columns") or []]
+            rows = [[str(v) for v in r] for r in item.get("rows") or [] if isinstance(r, list)]
+            if columns:
+                block.append(_grid_table(columns, rows))
+                if item.get("note"):
+                    block.append(_p(item["note"], "caption"))
+                block.append(Spacer(1, 4))
+        elif kind == "chart":
+            height = item.get("height")
+            max_h = float(height) * mm if isinstance(height, (int, float)) and 20 <= height <= 120 else 55 * mm
+            block += _chart_block(next_fig(), item.get("image"), item.get("title") or "גרף", max_height=max_h)
+        elif kind == "note":
+            block.append(_p_wrapped(item.get("text", ""), "note", _CONTENT_W - 4))
+    if not block:
+        block.append(_not_available("אין נתונים להצגה בפרק זה."))
+    return block
+
+
 def _draw_footer(canvas_obj, doc) -> None:
     canvas_obj.saveState()
     canvas_obj.setStrokeColor(_LINE_GRAY)
@@ -321,6 +441,7 @@ def build_report_pdf(
     dashboard: list | None = None,
     chapters: list[str] | set[str] | None = None,
     chart_titles: dict[str, str] | None = None,
+    sections: list | None = None,
 ) -> bytes:
     _ensure_fonts()
     meta = flight.get("meta", {})
@@ -377,8 +498,11 @@ def build_report_pdf(
         if seg
     ]
     story.append(_p_visual(" · ".join(subtitle_segments), "subtitle"))
-    takeoff_clock = _fmt_clock(flight.get("raw", {}).get("timeSec", [None])[0])
-    story.append(_p_visual(_label_value("תאריך המראה", f"{meta.get('date', '—')} {takeoff_clock}"), "subtitle"))
+    if meta.get("platformType") in _ROW_KEYED_PLATFORMS:
+        story.append(_p_visual(_label_value("תאריך המראה", meta.get("date", "—")), "subtitle"))
+    else:
+        takeoff_clock = _fmt_clock(flight.get("raw", {}).get("timeSec", [None])[0])
+        story.append(_p_visual(_label_value("תאריך המראה", f"{meta.get('date', '—')} {takeoff_clock}"), "subtitle"))
     story.append(Spacer(1, 10))
     story.append(Table([[""]], colWidths=[_CONTENT_W], rowHeights=[0.6], style=TableStyle([("LINEBELOW", (0, 0), (-1, -1), 1, colors.black)])))
     story.append(Spacer(1, 10))
@@ -388,7 +512,15 @@ def build_report_pdf(
     # collected below, then joined with exactly one PageBreak between two
     # consecutive rendered sections: none at the very start, none trailing
     # the last one, regardless of which subset the operator checked.
-    sections: list[tuple[str, list]] = []
+    rendered: list[tuple[str, list]] = []
+
+    # A platform that describes its own chapters (סהרון) gets exactly those,
+    # in the order sent; the fixed שובל sections below are not built at all.
+    if sections is not None:
+        for section in sections:
+            if isinstance(section, dict):
+                rendered.append((str(section.get("title", "")), _render_items(section.get("items") or [], next_fig)))
+        selected = set()
 
     # --- Flight Data -----------------------------------------------------
     # The report carries the three tabs that hold real flight data. The
@@ -436,7 +568,7 @@ def build_report_pdf(
         block += _chart_block(next_fig(), images.get("fuelLevel"), "מפלס דלק לאורך זמן")
         block += _chart_block(next_fig(), images.get("fuelRate"), "קצב צריכת דלק לאורך זמן")
         block += _chart_block(next_fig(), images.get("battery"), f"{chart_titles.get('battery', 'מתח')} לאורך זמן")
-        sections.append(("נתוני גיחה", block))
+        rendered.append(("נתוני גיחה", block))
 
     # --- Event Log ---------------------------------------------------------
     if "eventlog" in selected:
@@ -464,7 +596,7 @@ def build_report_pdf(
             block.append(t)
         else:
             block.append(_not_available("לא נרשמו אירועים בגיחה זו."))
-        sections.append(("לוג אירועים", block))
+        rendered.append(("לוג אירועים", block))
 
     # --- Communications ------------------------------------------------------
     # Same per-channel breakdown, and same comms_stats.py output, as the
@@ -523,7 +655,7 @@ def build_report_pdf(
                 drawn_any = True
         if drawn_any:
             block.append(_p("קו עבה מסמן קטעים שבהם הקישור היה מנותק.", "caption"))
-        sections.append(("תקשורת", block))
+        rendered.append(("תקשורת", block))
 
     # --- Personal dashboard ---------------------------------------------------
     # The viewer's own cards, rebuilt from their configuration rather than
@@ -579,9 +711,9 @@ def build_report_pdf(
                 block.append(Spacer(1, 6))
                 block.append(_p(card.get("title") or "—", "figure_title"))
                 block.append(_not_available(f'העמודה אינה קיימת בגיחה זו: {card.get("note", "—")}'))
-        sections.append(("דאשבורד אישי", block))
+        rendered.append(("דאשבורד אישי", block))
 
-    for i, (title, block) in enumerate(sections, start=1):
+    for i, (title, block) in enumerate(rendered, start=1):
         if i > 1:
             story.append(PageBreak())
         story += _section_heading(i, title)

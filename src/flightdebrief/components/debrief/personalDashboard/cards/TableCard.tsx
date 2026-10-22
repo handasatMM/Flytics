@@ -15,6 +15,18 @@ import { formatXValue, type XAxisMode } from '../../../../lib/xAxisMode';
  * Paging keeps the first paint cheap no matter how long the flight is. */
 const PAGE_SIZE = 200;
 
+/**
+ * A cell's text: the codebook label when the value has one, otherwise the
+ * value itself. Numeric columns are stored as float32, whose exact expansion
+ * (146.89999389648438 for 146.9) is noise rather than precision — float32
+ * carries about seven significant digits, so that is what is printed.
+ */
+function cellText(codebook: Codebook, column: string, raw: number | string | null): string {
+  const label = translateValue(codebook, column, raw);
+  if (typeof raw !== 'number' || label !== String(raw)) return label;
+  return String(Number(raw.toPrecision(7)));
+}
+
 export function TableCard({
   config, timeSec, xMode = 'time', columnsByName, displayNames, codebook = {},
   selectedTimeSec = null, rangeSec = null,
@@ -82,7 +94,7 @@ export function TableCard({
               <td>{timeSec[i] !== undefined ? formatXValue(xMode, timeSec[i]) : ''}</td>
               {config.columns.map((col) => {
                 const raw = columnsByName[col].values[i] ?? null;
-                return <td key={col}>{translateValue(codebook, col, raw)}</td>;
+                return <td key={col}>{cellText(codebook, col, raw)}</td>;
               })}
             </tr>
           ))}

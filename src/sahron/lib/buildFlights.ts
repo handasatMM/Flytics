@@ -282,7 +282,6 @@ export function buildSahronFlights(
     // Events are reported at the row they happened on, matching the axis an
     // operator is reading them against.
     const exceedances = buildExceedances(seriesByRole, rowIndex, thresholdsByRole);
-    const eventLog = buildEventLog(seriesByRole, rowIndex, exceedances);
     const overview = buildOverview(seriesByRole, rowIndex, rows, exceedances.length);
 
     const analysis: SahronAnalysis = {
@@ -295,6 +294,7 @@ export function buildSahronFlights(
       positionUnitsCorrected,
       seriesByRole,
     };
+    const eventLog = buildEventLog(seriesByRole, rowIndex, exceedances, analysis.verticalProfile);
 
     const lat = seriesByRole.lat;
     const lon = seriesByRole.lon;

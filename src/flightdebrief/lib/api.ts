@@ -285,6 +285,7 @@ export async function downloadFlightReportPdf(flight: FlightDebriefBundle, paylo
     body: JSON.stringify({
       flight: forReport, images: payload.images, dashboard: payload.dashboard, chapters: payload.chapters,
       chartTitles: payload.chartTitles,
+      sections: payload.sections,
     }),
   });
 

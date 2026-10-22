@@ -69,11 +69,20 @@ async def report_pdf(body: dict[str, Any] = Body(...)) -> Response:
     ):
         raise HttpError(400, "INVALID_BODY", '"chartTitles" must be an object of strings.')
 
+    # Fully described chapters (see sahron/lib/report.ts): a platform whose
+    # report follows its own tabs sends them laid out as items, and they
+    # replace the fixed שובל sections. Absent for every other platform.
+    sections = body.get("sections")
+    if sections is not None and not (
+        isinstance(sections, list) and all(isinstance(sec, dict) and isinstance(sec.get("items"), list) for sec in sections)
+    ):
+        raise HttpError(400, "INVALID_BODY", '"sections" must be a list of {title, items} objects.')
+
     # reportlab's page-building is synchronous CPU work — off the event loop
     # for the same reason as the DB/import routes (see db_route.py's module
     # docstring): otherwise it blocks every other request this pod has to
     # answer, health checks included, for as long as it takes to run.
-    pdf_bytes = await run_in_threadpool(build_report_pdf, flight, images, dashboard, chapters, chart_titles)
+    pdf_bytes = await run_in_threadpool(build_report_pdf, flight, images, dashboard, chapters, chart_titles, sections)
 
     tail = (flight.get("meta") or {}).get("tailNumber", "flight")
     date = (flight.get("meta") or {}).get("date", "")

@@ -9,24 +9,9 @@ import type { NumericSeries } from '../../flightdebrief/lib/apiTypes';
 import type { RoleStat } from '../lib/types';
 import { sahronRole } from '../lib/schema/roles';
 
-/** A number, or an em-dash when there is genuinely nothing to show. A missing
- * reading must never render as 0 — that reads as a measurement of zero. */
-export function fmt(value: number | null | undefined, digits = 1): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  return value.toFixed(digits);
-}
-
-export function fmtInt(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  return Math.round(value).toLocaleString('he-IL');
-}
-
-export function fmtDuration(totalSec: number | null | undefined): string {
-  if (totalSec === null || totalSec === undefined || !Number.isFinite(totalSec)) return '—';
-  const hours = Math.floor(totalSec / 3600);
-  const minutes = Math.round((totalSec % 3600) / 60);
-  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}` : `${minutes} דק'`;
-}
+// Formatting lives in lib/ so the PDF report formats exactly as the tabs do.
+export { fmt, fmtInt } from '../lib/format';
+import { fmt } from '../lib/format';
 
 export function StatTile({
   label, value, hint, warn,

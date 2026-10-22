@@ -16,6 +16,10 @@ import { downsamplePairs } from '../../components/charts/base';
 import { seriesColor } from './chartTheme';
 import type { MapLayerHandle } from '../../lib/mapWmsLayer';
 import { displayName, fetchColumnDisplayNames, type ColumnDisplayNames } from './columnDisplayNames';
+import { isSahronFlight } from '../../sahron/lib/types';
+import {
+  SAHRON_REPORT_CHAPTERS, buildSahronReportSections, rowChartOption, type ReportSection,
+} from '../../sahron/lib/report';
 
 /** Values sent to the backend's PDF endpoint. Any entry may be absent. */
 export type ReportImages = Partial<{
@@ -42,7 +46,7 @@ export type ReportDashboardCard =
 /** The PDF's 4 sections, matched 1:1 to pdf_report.py's build_report_pdf —
  * exactly the subset of app tabs the report ever includes (navigation and
  * מטע"דים carry no report section of their own). */
-export type ReportChapter = 'overview' | 'eventlog' | 'comms' | 'personaldashboard';
+export type ReportChapter = string;
 
 export const REPORT_CHAPTERS: { id: ReportChapter; label: string }[] = [
   { id: 'overview', label: 'נתוני גיחה' },
@@ -50,6 +54,15 @@ export const REPORT_CHAPTERS: { id: ReportChapter; label: string }[] = [
   { id: 'comms', label: 'תקשורת' },
   { id: 'personaldashboard', label: 'דאשבורד אישי' },
 ];
+
+/**
+ * The chapters a flight's report offers — its own tabs. סהרון has a tab set of
+ * its own (no comms; engine, fuel, air and mass instead), and its report
+ * follows it chapter for chapter.
+ */
+export function reportChaptersFor(flight: FlightDebriefBundle): { id: ReportChapter; label: string }[] {
+  return isSahronFlight(flight) ? SAHRON_REPORT_CHAPTERS : REPORT_CHAPTERS;
+}
 
 /** Base titles for the 3 fixed charts whose source column can be resolved
  * unambiguously (altitude/speed/battery) — a translated column name when the
@@ -63,6 +76,9 @@ export type ReportPayload = {
   dashboard: ReportDashboardCard[];
   chapters: ReportChapter[];
   chartTitles: ReportChartTitles;
+  /** Fully described chapters, for a platform whose report is laid out from
+   * items rather than from the fixed שובל sections (סהרון — see report.ts). */
+  sections?: ReportSection[];
 };
 
 // ---------------------------------------------------------------------------
@@ -383,7 +399,7 @@ function toPrintableGrayscale(canvas: HTMLCanvasElement): void {
  * Renders an ECharts option headlessly and returns a PNG data URL — the
  * backend has no chart renderer of its own.
  */
-async function captureChartImage(option: EChartsOption, width = 900, height = 320): Promise<string> {
+export async function captureChartImage(option: EChartsOption, width = 900, height = 320): Promise<string> {
   const container = document.createElement('div');
   container.style.position = 'fixed';
   container.style.left = '-99999px';
@@ -489,7 +505,18 @@ function kpiResult(config: KpiCardConfig, col: FlightDebriefColumnEntry): number
  * captureFlightReport. Mutating `placeholder.image` once that task resolves
  * is what fills it in; the object identity is what makes that safe.
  */
-function buildDashboardTasks(flight: FlightDebriefBundle, displayNames: ColumnDisplayNames): {
+/** A graph card in relative mode prints as it is shown: each series rescaled
+ * to its own range, 0-100%, so different magnitudes share the axis. */
+function toRelative(pairs: [number, number][]): [number, number][] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const [, v] of pairs) if (Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const span = hi - lo;
+  if (!Number.isFinite(span) || span === 0) return pairs.map(([x, v]) => [x, Number.isFinite(v) ? 50 : v]);
+  return pairs.map(([x, v]) => [x, Number.isFinite(v) ? ((v - lo) / span) * 100 : v]);
+}
+
+function buildDashboardTasks(flight: FlightDebriefBundle, displayNames: ColumnDisplayNames, rowAxis = false): {
   cards: ReportDashboardCard[];
   graphTasks: (() => Promise<void>)[];
 } {
@@ -557,7 +584,13 @@ function buildDashboardTasks(flight: FlightDebriefBundle, displayNames: ColumnDi
 
     const series = present
       .filter((c) => columnsByName[c].kind === 'numeric')
-      .map((c) => ({ name: displayName(displayNames, c), pairs: toPairs(timeSec, columnsByName[c].values as number[]) }));
+      .map((c) => {
+        const pairs = rowAxis
+          // A row-keyed platform plots against the row itself, never a clock.
+          ? downsamplePairs(Float64Array.from(timeSec as ArrayLike<number>), columnsByName[c].values as number[], CHART_POINTS)
+          : toPairs(timeSec, columnsByName[c].values as number[]);
+        return { name: displayName(displayNames, c), pairs: card.relative ? toRelative(pairs) : pairs };
+      });
     if (series.length === 0) {
       cards.push({ kind: 'missing', title: card.title, note: present.map((c) => displayName(displayNames, c)).join(', ') });
       continue;
@@ -566,13 +599,14 @@ function buildDashboardTasks(flight: FlightDebriefBundle, displayNames: ColumnDi
     const placeholder: { kind: 'graph'; title: string; image: string } = { kind: 'graph', title: card.title, image: '' };
     cards.push(placeholder);
     graphTasks.push(async () => {
+      if (rowAxis) { placeholder.image = await captureChartImage(rowChartOption(series, card.relative ? '%' : undefined)); return; }
       placeholder.image = await captureChartImage({
         grid: { left: 56, right: 24, top: series.length > 1 ? 40 : 24, bottom: 40 },
         ...(series.length > 1
           ? { legend: { top: 0, textStyle: { color: '#000000' }, data: series.map((s) => s.name) } }
           : {}),
         xAxis: { type: 'time', ...PRINT_AXIS },
-        yAxis: { type: 'value', ...PRINT_AXIS },
+        yAxis: { type: 'value', ...(card.relative ? { name: '%', min: 0, max: 100 } : {}), ...PRINT_AXIS },
         // Colour AND dash together: the dash keeps the series apart if the
         // report is printed on a monochrome printer, where the colour is gone.
         series: series.map((s, i) => ({
@@ -642,6 +676,9 @@ export async function captureFlightReport(
 
   const wantsOverview = chapters.has('overview');
   const wantsComms = chapters.has('comms');
+  // סהרון's chapters are built whole in report.ts, against row number; only the
+  // map below is shared with the שובל path.
+  const sahron = isSahronFlight(flight) ? flight : null;
 
   // A translated column name (see "תרגום שמות עמודות") replaces a fixed
   // chart's generic caption wherever the admin bothered to set one — same
@@ -667,22 +704,22 @@ export async function captureFlightReport(
   };
 
   const altitudeSource = raw.altitudeSeries[0]?.values ?? raw.altitude;
-  if (wantsOverview && hasAnyFinite(altitudeSource)) {
+  if (!sahron && wantsOverview && hasAnyFinite(altitudeSource)) {
     chartTasks.push(async () => {
       images.altitude = await captureChartImage(lineOption(toPairs(raw.timeSec, altitudeSource), PRINT_SERIES_COLORS.altitude, 'ft'));
     });
   }
-  if (wantsOverview && hasAnyFinite(raw.speedKmh)) {
+  if (!sahron && wantsOverview && hasAnyFinite(raw.speedKmh)) {
     chartTasks.push(async () => {
       images.speed = await captureChartImage(lineOption(toPairs(raw.timeSec, raw.speedKmh), PRINT_SERIES_COLORS.speed, 'קשר'));
     });
   }
-  if (wantsOverview && hasAnyFinite(raw.fuelLiters)) {
+  if (!sahron && wantsOverview && hasAnyFinite(raw.fuelLiters)) {
     chartTasks.push(async () => {
       images.fuelLevel = await captureChartImage(lineOption(toPairs(raw.timeSec, raw.fuelLiters), PRINT_SERIES_COLORS.fuelLevel, 'L'));
     });
   }
-  if (wantsOverview && stats.fuelConsumptionSeries.length > 0) {
+  if (!sahron && wantsOverview && stats.fuelConsumptionSeries.length > 0) {
     chartTasks.push(async () => {
       images.fuelRate = await captureChartImage(lineOption(
         downsamplePairs(
@@ -692,7 +729,7 @@ export async function captureFlightReport(
         ), PRINT_SERIES_COLORS.fuelRate, 'L/h'));
     });
   }
-  if (wantsOverview && stats.battery && hasAnyFinite(raw.batteryVoltage)) {
+  if (!sahron && wantsOverview && stats.battery && hasAnyFinite(raw.batteryVoltage)) {
     chartTasks.push(async () => {
       images.battery = await captureChartImage(lineOption(toPairs(raw.timeSec, raw.batteryVoltage), PRINT_SERIES_COLORS.battery, 'V'));
     });
@@ -718,7 +755,7 @@ export async function captureFlightReport(
   }
 
   const { cards: dashboard, graphTasks } = chapters.has('personaldashboard')
-    ? buildDashboardTasks(flight, displayNames)
+    ? buildDashboardTasks(flight, displayNames, sahron !== null)
     : { cards: [] as ReportDashboardCard[], graphTasks: [] as (() => Promise<void>)[] };
 
   // The map capture is up to 5 heavy synchronous steps in a row (base-map
@@ -811,5 +848,11 @@ export async function captureFlightReport(
   await Promise.all([...chartTasks, ...graphTasks].map((task) => task().then(tick)));
 
   projectionCache = null;
+  if (sahron) {
+    const sections = await buildSahronReportSections(
+      sahron, chapters, { mapImage: images.map, dashboard }, captureChartImage,
+    );
+    return { images: {}, dashboard: [], chapters: [...chapters], chartTitles, sections };
+  }
   return { images, dashboard, chapters: [...chapters], chartTitles };
 }

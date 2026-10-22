@@ -5,7 +5,7 @@ import { AiExploreButton } from '../AiExploreButton';
 import { PHASE_COLORS, PHASE_LABELS } from '../../lib/flightPhases';
 import { platformLabel } from '../../lib/types';
 import { downloadFlightReportPdf, fetchReportMapSource } from '../../lib/api';
-import { captureFlightReport, REPORT_CHAPTERS, type ReportChapter } from '../../lib/pdfExport';
+import { captureFlightReport, reportChaptersFor, type ReportChapter } from '../../lib/pdfExport';
 import { fetchCodebook, type Codebook } from '../../lib/columnCodebook';
 import type { MapLayerHandle } from '../../../lib/mapWmsLayer';
 import { formatSeconds } from '../../../lib/geo/time';
@@ -123,12 +123,16 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
   // the one network request afterward is comparatively quick and has no
   // progress signal of its own to report.
   const [pdfProgress, setPdfProgress] = useState(0);
-  // Which of the 4 report sections to include — all checked by default, so
-  // clicking the download button straight away still produces the full
-  // report exactly as before this selector existed.
+  // Which report chapters to include — the flight's own tabs (סהרון's differ
+  // from שובל's), all checked by default, so clicking the download button
+  // straight away still produces the full report.
+  const reportChapters = reportChaptersFor(flight);
   const [pdfChapters, setPdfChapters] = useState<Set<ReportChapter>>(
-    () => new Set(REPORT_CHAPTERS.map((c) => c.id)),
+    () => new Set(reportChapters.map((c) => c.id)),
   );
+  useEffect(() => {
+    setPdfChapters(new Set(reportChaptersFor(flight).map((c) => c.id)));
+  }, [flight]);
   const [chaptersOpen, setChaptersOpen] = useState(false);
   const chaptersRef = useRef<HTMLDivElement>(null);
   const [codebook, setCodebook] = useState<Codebook>({});
@@ -263,7 +267,7 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
             </button>
             {chaptersOpen && pdfState !== 'generating' && (
               <div className="pdf-chapters-popover">
-                {REPORT_CHAPTERS.map((ch) => (
+                {reportChapters.map((ch) => (
                   <label key={ch.id} className="pdf-chapter-option">
                     <input
                       type="checkbox"
@@ -294,7 +298,10 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
         <AiExploreButton />
         <div className="spacer" />
         <div className="debrief-view-meta">
-          <span>תאריך המראה: <b>{flight.meta.date} {formatTime(flight.raw.timeSec[0])}</b></span>
+          {/* A row-keyed flight's first sample is row 0, not a time of day — read
+              as a clock it printed the epoch in the local zone. The date
+              still comes from the source's own clock and is meaningful. */}
+          <span>תאריך המראה: <b>{sahron ? flight.meta.date : `${flight.meta.date} ${formatTime(flight.raw.timeSec[0])}`}</b></span>
           <span>מספר זנב: <b>{flight.meta.tailNumber}</b></span>
           <span>סוג פלטפורמה: <b>{platformLabel(flight.meta.platformType)}</b></span>
           <span>
@@ -366,7 +373,10 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
 
           {tab === 'overview' ? (
             <div>
-              {!stats.windowFromWow && (
+              {/* Not for סהרון: its registry has no weight-on-wheels role at all,
+                  so the note could never be acted on and only read as a
+                  misconfiguration on every flight. */}
+              {!stats.windowFromWow && !sahron && (
                 <div className="debrief-window-note">
                   לא שויכה עמודת "משקל על גלגלים" — הנתונים מחושבים על כל הקובץ ולא על זמן האוויר בלבד.
                 </div>
@@ -414,6 +424,11 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
                   hint={stats.fuelUsedL == null ? undefined
                     : profileMetrics.has('fuel') ? 'מפלס הדלק מוצג בגרף' : 'לחץ להצגת מפלס הדלק'}
                 />
+                {/* Both withheld by design for סהרון — a per-hour rate needs a clock
+                    the row-keyed platform does not use, and the source has no
+                    litres-remaining column — so they could only ever show a
+                    dash. The figures it does have are in the fuel-system tab. */}
+                {!sahron && (
                 <StatTile
                   label="צריכת דלק ממוצעת"
                   value={optional(stats.avgFuelConsumptionLph, 1, 'L/h')}
@@ -423,6 +438,8 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
                   hint={stats.avgFuelConsumptionLph == null ? undefined
                     : profileMetrics.has('fuelRate') ? 'קצב הצריכה מוצג בגרף' : 'לחץ להצגת קצב הצריכה'}
                 />
+                )}
+                {!sahron && (
                 <StatTile
                   label="כמות דלק בנחיתה" value={optional(stats.fuelAtLandingL, 1, 'L')}
                   clickable={stats.fuelAtLandingL != null}
@@ -431,6 +448,7 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
                   hint={stats.fuelAtLandingL == null ? undefined
                     : profileMetrics.has('fuel') ? 'מפלס הדלק מוצג בגרף' : 'לחץ להצגת מפלס הדלק'}
                 />
+                )}
                 <StatTile
                   label="מרחק גיחה" value={`${stats.distanceKm.toFixed(1)} ק"מ`}
                   hint={stats.distanceSource === 'odometer' ? 'לפי מד המרחק בקובץ' : 'מחושב מהקואורדינטות'}

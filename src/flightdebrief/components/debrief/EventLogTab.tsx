@@ -1,4 +1,5 @@
 import type { FlightDebriefBundle } from '../../lib/apiTypes';
+import { xAxisModeFor, type XAxisMode } from '../../lib/xAxisMode';
 
 type Props = {
   flight: FlightDebriefBundle;
@@ -11,6 +12,10 @@ type Props = {
 
 export function EventLogTab({ flight, selectedIndex = null, onSelectEvent }: Props) {
   const rows = flight.stats.eventLog;
+  // A row-keyed flight's events carry row positions, not seconds (see
+  // xAxisMode.ts). Formatted as a clock, row 5,115 read as a time of day and a
+  // 121-row episode as "00:02:01" — both confidently wrong.
+  const mode = xAxisModeFor(flight);
 
   return (
     <table className="debrief-results-table">
@@ -18,7 +23,7 @@ export function EventLogTab({ flight, selectedIndex = null, onSelectEvent }: Pro
         <tr>
           <th>סוג אירוע</th>
           <th>משך</th>
-          <th>זמן האירוע</th>
+          <th>{mode === 'index' ? 'שורה' : 'זמן האירוע'}</th>
         </tr>
       </thead>
       <tbody>
@@ -29,13 +34,23 @@ export function EventLogTab({ flight, selectedIndex = null, onSelectEvent }: Pro
             onClick={() => onSelectEvent?.(i === selectedIndex ? null : i)}
           >
             <td>{row.label}</td>
-            <td>{row.durationSec != null ? formatDuration(row.durationSec) : ''}</td>
-            <td>{formatTime(row.timeSec)}</td>
+            <td>{row.durationSec != null ? formatSpan(mode, row.durationSec) : ''}</td>
+            <td>{formatMoment(mode, row.timeSec)}</td>
           </tr>
         ))}
       </tbody>
     </table>
   );
+}
+
+function formatMoment(mode: XAxisMode, value: number): string {
+  if (mode === 'index') return Number.isFinite(value) ? Math.round(value).toLocaleString('he-IL') : '—';
+  return formatTime(value);
+}
+
+function formatSpan(mode: XAxisMode, value: number): string {
+  if (mode === 'index') return `${Math.round(value).toLocaleString('he-IL')} שורות`;
+  return formatDuration(value);
 }
 
 function formatTime(sec: number): string {

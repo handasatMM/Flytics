@@ -50,7 +50,13 @@ export function KpiCard({
   }
 
   const colLabel = displayName(displayNames, config.column);
-  const translate = (raw: number | string | null) => (raw !== null ? translateValue(codebook, config.column, raw) : raw);
+  // A number with no codebook entry stays a number, so it is rounded like
+  // every other KPI instead of printing a float32's full expansion.
+  const translate = (raw: number | string | null) => {
+    if (raw === null) return raw;
+    const label = translateValue(codebook, config.column, raw);
+    return typeof raw === 'number' && label === String(raw) ? raw : label;
+  };
   let result: number | string | null;
   let subLabel: string;
 

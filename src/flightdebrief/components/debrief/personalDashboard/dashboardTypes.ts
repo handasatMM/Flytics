@@ -41,7 +41,9 @@ export type DashboardPreset = {
 const DEFAULT_CARD_SIZE: Record<DashboardCardType, { w: number; h: number }> = {
   graph: { w: 6, h: 4 },
   table: { w: 6, h: 4 },
-  kpi: { w: 3, h: 2 },
+  // Three rows, not two: at two (~74px) the card header leaves too little
+  // room under it, and the number's own label was clipped off the bottom.
+  kpi: { w: 3, h: 3 },
 };
 
 const CARD_TYPE_LABELS: Record<DashboardCardType, string> = {

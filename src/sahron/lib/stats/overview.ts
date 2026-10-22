@@ -1,4 +1,5 @@
 import type { NumericSeries, OverviewStats, RoleBounds } from '../../../flightdebrief/lib/apiTypes';
+import type { VerticalProfile } from '../types';
 import type { EventLogRow } from '../../../flightdebrief/lib/eventLog';
 import { haversineKm } from '../../../lib/geo/distance';
 import { SAHRON_ROLES } from '../schema/roles';
@@ -101,9 +102,23 @@ export function buildOverview(
   };
 }
 
-/** A crossing has to last this long to be worth a row — otherwise a single
- * noisy sample at the limit produces an event. */
-const MIN_EXCEEDANCE_SEC = 1;
+/**
+ * Both in ROWS, because סהרון is keyed by row position (see xAxisMode.ts).
+ *
+ * These were seconds once, and silently became rows when the key changed —
+ * at which point "must last one second" meant "must last one sample" and the
+ * noise filter vanished. A reading hovering at its limit with ordinary sensor
+ * noise then crossed back and forth and opened a new episode every few rows:
+ * a single four-minute oil-temperature excursion produced over forty event-log
+ * entries.
+ *
+ * MERGE_GAP_ROWS is the hysteresis: a dip back inside the limit shorter than
+ * this does not end the episode. MIN_EXCEEDANCE_ROWS discards anything too
+ * brief to be more than one noisy sample. At the source's ~10 rows per second
+ * these are roughly five seconds and one second.
+ */
+const MERGE_GAP_ROWS = 50;
+const MIN_EXCEEDANCE_ROWS = 10;
 
 /**
  * Admin-configured min/max limits, turned into one event per EPISODE.
@@ -133,13 +148,14 @@ export function buildExceedances(
     let episodeStart = -1;
     let episodeKind: 'min' | 'max' | null = null;
     let worst = NaN;
+    let lastOutside = -1;
 
     const close = (endIdx: number) => {
       if (episodeStart < 0 || episodeKind === null) return;
       const startTime = timeSec[episodeStart]!;
       const endTime = timeSec[endIdx]!;
       const durationSec = endTime - startTime;
-      if (durationSec >= MIN_EXCEEDANCE_SEC) {
+      if (endIdx - episodeStart + 1 >= MIN_EXCEEDANCE_ROWS) {
         const bound = episodeKind === 'max' ? bounds.max : bounds.min;
         const unit = role.unit ? ` ${role.unit}` : '';
         const direction = episodeKind === 'max' ? 'מעל ' : 'מתחת ל-';
@@ -162,13 +178,20 @@ export function buildExceedances(
       const underMin = hasMin && v < bounds.min!;
       const kind: 'min' | 'max' | null = overMax ? 'max' : underMin ? 'min' : null;
 
-      if (kind === null) { close(i > 0 ? i - 1 : 0); continue; }
-      // A value that crosses the other limit starts a new, separate episode.
-      if (episodeKind !== null && episodeKind !== kind) close(i - 1);
+      if (kind === null) {
+        // Back inside the limit — but only a sustained return ends the
+        // episode. A momentary dip is noise around the threshold, not a new
+        // event.
+        if (episodeStart >= 0 && i - lastOutside > MERGE_GAP_ROWS) close(lastOutside);
+        continue;
+      }
+      // A value that crosses the OTHER limit is a genuinely different event.
+      if (episodeKind !== null && episodeKind !== kind) close(lastOutside);
       if (episodeStart < 0) { episodeStart = i; episodeKind = kind; worst = v; }
       else if (kind === 'max' ? v > worst : v < worst) worst = v;
+      lastOutside = i;
     }
-    close(limit - 1);
+    if (episodeStart >= 0) close(lastOutside);
   }
 
   rows.sort((a, b) => a.timeSec - b.timeSec);
@@ -178,38 +201,115 @@ export function buildExceedances(
 /**
  * The event log.
  *
- * For סהרון this is the exceedances plus the engine start/stop transitions —
- * everything else שובל logs (link loss, comms events, flight-mode changes) has
- * no source column in this export, so inventing rows for it would be worse
- * than an honestly short log.
+ * Everything here is derived from columns this export really carries:
+ * exceedances, the engine start/stop transitions, takeoff and landing (from
+ * airspeed), each sustained climb or descent (from the vertical profile), and
+ * the sortie's peaks. What שובל logs beyond that — link loss, comms events,
+ * flight-mode changes — has no source column here, and inventing rows for it
+ * would be worse than an honestly shorter log.
+ *
+ * Every position is a row index and every span a count of rows: סהרון is keyed
+ * by row (see xAxisMode.ts), so that is the axis an operator reads them against.
  */
 const ENGINE_RUNNING_RPM = 500;
+
+/** Airborne above this airspeed, back on the ground below the lower figure —
+ * the gap keeps a gusty rotation or a fast taxi from flickering in and out. */
+const AIRBORNE_KT = 40;
+const ON_GROUND_KT = 30;
+/** Rows a speed must hold before the change of state counts. */
+const STATE_HOLD_ROWS = 50;
+
+/** A climb or descent becomes an event only when it is a real change of
+ * level, not a correction: this many feet, held over this many rows. */
+const LEVEL_CHANGE_MIN_FT = 400;
+const LEVEL_CHANGE_MIN_ROWS = 300;
+
+const ft = (v: number) => `${Math.round(v).toLocaleString('he-IL')} ft`;
+
+function argExtreme(values: NumericSeries | undefined, limit: number, pick: (v: number) => number): number {
+  if (!values) return -1;
+  let best = -1;
+  let bestValue = -Infinity;
+  for (let i = 0; i < Math.min(limit, values.length); i++) {
+    const v = values[i]!;
+    if (!Number.isFinite(v)) continue;
+    const score = pick(v);
+    if (score > bestValue) { bestValue = score; best = i; }
+  }
+  return best;
+}
 
 export function buildEventLog(
   seriesByRole: Record<string, NumericSeries>,
   timeSec: NumericSeries,
   exceedances: EventLogRow[],
+  vertical: VerticalProfile | null = null,
 ): EventLogRow[] {
   const rows: EventLogRow[] = [...exceedances];
-  const rpm = seriesByRole.rpm;
+  const limit = timeSec.length;
+  const at = (i: number) => timeSec[i]!;
 
+  // Engine start / stop.
+  const rpm = seriesByRole.rpm;
   if (rpm) {
-    const limit = Math.min(rpm.length, timeSec.length);
     let running: boolean | null = null;
-    for (let i = 0; i < limit; i++) {
+    for (let i = 0; i < Math.min(rpm.length, limit); i++) {
       const v = rpm[i]!;
       if (!Number.isFinite(v)) continue;
       const isRunning = v >= ENGINE_RUNNING_RPM;
       if (running === null) { running = isRunning; continue; }
       if (isRunning === running) continue;
       running = isRunning;
+      rows.push({ timeSec: at(i), label: isRunning ? 'התנעת מנוע' : 'כיבוי מנוע', severity: 'normal' });
+    }
+  }
+
+  // Takeoff / landing, from airspeed (ground speed when there is no IAS).
+  const speed = seriesByRole.ias ?? seriesByRole.groundSpeed;
+  if (speed) {
+    let airborne = false;
+    let candidate = -1;
+    for (let i = 0; i < Math.min(speed.length, limit); i++) {
+      const v = speed[i]!;
+      if (!Number.isFinite(v)) continue;
+      const crossing = airborne ? v < ON_GROUND_KT : v >= AIRBORNE_KT;
+      if (!crossing) { candidate = -1; continue; }
+      if (candidate < 0) candidate = i;
+      if (i - candidate + 1 < STATE_HOLD_ROWS) continue;
+      airborne = !airborne;
+      rows.push({ timeSec: at(candidate), label: airborne ? 'המראה' : 'נחיתה', severity: 'normal' });
+      candidate = -1;
+    }
+  }
+
+  // Each real change of level, with where it started and ended.
+  const altitude = seriesByRole.altitude ?? seriesByRole.altitudeGps;
+  if (vertical && altitude) {
+    for (const seg of vertical.segments) {
+      if (seg.phase === 'cruise') continue;
+      const from = altitude[seg.startIdx]!;
+      const to = altitude[seg.endIdx]!;
+      const spanRows = seg.endIdx - seg.startIdx + 1;
+      if (!Number.isFinite(from) || !Number.isFinite(to)) continue;
+      if (Math.abs(to - from) < LEVEL_CHANGE_MIN_FT || spanRows < LEVEL_CHANGE_MIN_ROWS) continue;
       rows.push({
-        timeSec: timeSec[i]!,
-        label: isRunning ? 'התנעת מנוע' : 'כיבוי מנוע',
+        timeSec: seg.startTimeSec,
+        durationSec: seg.endTimeSec - seg.startTimeSec,
+        label: `${seg.phase === 'climb' ? 'נסיקה' : 'הנמכה'} מ-${ft(from)} ל-${ft(to)}`,
         severity: 'normal',
       });
     }
   }
+
+  // The sortie's peaks.
+  const peak = (values: NumericSeries | undefined, label: (v: number) => string, pick = (v: number) => v) => {
+    const i = argExtreme(values, limit, pick);
+    if (i >= 0) rows.push({ timeSec: at(i), label: label(values![i]!), severity: 'normal' });
+  };
+  peak(altitude, (v) => `גובה מרבי ${ft(v)}`);
+  peak(seriesByRole.ias, (v) => `מהירות אוויר מרבית ${v.toFixed(1)} kt`);
+  peak(seriesByRole.roll, (v) => `זווית גלגול מרבית ${Math.abs(v).toFixed(1)}°`, Math.abs);
 
   rows.sort((a, b) => a.timeSec - b.timeSec);
   return rows;
