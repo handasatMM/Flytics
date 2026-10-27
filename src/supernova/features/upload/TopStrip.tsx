@@ -1,4 +1,5 @@
 import { useSupernovaStore } from '../aircraft/store';
+import { ManagerButton } from '../../../access/ManagerButton';
 import { UploadPanel } from './UploadPanel';
 import { AircraftLegend } from '../aircraft/AircraftLegend';
 import { SUPERNOVA_ANALYSIS_FIELDS } from '../../lib/analysis/fields';
@@ -156,6 +157,8 @@ export function TopStrip({ onBack }: Props) {
       </button>
 
       <div className="spacer" />
+
+      <ManagerButton module="supernova" />
 
       <AircraftLegend />
 

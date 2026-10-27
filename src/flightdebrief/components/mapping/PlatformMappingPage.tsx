@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { ColumnConfigTabs } from './ColumnConfigTabs';
 import { PLATFORM_LABELS, type PlatformType } from '../../lib/types';
+import { DEFAULT_PLATFORM } from '../../lib/platformIds';
 
-const PLATFORMS: PlatformType[] = ['rotary', 'sahron', 'fixedWing', 'jet'];
+const PLATFORMS: PlatformType[] = ['shoval', 'saharon', 'kokhav', 'zeek'];
 
 // Which platforms have a real data source wired up today — the other two
 // render a placeholder instead of the full mapping UI, same "visible but not
 // yet available" treatment already used for the disabled platform buttons on
 // the search screen.
 const SOURCE_BY_PLATFORM: Partial<Record<PlatformType, 'db' | 'csv'>> = {
-  rotary: 'db',
-  sahron: 'csv',
+  shoval: 'db',
+  saharon: 'csv',
 };
 
 type Props = {
@@ -30,7 +31,7 @@ type Props = {
  * of needing manual "platform changed, clear everything" effect plumbing.
  */
 export function PlatformMappingPage({ onBack }: Props) {
-  const [platform, setPlatform] = useState<PlatformType>('rotary');
+  const [platform, setPlatform] = useState<PlatformType>(DEFAULT_PLATFORM);
   const source = SOURCE_BY_PLATFORM[platform];
 
   return (

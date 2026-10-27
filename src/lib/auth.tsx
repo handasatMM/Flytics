@@ -13,12 +13,17 @@ import type { ReactNode } from 'react';
  * made in `backend/flightdebrief/app/lib/auth.py`, on every request, and
  * nothing the frontend believes can loosen it.
  *
- * The app is deliberately usable without signing in: anonymous visitors get
- * the `user` role and the full read-only product, exactly as before SSO
- * existed. Signing in is how someone proves they may *change* things.
+ * Every module is locked by default: entering one needs a scope granted to
+ * the signed-in person (see access_store.py). Scopes are `satcom`,
+ * `supernova`, `groundcom` and `flightdebrief:<platform>`.
  */
 
-export type Role = 'owner' | 'administrator' | 'user';
+export type Role = 'owner' | 'administrator' | 'user' | 'none';
+export type ModuleId = 'satcom' | 'supernova' | 'groundcom' | 'flightdebrief';
+
+export function moduleOfScope(scope: string): string {
+  return scope.split(':')[0];
+}
 
 export type AuthState = {
   /** False when the deployment has no OIDC configured at all. */
@@ -37,6 +42,12 @@ export type AuthState = {
   /** The claim the server was told to key on, or null when it is auto-detecting. */
   identityClaim: string | null;
   canAdminister: boolean;
+  /** FLYTICS_DEV_OPEN on the server: everything open, for a laptop without SSO. */
+  devOpen: boolean;
+  /** Scopes this person administers / may use (admin implies use). */
+  adminScopes: string[];
+  userScopes: string[];
+  allScopes: string[];
   /** Platforms whose dictionaries this person may edit. Empty for anonymous
    *  and for a plain user; all of them for an owner. */
   platforms: string[];
@@ -48,11 +59,15 @@ const ANONYMOUS: AuthState = {
   ssoConfigured: false,
   sessionSecretConfigured: false,
   authenticated: false,
-  role: 'user',
+  role: 'none',
   identifier: null,
   name: null,
   identityClaim: null,
   canAdminister: false,
+  devOpen: false,
+  adminScopes: [],
+  userScopes: [],
+  allScopes: [],
   platforms: [],
   allPlatforms: [],
   seededOwnerCount: 0,
@@ -78,7 +93,8 @@ type AuthContextValue = AuthState & {
    * person. Does nothing when SSO is not configured, when someone is already
    * signed in, or when an attempt is already outstanding for this visit.
    */
-  trySilentSignIn: () => void;
+  /** Returns true when it navigated away (the page is about to reload). */
+  trySilentSignIn: () => boolean;
   /**
    * Arms the next `trySilentSignIn`.
    *
@@ -218,7 +234,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const trySilentSignIn = useCallback(() => {
-    if (!state.ssoConfigured || state.authenticated || silentAlreadyTried()) return;
+    if (!state.ssoConfigured || state.authenticated || silentAlreadyTried()) return false;
     markSilentTried();
     const next = window.location.pathname + window.location.search + window.location.hash;
     // A full navigation for the same reason signIn uses one: the provider
@@ -227,6 +243,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // two redirects and back to the same place, already identified.
     window.location.href =
       `/api/flightdebrief/auth/login?prompt=none&next=${encodeURIComponent(next)}`;
+    return true;
   }, [state.ssoConfigured, state.authenticated]);
 
   const signIn = useCallback((returnTo?: string) => {
@@ -274,4 +291,20 @@ export function useCanAdminister(): boolean {
  * is worse than no door. */
 export function useCanOpenDictionaries(): boolean {
   return useAuth().platforms.length > 0;
+}
+
+/** The scopes of `module` this person administers — non-empty means the
+ * "מנהל" button shows in that module. */
+export function useAdminScopes(module: ModuleId): string[] {
+  const { adminScopes } = useAuth();
+  return useMemo(() => adminScopes.filter((s) => moduleOfScope(s) === module), [adminScopes, module]);
+}
+
+/** Flight Debrief platforms this person may pick. */
+export function useUsablePlatforms(): string[] {
+  const { userScopes } = useAuth();
+  return useMemo(
+    () => userScopes.filter((s) => s.startsWith('flightdebrief:')).map((s) => s.slice('flightdebrief:'.length)),
+    [userScopes],
+  );
 }

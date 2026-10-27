@@ -8,23 +8,25 @@ import { LogoLoaderInline } from '../../../components/LogoLoader';
 import type { LoadSource } from './UploadStatusScreen';
 import type { FlightSearchRow } from '../../lib/apiTypes';
 import { PLATFORM_LABELS, type PlatformType } from '../../lib/types';
-import { DictionaryButton } from '../DictionaryButton';
+import { ManagerButton } from '../../../access/ManagerButton';
+import { enterModule } from '../../../access/api';
+import { useUsablePlatforms } from '../../../lib/auth';
 
 // Partial, not a full Record: כוכב/זיק have no data source configured yet (a
 // separate, not-yet-done task) — omitting them here just means they never
 // render as a platform button on this screen.
 const PLATFORM_IMAGES: Partial<Record<PlatformType, string>> = {
-  fixedWing: '/cokhav.png',
-  rotary: '/shoval.png',
-  jet: '/zeek.png',
-  sahron: '/sahron.svg',
+  kokhav: '/cokhav.png',
+  shoval: '/shoval.png',
+  zeek: '/zeek.png',
+  saharon: '/sahron.svg',
 };
 
 /** שובל (DB search) and סהרון (CSV upload) have real data paths today. The
  * others render disabled rather than disappearing, so it's visible that they
  * exist and are coming — and the backend rejects them too, so the screen
  * isn't the only thing enforcing it. */
-const AVAILABLE_PLATFORMS: PlatformType[] = ['rotary', 'sahron'];
+const AVAILABLE_PLATFORMS: PlatformType[] = ['shoval', 'saharon'];
 
 const ALLOWED_CSV_EXTENSIONS = ['.csv', '.xlsx', '.xls', '.xlsm'];
 
@@ -70,6 +72,7 @@ export function FlightSearchScreen({
   tailNumber, setTailNumber, rows, setRows,
   onBack, onLoadStart, onLoadSuccess, onLoadError, onOpenDictionary,
 }: Props) {
+  const usablePlatforms = useUsablePlatforms();
   const addFlight = useFlightDebriefStore((s) => s.addFlight);
 
   const [searching, setSearching] = useState(false);
@@ -84,7 +87,7 @@ export function FlightSearchScreen({
   // uploaded anywhere. The same one-time action as every other platform's
   // "load" step, just skipping the search-by-date-range-and-tail step entirely
   // since the file itself IS the flight.
-  const isCsvPlatform = platformType === 'sahron';
+  const isCsvPlatform = platformType === 'saharon';
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
 
@@ -205,7 +208,7 @@ export function FlightSearchScreen({
         <button type="button" className="back-btn" onClick={onBack}>חזרה למסך הבחירה</button>
         <div className="spacer" />
         <AiExploreButton />
-        <DictionaryButton onOpen={onOpenDictionary} />
+        <ManagerButton module="flightdebrief" onOpenDictionary={onOpenDictionary} />
         <div className="brand">
           <img src="/top-logo.jpg" alt="" className="brand-logo-img" width={60} height={60} />
           <span className="brand-name">Flytics</span>
@@ -330,14 +333,22 @@ export function FlightSearchScreen({
                 <div className="debrief-platform-row">
                   {(Object.keys(PLATFORM_IMAGES) as PlatformType[]).map((p) => {
                     const available = AVAILABLE_PLATFORMS.includes(p);
+                    // Everyone sees every platform; only granted ones can be
+                    // picked. Not `disabled`, so the tooltip still shows — and
+                    // the refused click is logged for the platform's admins.
+                    const permitted = usablePlatforms.includes(p);
                     return (
                       <button
                         key={p}
                         type="button"
-                        className={`debrief-platform-btn ${platformType === p ? 'active' : ''} ${available ? '' : 'unavailable'}`}
-                        title={available ? PLATFORM_LABELS[p] : `${PLATFORM_LABELS[p]} — אין נתונים זמינים`}
-                        disabled={!available}
+                        className={`debrief-platform-btn ${platformType === p ? 'active' : ''} ${available && permitted ? '' : 'unavailable'}`}
+                        title={!permitted
+                          ? 'מצטערים, אין לכם הרשאות לפלטפורמה זו'
+                          : available ? PLATFORM_LABELS[p] : `${PLATFORM_LABELS[p]} — אין נתונים זמינים`}
+                        aria-disabled={!permitted || undefined}
+                        disabled={permitted && !available}
                         onClick={() => {
+                          if (!permitted) { void enterModule('flightdebrief', p); return; }
                           setPlatformType(platformType === p ? null : p);
                           // Stale results/selection from a different platform
                           // shouldn't linger once the platform itself changes.

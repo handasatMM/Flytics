@@ -1,19 +1,23 @@
 import type { Bbox } from '../../lib/types';
+import { normalizePlatformId } from './platformIds';
 
-export type PlatformType = 'fixedWing' | 'rotary' | 'jet' | 'sahron';
+/** Renamed ids — see platformIds.ts for the pre-rename ones and their mapping. */
+export type PlatformType = 'kokhav' | 'shoval' | 'zeek' | 'saharon';
 
 export const PLATFORM_LABELS: Record<PlatformType, string> = {
-  fixedWing: 'כוכב',
-  rotary: 'שובל',
-  jet: 'זיק',
-  sahron: 'סהרון',
+  kokhav: 'כוכב',
+  shoval: 'שובל',
+  zeek: 'זיק',
+  saharon: 'סהרון',
 };
 
 /** Blank when the platform genuinely isn't known (no platform-type column in
  * the uploaded CSV, no explicit override) — a guessed default would read as
  * real data, so the backend sends `null` instead of picking one. */
 export function platformLabel(p: PlatformType | null): string {
-  return p ? PLATFORM_LABELS[p] : '';
+  // Normalized: a bundle from a pod on the previous build may carry an old id.
+  const id = normalizePlatformId(p);
+  return id ? PLATFORM_LABELS[id] ?? '' : '';
 }
 
 export type FlightDebriefDatasetMeta = {

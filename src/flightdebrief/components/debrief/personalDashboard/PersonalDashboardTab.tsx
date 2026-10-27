@@ -8,6 +8,7 @@ import { DashboardGrid } from './DashboardGrid';
 import { fetchColumnDisplayNames, type ColumnDisplayNames } from '../../../lib/columnDisplayNames';
 import { fetchCodebook, type Codebook } from '../../../lib/columnCodebook';
 import { xAxisModeFor } from '../../../lib/xAxisMode';
+import { DEFAULT_PLATFORM, normalizePlatformId } from '../../../lib/platformIds';
 
 type Props = {
   flight: FlightDebriefBundle;
@@ -59,7 +60,7 @@ export function PersonalDashboardTab({ flight, selectedTimeSec, onSelectTime, on
   const [rangeSec, setRangeSec] = useState<readonly [number, number] | null>(null);
   useEffect(() => { setRangeSec(null); }, [flight]);
   useEffect(() => {
-    const platform = flight.meta.platformType ?? 'rotary';
+    const platform = normalizePlatformId(flight.meta.platformType) ?? DEFAULT_PLATFORM;
     fetchColumnDisplayNames(platform).then(setDisplayNames);
     fetchCodebook(platform).then(setCodebook);
   }, [flight.meta.platformType]);

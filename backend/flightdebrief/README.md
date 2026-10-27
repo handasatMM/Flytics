@@ -50,7 +50,7 @@ demo flights (same shape as `flights` below), computed by `app/lib/demo_flights.
     {
       "id": "...",
       "label": "sample-flight — 4X-777",
-      "meta": { "tailNumber": "4X-777", "sortieId": "S-2001", "platformType": "fixedWing", "date": "2026-07-19", "durationSec": 55, "bbox": { ... }, ... },
+      "meta": { "tailNumber": "4X-777", "sortieId": "S-2001", "platformType": "kokhav", "date": "2026-07-19", "durationSec": 55, "bbox": { ... }, ... },
       "raw": { "timeSec": [...], "lat": [...], "lon": [...], "altitude": [...], "speedKmh": [...], "batteryVoltage": [...], "engineTempC": [...], "channel1Quality": [...], "channel2Quality": [...], "channel3Quality": [...] },
       "stats": {
         "overview": { "durationSec": 55, "distanceKm": 1.7, "maxAltitudeFt": 1000, "maxSpeedKmh": 200, "fuelAtLandingL": 120, "fuelAtTakeoffL": 160, "disconnectCount": 2 },

@@ -1,5 +1,6 @@
 import type { FlightDebriefBundle } from './apiTypes';
 import { formatClockTime, formatTimestamp } from '../../lib/geo/time';
+import { normalizePlatformId } from './platformIds';
 
 /**
  * What a flight's samples are keyed by.
@@ -22,7 +23,7 @@ import { formatClockTime, formatTimestamp } from '../../lib/geo/time';
 export type XAxisMode = 'time' | 'index';
 
 export function xAxisModeFor(flight: Pick<FlightDebriefBundle, 'meta'>): XAxisMode {
-  return flight.meta.platformType === 'sahron' ? 'index' : 'time';
+  return normalizePlatformId(flight.meta.platformType) === 'saharon' ? 'index' : 'time';
 }
 
 /** A single x value, as it should read to an operator. */

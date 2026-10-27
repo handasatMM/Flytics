@@ -21,7 +21,8 @@ import { MassBalanceTab } from '../../../sahron/components/MassBalanceTab';
 import { AirDataTab } from '../../../sahron/components/AirDataTab';
 import { ProfileChartPanel } from './ProfileChartPanel';
 import type { ChartMetric } from './chartKinds';
-import { DictionaryButton } from '../DictionaryButton';
+import { ManagerButton } from '../../../access/ManagerButton';
+import { DEFAULT_PLATFORM, normalizePlatformId } from '../../lib/platformIds';
 
 /** Formats an optional stat: a dash when the source column wasn't present, so
  * a missing reading is never shown as a real measurement of zero. */
@@ -137,7 +138,7 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
   const chaptersRef = useRef<HTMLDivElement>(null);
   const [codebook, setCodebook] = useState<Codebook>({});
   useEffect(() => {
-    fetchCodebook(flight.meta.platformType ?? 'rotary').then(setCodebook);
+    fetchCodebook(normalizePlatformId(flight.meta.platformType) ?? DEFAULT_PLATFORM).then(setCodebook);
   }, [flight.meta.platformType]);
   // The codebook is keyed by raw column name (any DB column, not just a
   // mapped role — see lib/columnCodebook.ts). The flight-mode legend reads
@@ -319,7 +320,7 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
             )}
           </span>
         </div>
-        <DictionaryButton onOpen={onOpenDictionary} />
+        <ManagerButton module="flightdebrief" onOpenDictionary={onOpenDictionary} />
         <div className="brand">
           <img src="/top-logo.jpg" alt="" className="brand-logo-img" width={60} height={60} />
           <span className="brand-name">Flytics</span>

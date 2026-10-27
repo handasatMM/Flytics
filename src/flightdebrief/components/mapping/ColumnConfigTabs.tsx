@@ -20,8 +20,8 @@ const TABS: { id: Tab; label: string }[] = [
 
 type Props = {
   platform: PlatformType;
-  /** Where this platform's column sample comes from — rotary/fixedWing/jet
-   * read it from the database; sahron has no DB connection, so its sample
+  /** Where this platform's column sample comes from — שובל/כוכב/זיק
+   * read it from the database; סהרון has no DB connection, so its sample
    * comes from an uploaded CSV instead. Picks between DbFetchPanel and
    * CsvFetchPanel below; everything past that point (the mapping/names tabs
    * themselves) is identical regardless of source. */
@@ -40,7 +40,7 @@ type Props = {
  * Groups the two column-admin capabilities behind tabs, same `.dialog-tabs`
  * pattern already used in the debrief view. Both tabs share ONE column
  * sample per platform, read only ONCE (saved server-side — see
- * db/profile-sample or, for sahron, the CSV profile endpoint) — loaded here
+ * db/profile-sample or, for סהרון, the CSV profile endpoint) — loaded here
  * on mount so both "שמות בעברית" and "מיפוי עמודות" are immediately usable on
  * a fresh page load without any re-fetch; the fetch panel below is only for
  * the FIRST read, or an explicit refresh later if the source schema changes.
@@ -60,7 +60,7 @@ export function ColumnConfigTabs({ platform, source, tabs, allowRefetch = true }
       // A stored sample carries whatever roles the server worked it out
       // with, which is always שובל's registry. סהרון's screens have to show
       // סהרון's roles, so the proposals are re-derived on the way in.
-      .then((p) => setProfile(p && platform === 'sahron' ? withSahronRoles(p) : p))
+      .then((p) => setProfile(p && platform === 'saharon' ? withSahronRoles(p) : p))
       .catch(() => {
         // No saved sample yet (or it failed to load) is a normal starting
         // state, not an error worth surfacing — the fetch panel below covers
@@ -210,7 +210,7 @@ function CsvFetchPanel({
     setReading(true);
     setError(null);
     try {
-      if (platform === 'sahron') {
+      if (platform === 'saharon') {
         // Read in the browser, against סהרון's own registry. Only the head of
         // the file is touched, so picking a 100 MB export costs no upload.
         const local = await profileSahronCsvLocally(file);

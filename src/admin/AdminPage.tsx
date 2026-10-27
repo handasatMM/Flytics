@@ -9,6 +9,7 @@ import { SplashCard } from './SplashCard';
 import { SupportLinkCard } from './SupportLinkCard';
 import { SatcomPlatformsCard } from './SatcomPlatformsCard';
 import { AccessCard } from './AccessCard';
+import { AccessDashboardCard } from './AccessDashboardCard';
 import { useAuth } from '../lib/auth';
 import { LogoMark } from '../components/LogoMark';
 
@@ -87,7 +88,7 @@ export function AdminPage({ onExit }: { onExit: () => void }) {
             <div className="admin-sections">
               <AdminSection
                 title="הרשאות גישה"
-                description="מי רשאי לנהל את המערכת. הגישה נקבעת לפי זיהוי SSO; מי שלא התחבר יכול להשתמש באפליקציה אך לא לשנות דבר."
+                description="כל המודולים נעולים כברירת מחדל. כאן נקבע מי משתמש ומי מנהל בכל מודול ובכל פלטפורמה של תחקור טיסה; הזיהוי לפי SSO."
               >
                 {ssoConfigured
                   ? <AccessCard />
@@ -98,6 +99,13 @@ export function AdminPage({ onExit }: { onExit: () => void }) {
                       <span dir="ltr"> FLYTICS_OIDC_WELL_KNOWN</span> ו־
                       <span dir="ltr">FLYTICS_OWNERS</span> ולהפעיל את השרת מחדש.
                     </p></div>}
+              </AdminSection>
+
+              <AdminSection
+                title="לוח כניסות SSO"
+                description="כל ניסיון כניסה למודול — אושר או נדחה — עם כל פרטי ה-SSO, נשמר לצמיתות."
+              >
+                <AccessDashboardCard />
               </AdminSection>
 
               <AdminSection

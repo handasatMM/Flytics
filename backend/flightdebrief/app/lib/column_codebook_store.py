@@ -34,6 +34,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.lib.fd_types import PlatformType
+from app.lib.platform_ids import (
+    normalize_platform_id,
+    platform_store_path,
+    platform_store_read_path,
+    remove_legacy_platform_files,
+)
 
 STORE_VERSION = 1
 
@@ -44,7 +50,7 @@ STORE_PATH = Path(os.environ.get("FLIGHTDEBRIEF_CODEBOOK_PATH", _DEFAULT_PATH))
 def _platform_path(platform: PlatformType) -> Path:
     """One file per platform rather than one shared platform-keyed object —
     see the same note in column_mapping_store.py's _platform_path."""
-    return STORE_PATH.with_name(f"{STORE_PATH.stem}.{platform}{STORE_PATH.suffix}")
+    return platform_store_path(STORE_PATH, normalize_platform_id(platform))
 
 
 @dataclass
@@ -66,9 +72,9 @@ def load_codebook(platform: PlatformType) -> SavedCodebook:
     same reasoning as column_display_names_store.load_display_names: every
     screen that shows a column's raw value must keep working even with a
     blank/broken store."""
-    path = _platform_path(platform)
-    if not path.exists() and platform == "rotary" and STORE_PATH.exists():
-        path = STORE_PATH  # automatic migration, same as column_mapping_store
+    # Falls back to the file written under an old platform id (or the
+    # pre-multi-platform bare file) until the first save — see platform_ids.py.
+    path = platform_store_read_path(STORE_PATH, normalize_platform_id(platform))
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, ValueError):
@@ -120,4 +126,7 @@ def save_codebook(platform: PlatformType, codebook: SavedCodebook) -> SavedCodeb
             pass
         raise
 
+    # The data now lives under the current id; drop any legacy copy so it
+    # can't be read again (platform_ids.py).
+    remove_legacy_platform_files(STORE_PATH, normalize_platform_id(platform))
     return codebook

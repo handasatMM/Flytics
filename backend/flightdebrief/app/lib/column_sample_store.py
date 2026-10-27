@@ -33,12 +33,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.lib.fd_types import PlatformType
+from app.lib.platform_ids import (
+    normalize_platform_id,
+    platform_store_path,
+    platform_store_read_path,
+    remove_legacy_platform_files,
+)
 
 STORE_VERSION = 1
 
 # This bare path is also the pre-multi-platform LEGACY file (see
-# _platform_path/load_column_sample below) — rotary transparently keeps
-# reading it until its first save under the new per-platform layout.
+# _platform_path/load_column_sample below) — the default platform (see
+# platform_ids.py) transparently keeps reading it until its first save under
+# the per-platform layout.
 _DEFAULT_PATH = Path(__file__).resolve().parents[2] / "data" / "column_sample.json"
 STORE_PATH = Path(os.environ.get("FLIGHTDEBRIEF_COLUMN_SAMPLE_PATH", _DEFAULT_PATH))
 
@@ -46,7 +53,7 @@ STORE_PATH = Path(os.environ.get("FLIGHTDEBRIEF_COLUMN_SAMPLE_PATH", _DEFAULT_PA
 def _platform_path(platform: PlatformType) -> Path:
     """One file per platform rather than one shared platform-keyed object —
     see the same note in column_mapping_store.py's _platform_path."""
-    return STORE_PATH.with_name(f"{STORE_PATH.stem}.{platform}{STORE_PATH.suffix}")
+    return platform_store_path(STORE_PATH, normalize_platform_id(platform))
 
 
 @dataclass
@@ -73,9 +80,9 @@ class SavedColumnSample:
 def load_column_sample(platform: PlatformType) -> SavedColumnSample | None:
     """The last-saved column sample for one platform, or None if nothing was
     ever read (or the file is missing/corrupt) — never raises."""
-    path = _platform_path(platform)
-    if not path.exists() and platform == "rotary" and STORE_PATH.exists():
-        path = STORE_PATH  # automatic migration, same as column_mapping_store
+    # Falls back to the file written under an old platform id (or the
+    # pre-multi-platform bare file) until the first save — see platform_ids.py.
+    path = platform_store_read_path(STORE_PATH, normalize_platform_id(platform))
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, ValueError):
@@ -119,4 +126,7 @@ def save_column_sample(platform: PlatformType, sample: SavedColumnSample) -> Sav
             pass
         raise
 
+    # The data now lives under the current id; drop any legacy copy so it
+    # can't be read again (platform_ids.py).
+    remove_legacy_platform_files(STORE_PATH, normalize_platform_id(platform))
     return sample

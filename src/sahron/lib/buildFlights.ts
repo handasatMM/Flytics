@@ -321,7 +321,7 @@ export function buildSahronFlights(
         bbox,
         tailNumber: '',
         sortieId,
-        platformType: 'sahron',
+        platformType: 'saharon',
         date,
         sourceTotalRowCount: null,
         mapping: { roleByColumn: options.roleByColumn, extraColumns },

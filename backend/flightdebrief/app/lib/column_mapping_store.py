@@ -32,6 +32,12 @@ from pathlib import Path
 
 from app.lib.fd_roles import FLIGHTDEBRIEF_ROLES
 from app.lib.fd_types import PlatformType
+from app.lib.platform_ids import (
+    normalize_platform_id,
+    platform_store_path,
+    platform_store_read_path,
+    remove_legacy_platform_files,
+)
 from app.lib.http_error import HttpError
 
 STORE_VERSION = 1
@@ -39,8 +45,8 @@ STORE_VERSION = 1
 # Overridable so a container deployment can point at a mounted volume instead
 # of the image's own (ephemeral) filesystem. This bare path is also the
 # pre-multi-platform LEGACY file (see _platform_path/load_mapping below) —
-# rotary transparently keeps reading it until its first save under the new
-# per-platform layout.
+# the default platform (see platform_ids.py) transparently keeps reading it
+# until its first save under the per-platform layout.
 _DEFAULT_PATH = Path(__file__).resolve().parents[2] / "data" / "column_mapping.json"
 STORE_PATH = Path(os.environ.get("FLIGHTDEBRIEF_MAPPING_PATH", _DEFAULT_PATH))
 
@@ -62,7 +68,7 @@ def _platform_path(platform: PlatformType) -> Path:
     file on every save, so a shared file would need read-modify-write, which
     races two platforms' saves against each other with no locking anywhere in
     this store layer. Separate files make that race impossible."""
-    return STORE_PATH.with_name(f"{STORE_PATH.stem}.{platform}{STORE_PATH.suffix}")
+    return platform_store_path(STORE_PATH, normalize_platform_id(platform))
 
 
 @dataclass
@@ -166,13 +172,9 @@ def load_mapping(platform: PlatformType) -> SavedMapping | None:
     raising: the mapping screen can always be used to write a fresh one, and
     failing the whole upload over it would leave no way back.
     """
-    path = _platform_path(platform)
-    if not path.exists() and platform == "rotary" and STORE_PATH.exists():
-        # Automatic migration: rotary is the one platform that existed before
-        # per-platform files did, so its data lives in the old bare path until
-        # the first save under the new layout. Read-only fallback — never
-        # written back here.
-        path = STORE_PATH
+    # Falls back to the file written under an old platform id (or the
+    # pre-multi-platform bare file) until the first save — see platform_ids.py.
+    path = platform_store_read_path(STORE_PATH, normalize_platform_id(platform))
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, ValueError):
@@ -214,14 +216,11 @@ def clear_mapping(platform: PlatformType) -> bool:
         cleared = True
     except FileNotFoundError:
         pass
-    if platform == "rotary":
-        # Also drop the legacy file, or the next load_mapping("rotary") would
-        # resurrect it via the migration fallback above.
-        try:
-            STORE_PATH.unlink()
-            cleared = True
-        except FileNotFoundError:
-            pass
+    # Also drop any legacy file (old platform id, or the bare
+    # pre-multi-platform file), or the next load_mapping would resurrect it via
+    # the migration fallback above.
+    if remove_legacy_platform_files(STORE_PATH, normalize_platform_id(platform)):
+        cleared = True
     return cleared
 
 
@@ -245,4 +244,7 @@ def save_mapping(platform: PlatformType, mapping: SavedMapping) -> SavedMapping:
             pass
         raise
 
+    # The data now lives under the current id; drop any legacy copy so it
+    # can't be read again (platform_ids.py).
+    remove_legacy_platform_files(STORE_PATH, normalize_platform_id(platform))
     return mapping

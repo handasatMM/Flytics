@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useFlightDebriefStore } from './features/aircraft/store';
 import { FlightSearchScreen } from './components/search/FlightSearchScreen';
 import { UploadStatusScreen, type LoadSource } from './components/search/UploadStatusScreen';
@@ -7,7 +7,6 @@ import { resetPdfExportCaches } from './lib/pdfExport';
 import type { FlightSearchRow } from './lib/apiTypes';
 import type { PlatformType } from './lib/types';
 import { DictionaryPage } from './components/mapping/DictionaryPage';
-import { useAuth } from '../lib/auth';
 
 type Props = {
   onBack: () => void;
@@ -34,10 +33,7 @@ export default function FlightDebriefApp({ onBack }: Props) {
   // when someone is already signed in, and after one attempt per tab — so a
   // provider that declines is asked once, not on every mount, and anonymous
   // use is never interrupted more than that.
-  const { loading, trySilentSignIn } = useAuth();
-  useEffect(() => {
-    if (!loading) trySilentSignIn();
-  }, [loading, trySilentSignIn]);
+  // (The silent sign-in on entry is done by ModuleGate, for every module.)
 
   const [view, setView] = useState<ViewState>({ kind: 'search' });
   // Layered over whatever is showing rather than being a view of its own, so

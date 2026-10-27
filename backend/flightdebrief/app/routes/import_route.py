@@ -3,18 +3,20 @@ backend/flightdebrief/src/routes/importRoute.ts."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from app.lib import load_progress
+from app.lib.auth import Identity, require_module, require_platform_access
 from app.lib.build_flight_bundle import build_flight_bundle
 from app.lib.column_mapping_store import load_mapping
 from app.lib.http_error import HttpError
 from app.lib.parse_flights_from_csv import parse_flights_from_csv
+from app.lib.platform_ids import DEFAULT_PLATFORM, PLATFORM_IDS, normalize_platform_id
 from app.routes.mapping_route import parse_mapping_form_field
 
 _ALLOWED_ENCODINGS = ["auto", "utf-8", "windows-1255", "windows-1252", "iso-8859-8"]
-_ALLOWED_PLATFORM_TYPES = ["fixedWing", "rotary", "jet", "sahron"]
+_ALLOWED_PLATFORM_TYPES = list(PLATFORM_IDS)
 _MAX_FILE_SIZE = 200 * 1024 * 1024
 
 router = APIRouter()
@@ -34,6 +36,7 @@ async def import_flights(
     # Same purpose as on /db/load: lets the loading screen report which stage
     # is really running. Optional - omit it and the import behaves identically.
     loadId: str | None = Form(None),
+    identity: Identity = Depends(require_module("flightdebrief")),
 ) -> dict[str, object]:
     if file is None:
         raise HttpError(400, "NO_FILE", 'No file uploaded — expected a multipart "file" field.')
@@ -45,12 +48,18 @@ async def import_flights(
             f'Unknown encoding "{encoding}". Expected one of: {", ".join(_ALLOWED_ENCODINGS)}.',
         )
 
+    # A stale cached page may still send a pre-rename id (see platform_ids.py).
+    if platformType is not None:
+        platformType = str(normalize_platform_id(platformType))
     if platformType is not None and platformType not in _ALLOWED_PLATFORM_TYPES:
         raise HttpError(
             400,
             "INVALID_PLATFORM_TYPE",
             f'Unknown platformType "{platformType}". Expected one of: {", ".join(_ALLOWED_PLATFORM_TYPES)}.',
         )
+    # The platform whose mapping this import uses — the same default as below —
+    # so leaving the field out is not a way around the check.
+    require_platform_access(identity, platformType or DEFAULT_PLATFORM)
 
     data = await file.read()
     if len(data) > _MAX_FILE_SIZE:
@@ -58,7 +67,7 @@ async def import_flights(
 
     saved_mapping = parse_mapping_form_field(mapping)
     if saved_mapping is None and useSavedMapping:
-        saved_mapping = load_mapping(platformType or "rotary")
+        saved_mapping = load_mapping(platformType or DEFAULT_PLATFORM)
 
     # Parsing a large CSV and building every flight's stats bundle is real CPU
     # work that can run for a while — done directly on the event loop, it

@@ -22,6 +22,7 @@ from app.lib.flight_mode_segments import compute_flight_mode_segments
 from app.lib.flight_phases import compute_flight_phase_segments
 from app.lib.fuel_engine_stats import compute_fuel_consumption_series, compute_fuel_engine_stats, fuel_liters
 from app.lib.overview_stats import compute_overview_stats
+from app.lib.platform_ids import DEFAULT_PLATFORM
 from app.lib.range_exceedance import compute_range_exceedance_events
 from app.lib.raw_columns_assembly import primary_altitude
 from app.lib.stats_utils import has_any_finite, is_truthy_flag
@@ -175,7 +176,7 @@ def build_flight_bundle(flight: FlightDebriefDataset) -> dict[str, object]:
     # renders THIS one verbatim as its whole content, since eventLog also
     # carries other event types it can't be reliably filtered back out of.
     exceedance_events = compute_range_exceedance_events(
-        flight, load_thresholds(meta.platformType or "rotary").thresholds_by_role,
+        flight, load_thresholds(meta.platformType or DEFAULT_PLATFORM).thresholds_by_role,
     )
     event_log = compute_event_log(flight) + exceedance_events
     event_log.sort(key=lambda r: r["timeSec"])

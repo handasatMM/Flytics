@@ -32,6 +32,7 @@ from app.lib.fd_roles import FLIGHTDEBRIEF_ROLES
 from app.lib.fd_types import PlatformType
 from app.lib.http_error import HttpError
 from app.lib.parse_flights_from_csv import profile_csv
+from app.lib.platform_ids import DEFAULT_PLATFORM, normalize_platform_id
 
 router = APIRouter()
 
@@ -43,11 +44,13 @@ _VALID_MAPPING_PLATFORMS = set(get_args(PlatformType))
 
 
 def _parse_platform(raw: str | None) -> str:
-    """Every endpoint in this file defaults to "rotary" — the one platform
-    that existed before the mapping/names/thresholds/sample screens became
-    per-platform — so an old client (or a stale cached page) that never sends
-    a platform keeps behaving exactly as it did before this existed."""
-    platform = (raw or "rotary").strip()
+    """Every endpoint in this file defaults to DEFAULT_PLATFORM (שובל) — the
+    one platform that existed before the mapping/names/thresholds/sample
+    screens became per-platform — so an old client (or a stale cached page)
+    that never sends a platform keeps behaving exactly as it did before this
+    existed. A pre-rename platform id from such a client is mapped to its
+    current one (see platform_ids.py)."""
+    platform = normalize_platform_id((raw or DEFAULT_PLATFORM).strip())
     if platform not in _VALID_MAPPING_PLATFORMS:
         raise HttpError(400, "INVALID_PLATFORM", f'Unknown platform "{platform}".', {"platform": platform})
     return platform
@@ -73,7 +76,7 @@ async def get_roles() -> dict[str, object]:
 
 
 @router.get("/api/flightdebrief/column-mapping")
-async def get_column_mapping(platform: str = Query("rotary")) -> dict[str, object]:
+async def get_column_mapping(platform: str = Query(DEFAULT_PLATFORM)) -> dict[str, object]:
     mapping = load_mapping(_parse_platform(platform))
     return {"mapping": mapping.to_json() if mapping else None}
 
@@ -86,7 +89,7 @@ async def put_column_mapping(payload: dict = Body(...), _owner: Identity = Depen
 
 
 @router.delete("/api/flightdebrief/column-mapping")
-async def delete_column_mapping(platform: str = Query("rotary"), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
+async def delete_column_mapping(platform: str = Query(DEFAULT_PLATFORM), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
     """Forgets the saved wiring. The next upload falls back to auto-matching
     and the mapping screen opens again."""
     return {"cleared": clear_mapping(_parse_platform(platform)), "mapping": None}
@@ -112,7 +115,7 @@ def _parse_display_names_payload(payload: object) -> SavedDisplayNames:
 
 
 @router.get("/api/flightdebrief/column-display-names")
-async def get_column_display_names(platform: str = Query("rotary")) -> dict[str, object]:
+async def get_column_display_names(platform: str = Query(DEFAULT_PLATFORM)) -> dict[str, object]:
     return {"names": load_display_names(_parse_platform(platform)).to_json()}
 
 
@@ -155,7 +158,7 @@ def _parse_thresholds_payload(payload: object) -> SavedThresholds:
 
 
 @router.get("/api/flightdebrief/column-thresholds")
-async def get_column_thresholds(platform: str = Query("rotary")) -> dict[str, object]:
+async def get_column_thresholds(platform: str = Query(DEFAULT_PLATFORM)) -> dict[str, object]:
     return {"thresholds": load_thresholds(_parse_platform(platform)).to_json()}
 
 
@@ -199,7 +202,7 @@ def _parse_codebook_payload(payload: object) -> SavedCodebook:
 
 
 @router.get("/api/flightdebrief/column-codebook")
-async def get_column_codebook(platform: str = Query("rotary")) -> dict[str, object]:
+async def get_column_codebook(platform: str = Query(DEFAULT_PLATFORM)) -> dict[str, object]:
     return {"codebook": load_codebook(_parse_platform(platform)).to_json()}
 
 
@@ -220,7 +223,7 @@ async def put_column_codebook(
 @router.post("/api/flightdebrief/profile")
 async def profile_upload(file: UploadFile | None = File(None),
     encoding: str = Form("auto"),
-    platform: str = Form("rotary"), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
+    platform: str = Form(DEFAULT_PLATFORM), _owner: Identity = Depends(require_owner)) -> dict[str, object]:
     """Inspects an uploaded file without importing it: returns its headers,
     each column's detected type and examples, the auto-proposed role for each,
     and whatever mapping is already saved — everything the screen needs to

@@ -18,7 +18,7 @@ type Props = {
  * The standing entry point for wiring the app to a data source.
  *
  * The column sample itself is read once per platform — from the database for
- * rotary/fixedWing/jet, from an uploaded CSV for sahron (see
+ * שובל/כוכב/זיק, from an uploaded CSV for סהרון (see
  * ColumnConfigTabs' `source` prop and its DbFetchPanel/CsvFetchPanel) — and
  * shared with the "שמות בעברית" tab. This card doesn't care which source
  * produced the sample, only wires roles once one exists.

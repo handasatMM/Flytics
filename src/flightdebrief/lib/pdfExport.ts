@@ -20,6 +20,7 @@ import { isSahronFlight } from '../../sahron/lib/types';
 import {
   SAHRON_REPORT_CHAPTERS, buildSahronReportSections, rowChartOption, type ReportSection,
 } from '../../sahron/lib/report';
+import { DEFAULT_PLATFORM, normalizePlatformId } from './platformIds';
 
 /** Values sent to the backend's PDF endpoint. Any entry may be absent. */
 export type ReportImages = Partial<{
@@ -659,7 +660,7 @@ export async function captureFlightReport(
   projectionCache = null;
   // Cached module-wide (see columnDisplayNames.ts) - cheap to fetch again
   // here even if another component on screen already triggered it.
-  const displayNames = await fetchColumnDisplayNames(flight.meta.platformType ?? 'rotary');
+  const displayNames = await fetchColumnDisplayNames(normalizePlatformId(flight.meta.platformType) ?? DEFAULT_PLATFORM);
 
   // Every chart, fixed or from the dashboard, is built as an independent
   // task FIRST and run together via Promise.all further down, instead of one

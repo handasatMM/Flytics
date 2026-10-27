@@ -54,12 +54,12 @@ class _Seed:
 
 
 _SEEDS: list[_Seed] = [
-    _Seed("4X-345", "S-1042", "fixedWing", "2026-06-20", 101, 32.01, 34.79, 20, 95),
-    _Seed("4X-212", "S-1043", "rotary", "2026-06-25", 202, 31.25, 34.45, -40, 55),
-    _Seed("4X-560", "S-1044", "jet", "2026-07-01", 303, 32.81, 35.0, 80, 70),
-    _Seed("4X-891", "S-1045", "fixedWing", "2026-07-05", 404, 31.6, 34.9, -100, 120),
-    _Seed("4X-104", "S-1046", "rotary", "2026-07-10", 505, 32.3, 34.6, 150, 40),
-    _Seed("4X-733", "S-1047", "jet", "2026-07-14", 606, 31.9, 35.15, -15, 85),
+    _Seed("4X-345", "S-1042", "kokhav", "2026-06-20", 101, 32.01, 34.79, 20, 95),
+    _Seed("4X-212", "S-1043", "shoval", "2026-06-25", 202, 31.25, 34.45, -40, 55),
+    _Seed("4X-560", "S-1044", "zeek", "2026-07-01", 303, 32.81, 35.0, 80, 70),
+    _Seed("4X-891", "S-1045", "kokhav", "2026-07-05", 404, 31.6, 34.9, -100, 120),
+    _Seed("4X-104", "S-1046", "shoval", "2026-07-10", 505, 32.3, 34.6, 150, 40),
+    _Seed("4X-733", "S-1047", "zeek", "2026-07-14", 606, 31.9, 35.15, -15, 85),
 ]
 
 
@@ -115,10 +115,10 @@ def _build_flight(s: _Seed) -> FlightDebriefDataset:
     fuel_capacity_liters = np.zeros(n, dtype=np.float32)
 
     day_start_sec = _iso_to_epoch_local(s.date, 8, 0, 0) + s.seed
-    cruise_alt = 3000 + rand() * 1500 if s.platformType == "rotary" else 18000 + rand() * 12000
-    if s.platformType == "rotary":
+    cruise_alt = 3000 + rand() * 1500 if s.platformType == "shoval" else 18000 + rand() * 12000
+    if s.platformType == "shoval":
         cruise_speed = 180 + rand() * 60
-    elif s.platformType == "jet":
+    elif s.platformType == "zeek":
         cruise_speed = 750 + rand() * 150
     else:
         cruise_speed = 350 + rand() * 100
@@ -145,7 +145,7 @@ def _build_flight(s: _Seed) -> FlightDebriefDataset:
     gap_after_idx = math.floor(n * 0.4)
     gap_offset_sec = 260
 
-    capacity_l = 90 + rand() * 30 if s.platformType == "rotary" else 200 + rand() * 60
+    capacity_l = 90 + rand() * 30 if s.platformType == "shoval" else 200 + rand() * 60
     fuel_capacity_liters.fill(capacity_l)
     battery_sag_center = 0.65 + rand() * 0.15
     fuel_burn_rate = 55 + rand() * 15

@@ -6,6 +6,7 @@ import type {
 import type { CsvTextEncoding } from '../../lib/csv/encoding';
 import type { ReportPayload } from './pdfExport';
 import type { PlatformType } from './types';
+import { DEFAULT_PLATFORM } from './platformIds';
 import { toCsvFile } from './excelToCsv';
 import { invalidateCodebook } from './columnCodebook';
 import { invalidateColumnDisplayNames } from './columnDisplayNames';
@@ -70,7 +71,7 @@ export async function importFlightsFromCsv(
 export async function profileCsv(
   file: File,
   encoding: CsvTextEncoding = 'auto',
-  platform: PlatformType = 'rotary',
+  platform: PlatformType = DEFAULT_PLATFORM,
 ): Promise<ProfileCsvResponse> {
   const formData = new FormData();
   // Same conversion as the import path, so the mapping screen profiles the
@@ -429,7 +430,7 @@ export async function saveSplashEnabled(enabled: boolean): Promise<boolean> {
 export async function profileFromDb(
   tailNumber: string,
   sessionNumber: string,
-  platform: PlatformType = 'rotary',
+  platform: PlatformType = DEFAULT_PLATFORM,
 ): Promise<ProfileCsvResponse> {
   const res = await fetch('/api/flightdebrief/db/profile', {
     method: 'POST',

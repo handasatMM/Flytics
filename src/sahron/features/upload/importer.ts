@@ -110,7 +110,7 @@ async function resolveRoleByColumn(
     if (proposal.roleId) auto[proposal.column] = proposal.roleId;
   }
 
-  const saved = await fetchColumnMapping('sahron').catch(() => null);
+  const saved = await fetchColumnMapping('saharon').catch(() => null);
   const savedWiring = saved ? restrictToHeaders(saved.roleByColumn, headerSet) : {};
 
   if (Object.keys(savedWiring).length > 0) {
@@ -196,7 +196,7 @@ export async function importSahronCsv(
 
     // Limits are small JSON and still belong to the administrator, so they are
     // fetched rather than reinvented client-side.
-    const thresholds = await fetchColumnThresholds('sahron')
+    const thresholds = await fetchColumnThresholds('saharon')
       .then((t) => t.thresholdsByRole)
       .catch(() => ({} as Record<string, RoleBounds>));
 

@@ -10,7 +10,9 @@ from typing import Literal
 
 import numpy as np
 
-PlatformType = Literal["fixedWing", "rotary", "jet", "sahron"]
+# Ids were renamed — see platform_ids.py, which maps the pre-rename ids for
+# data saved before the rename.
+PlatformType = Literal["kokhav", "shoval", "zeek", "saharon"]
 
 # Columns added for the real-world DB schema (see src/flightdebrief/columns.csv).
 # Unlike the older fields these are declared optional so every existing

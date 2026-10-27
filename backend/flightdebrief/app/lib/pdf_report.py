@@ -46,6 +46,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from app.lib.platform_ids import normalize_platform_id
+
 _FONTS_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
 _FONT = "NotoHebrew"
 _FONT_BOLD = "NotoHebrew-Bold"
@@ -58,11 +60,11 @@ _LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "mate.png"
 # transparent edges trimmed, so the drawn box is the visible artwork and the
 # logo sits exactly on the margin instead of floating inside its own padding.
 
-_PLATFORM_LABELS = {"fixedWing": "כוכב", "rotary": "שובל", "jet": "זיק", "sahron": "סהרון"}
+_PLATFORM_LABELS = {"kokhav": "כוכב", "shoval": "שובל", "zeek": "זיק", "saharon": "סהרון"}
 
 # Platforms keyed by row rather than by clock (see the frontend's xAxisMode.ts):
 # their first "timestamp" is row 0, so the title carries the date alone.
-_ROW_KEYED_PLATFORMS = {"sahron"}
+_ROW_KEYED_PLATFORMS = {"saharon"}
 
 # Matches pdfExport.ts's ReportChapter — the report's 4 possible sections.
 # `chapters=None` (the API default, also every existing/older caller) means
@@ -487,7 +489,10 @@ def build_report_pdf(
     # docstring). Segments below are listed in DRAWN left-to-right order,
     # which is the REVERSE of reading order (the rightmost-drawn segment is
     # read first) — platform is meant to be read first, so it's last here.
-    platform_label = _PLATFORM_LABELS.get(meta.get("platformType") or "", "")
+    # Normalized: a stale cached frontend may post a flight carrying an old
+    # platform id (see platform_ids.py).
+    platform_id = normalize_platform_id(meta.get("platformType") or "")
+    platform_label = _PLATFORM_LABELS.get(platform_id, "")
     subtitle_segments = [
         seg
         for seg in (
@@ -498,7 +503,7 @@ def build_report_pdf(
         if seg
     ]
     story.append(_p_visual(" · ".join(subtitle_segments), "subtitle"))
-    if meta.get("platformType") in _ROW_KEYED_PLATFORMS:
+    if platform_id in _ROW_KEYED_PLATFORMS:
         story.append(_p_visual(_label_value("תאריך המראה", meta.get("date", "—")), "subtitle"))
     else:
         takeoff_clock = _fmt_clock(flight.get("raw", {}).get("timeSec", [None])[0])

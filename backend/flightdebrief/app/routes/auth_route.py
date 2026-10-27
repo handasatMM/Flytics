@@ -6,7 +6,12 @@
     POST /api/flightdebrief/auth/logout    drop the session
     GET  /api/flightdebrief/auth/grants    list access         (owner only)
     PUT  /api/flightdebrief/auth/grants    grant/change access (owner only)
-    DELETE .../auth/grants/{email}         revoke access       (owner only)
+    DELETE .../auth/grants/{identifier}    revoke access       (owner only)
+    POST /api/flightdebrief/access/enter   log a module entry, answer granted/denied
+    GET  /api/flightdebrief/access/manage  an admin's people for a module
+    PUT  /api/flightdebrief/access/user    an admin grants/removes user rights
+    GET  /api/flightdebrief/access/log     the entry log          (owner only)
+    GET  /api/flightdebrief/access/stats   entry KPIs and series  (owner only)
 
 Everything lives under /api/flightdebrief/ because the cluster's nginx
 ConfigMap proxies only that prefix — a route outside it falls through to the
@@ -23,9 +28,9 @@ import secrets
 from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app.lib import access_store, oidc, sessions
+from app.lib import access_store, entry_log, oidc, sessions
 from app.lib.applog import log
-from app.lib.auth import Identity, identity_of, require_owner
+from app.lib.auth import Identity, dev_open, identity_of, require_administrator, require_owner
 from app.lib.http_error import HttpError
 
 router = APIRouter()
@@ -78,10 +83,14 @@ async def auth_status(request: Request) -> dict[str, object]:
         # key, sessions silently die on restart and across replicas.
         "sessionSecretConfigured": sessions.has_configured_secret(),
         "authenticated": identity.authenticated,
+        "devOpen": dev_open(),
         "role": identity.role,
         "identifier": identity.identifier,
         "name": identity.name,
-        "canAdminister": identity.role == access_store.OWNER,
+        "canAdminister": identity.is_owner,
+        "adminScopes": sorted(identity.access.admin, key=access_store.ALL_SCOPES.index),
+        "userScopes": sorted(identity.access.user, key=access_store.ALL_SCOPES.index),
+        "allScopes": list(access_store.ALL_SCOPES),
         # Which platforms' dictionaries this person may edit. The settings
         # button is hidden entirely when this is empty - offering a door to a
         # room you may not enter is worse than no door.
@@ -283,17 +292,18 @@ async def put_grant(
     body: dict = Body(...),
     identity: Identity = Depends(require_owner),
 ) -> dict[str, object]:
-    target = str(body.get("identifier") or body.get("email") or "").strip()
-    role = str(body.get("role", "")).strip()
+    """The owner's full edit of one person: owner flag, admin scopes, user scopes."""
+    target = str(body.get("identifier") or "").strip()
+    admin = body.get("admin") if isinstance(body.get("admin"), list) else []
+    user = body.get("user") if isinstance(body.get("user"), list) else []
     try:
-        platforms = body.get("platforms")
         result = access_store.set_grant(
-            target, role, body.get("displayName"),
-            platforms if isinstance(platforms, list) else None,
+            target, bool(body.get("owner")), [str(x) for x in admin], [str(x) for x in user],
+            granted_by=identity.identifier or "owner", display_name=body.get("displayName"),
         )
     except ValueError as exc:
         raise HttpError(400, "INVALID_GRANT", str(exc)) from exc
-    log("auth", f"{identity.identifier} set {target} -> {role} {body.get('platforms') or ''}")
+    log("auth", f"{identity.identifier} set {target} owner={bool(body.get('owner'))} admin={admin} user={user}")
     return result
 
 
@@ -333,3 +343,93 @@ async def my_claims(request: Request) -> dict[str, object]:
         "candidateOrder": list(oidc.CANDIDATE_CLAIMS),
         "claims": access_store.claims_for(identity.identifier or ""),
     }
+
+
+# --- Module entry, delegated administration, and the entry log ------------------
+
+@router.post("/api/flightdebrief/access/enter")
+def enter_module(request: Request, body: dict = Body(...)) -> dict[str, object]:
+    """Called on every entry into a module (and on a Flight Debrief platform
+    pick that is refused). Logs the attempt with all the caller's SSO claims,
+    granted or not, and answers whether they may enter."""
+    module = str(body.get("module") or "")
+    if module not in access_store.MODULES:
+        raise HttpError(400, "INVALID_MODULE", f"Unknown module: {module}")
+    platform = body.get("platform")
+    platform = str(platform) if platform in access_store.FD_PLATFORMS else None
+
+    identity = identity_of(request)
+    if platform:
+        granted = identity.may_use_platform(platform)
+    else:
+        granted = identity.can_enter(module)
+    reason = None
+    if not granted:
+        reason = ("sso-not-configured" if not oidc.is_configured()
+                  else "not-signed-in" if not identity.authenticated else "no-grant")
+    if not dev_open():
+        entry_log.append(
+            module, granted, identity.identifier, identity.name,
+            access_store.claims_for(identity.identifier or "") if identity.authenticated else {},
+            platform=platform, reason=reason,
+        )
+    return {
+        "granted": granted,
+        "reason": reason,
+        "platforms": [p for p in access_store.FD_PLATFORMS if identity.may_use_platform(p)]
+        if module == "flightdebrief" else [],
+    }
+
+
+def _admin_scopes(identity: Identity, module: str) -> list[str]:
+    scopes = identity.access.admin_scopes_of(module)
+    if not scopes:
+        raise HttpError(403, "FORBIDDEN", "אינכם מנהלים במודול זה.", {"module": module})
+    return scopes
+
+
+@router.get("/api/flightdebrief/access/manage")
+def manage_module(module: str, identity: Identity = Depends(require_administrator)) -> dict[str, object]:
+    """An admin's permissions tab for one module: the people who tried to enter
+    it (with what they tried and whether they got in), and the people holding
+    rights on the admin's own scopes there."""
+    scopes = _admin_scopes(identity, module)
+    grantees = {g["identifier"]: g for g in access_store.grantees_in(scopes)}
+    tried = []
+    for p in entry_log.attempted_by([module]):
+        g = grantees.get(p["identifier"])
+        p["holds"] = [u["scope"] for u in g["user"]] + g["admin"] if g else []
+        tried.append(p)
+    return {"module": module, "scopes": scopes, "tried": tried, "grantees": list(grantees.values())}
+
+
+@router.put("/api/flightdebrief/access/user")
+def put_user_rights(body: dict = Body(...), identity: Identity = Depends(require_administrator)) -> dict[str, object]:
+    """Grant or remove *user* rights. An admin may touch only scopes they
+    administer; an owner, any scope."""
+    target = str(body.get("identifier") or "").strip()
+    add = [str(s) for s in body.get("add") or []]
+    remove = [str(s) for s in body.get("remove") or []]
+    outside = [s for s in add + remove if s not in identity.access.admin]
+    if outside:
+        raise HttpError(403, "FORBIDDEN_SCOPE", "אין לכם הרשאת ניהול על: " + ", ".join(outside))
+    try:
+        access_store.set_user_scopes(target, add, remove, granted_by=identity.identifier or "?",
+                                     display_name=body.get("displayName"))
+    except ValueError as exc:
+        raise HttpError(400, "INVALID_GRANT", str(exc)) from exc
+    log("auth", f"{identity.identifier} user-rights {target} +{add} -{remove}")
+    return {"ok": True}
+
+
+@router.get("/api/flightdebrief/access/log")
+def access_log(
+    module: str | None = None, limit: int = 500, offset: int = 0,
+    _: Identity = Depends(require_owner),
+) -> dict[str, object]:
+    return entry_log.entries(module or None, max(1, min(limit, 5000)), max(0, offset))
+
+
+@router.get("/api/flightdebrief/access/stats")
+def access_stats(days: int = 30, _: Identity = Depends(require_owner)) -> dict[str, object]:
+    return entry_log.stats(max(1, min(days, 365)))

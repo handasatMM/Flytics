@@ -10,6 +10,7 @@ import type { FlightDebriefBundle, NumericSeries } from '../../lib/apiTypes';
 import type { ChartMetric } from './chartKinds';
 import { displayName, fetchColumnDisplayNames, type ColumnDisplayNames } from '../../lib/columnDisplayNames';
 import { xAxisModeFor } from '../../lib/xAxisMode';
+import { DEFAULT_PLATFORM, normalizePlatformId } from '../../lib/platformIds';
 
 /**
  * A metric that has its own stat tile, plus the series behind it.
@@ -61,7 +62,7 @@ export function ProfileChartPanel({
   const [relative, setRelative] = useState(false);
   const [names, setNames] = useState<ColumnDisplayNames>({});
   useEffect(() => {
-    fetchColumnDisplayNames(flight.meta.platformType ?? 'rotary').then(setNames);
+    fetchColumnDisplayNames(normalizePlatformId(flight.meta.platformType) ?? DEFAULT_PLATFORM).then(setNames);
   }, [flight.meta.platformType]);
 
   const altitudeValues = flight.raw.altitudeSeries.find((s) => s.id === altitudeSourceId)?.values

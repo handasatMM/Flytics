@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ColumnConfigTabs } from './ColumnConfigTabs';
 import { useAuth } from '../../../lib/auth';
 import { PLATFORM_LABELS, type PlatformType } from '../../lib/types';
+import { normalizePlatformId } from '../../lib/platformIds';
 
 /**
  * The two dictionaries, and nothing else.
@@ -22,15 +23,19 @@ import { PLATFORM_LABELS, type PlatformType } from '../../lib/types';
 /** סהרון has no database connection: its column sample comes from an uploaded
  * CSV instead. Everything past that point is identical. */
 const SOURCE_BY_PLATFORM: Record<PlatformType, 'db' | 'csv'> = {
-  rotary: 'db',
-  fixedWing: 'db',
-  jet: 'db',
-  sahron: 'csv',
+  shoval: 'db',
+  kokhav: 'db',
+  zeek: 'db',
+  saharon: 'csv',
 };
 
 export function DictionaryPage({ onBack }: { onBack: () => void }) {
   const { platforms, canAdminister, loading } = useAuth();
-  const allowed = platforms as PlatformType[];
+  // Normalized: grants saved before the platform-id rename may still carry
+  // an old id (see platformIds.ts).
+  const allowed = platforms
+    .map((p) => normalizePlatformId(p))
+    .filter((p): p is PlatformType => p !== null);
   const [platform, setPlatform] = useState<PlatformType | null>(allowed[0] ?? null);
 
   const current = platform && allowed.includes(platform) ? platform : allowed[0] ?? null;

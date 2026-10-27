@@ -1,4 +1,5 @@
 import { useGroundComStore } from '../aircraft/store';
+import { ManagerButton } from '../../../access/ManagerButton';
 import { useGroundComAnalysisStore } from '../analysis/store';
 import { UploadPanel } from './UploadPanel';
 import { AircraftLegend } from '../aircraft/AircraftLegend';
@@ -94,6 +95,8 @@ export function TopStrip({ onBack }: Props) {
       </button>
 
       <div className="spacer" />
+
+      <ManagerButton module="groundcom" />
 
       <AircraftLegend />
 

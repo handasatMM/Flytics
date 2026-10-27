@@ -27,7 +27,7 @@ from fastapi import APIRouter, Body, Depends, Query
 from starlette.concurrency import run_in_threadpool
 
 from app.lib.applog import log
-from app.lib.auth import Identity, require_owner
+from app.lib.auth import Identity, require_module, require_owner, require_platform_access
 from app.lib.build_flight_bundle import build_flight_bundle
 from app.lib.column_mapping_store import load_mapping
 from app.lib.column_sample_store import SavedColumnSample, load_column_sample, save_column_sample
@@ -39,6 +39,7 @@ from app.lib import load_progress
 from app.lib.http_error import HttpError
 from app.lib.fd_roles import FLIGHTDEBRIEF_ROLES
 from app.lib.parse_flights_from_csv import build_flights_from_columns
+from app.lib.platform_ids import DEFAULT_PLATFORM, normalize_platform_id
 from app.lib.schema_automap import propose_mapping
 from app.lib.schema_profile import profile_dataset
 
@@ -49,13 +50,13 @@ MAX_RANGE_DAYS = 366
 
 # Only this platform has data behind it today. The UI disables the others; this
 # rejects them too, so the screen is the convenience and not the only guard.
-SUPPORTED_PLATFORMS = {"rotary"}
+SUPPORTED_PLATFORMS = {"shoval"}
 
 # Separate from SUPPORTED_PLATFORMS above: this one gates "has a DB connection
 # whose columns can be profiled," not "has real search/load data" — deliberately
-# excludes sahron, which has no DB connection at all (its column sample comes
+# excludes saharon (סהרון), which has no DB connection at all (its column sample comes
 # from an uploaded CSV instead, via POST /api/flightdebrief/profile).
-DB_PROFILE_PLATFORMS = {"fixedWing", "rotary", "jet"}
+DB_PROFILE_PLATFORMS = {"kokhav", "shoval", "zeek"}
 
 # Rows read when profiling columns for the mapping screen. Only enough to infer
 # each column's type and show a few example values — never the whole flight.
@@ -90,7 +91,8 @@ def _search_values(payload: dict) -> dict[str, object]:
     as in the form."""
     from_date = _iso_date(payload.get("fromDate"), "fromDate")
     to_date = _iso_date(payload.get("toDate"), "toDate")
-    platform = str(payload.get("platformType") or "").strip()
+    # Normalized so a stale cached page sending a pre-rename id still works.
+    platform = str(normalize_platform_id(str(payload.get("platformType") or "")))
 
     if not platform:
         raise HttpError(400, "INVALID_FILTER", "A platform type is required.")
@@ -158,8 +160,11 @@ def _format_takeoff(raw: str) -> str:
 
 
 @router.post("/api/flightdebrief/db/search")
-async def search_flights(payload: dict = Body(...)) -> dict[str, object]:
+async def search_flights(
+    payload: dict = Body(...), identity: Identity = Depends(require_module("flightdebrief")),
+) -> dict[str, object]:
     """Query 1: which flights match the filter."""
+    require_platform_access(identity, str(normalize_platform_id(str(payload.get("platformType") or ""))))
     config = load_config()
     if not config.configured:
         raise HttpError(
@@ -228,7 +233,9 @@ async def search_flights(payload: dict = Body(...)) -> dict[str, object]:
 
 
 @router.post("/api/flightdebrief/db/load")
-async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
+async def load_flight(
+    payload: dict = Body(...), identity: Identity = Depends(require_module("flightdebrief")),
+) -> dict[str, object]:
     """Query 2: one flight's telemetry, as a ready-to-render bundle.
 
     From `build_flights_from_columns` onward this is the identical path a CSV
@@ -247,7 +254,11 @@ async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
     # enforces the selection, and refusing to open a flight over a display label
     # would turn a cosmetic gap into a broken load. An unrecognised value IS
     # rejected, since showing nothing is precisely the bug being fixed here.
-    platform = str(payload.get("platformType") or "").strip()
+    platform = str(normalize_platform_id(str(payload.get("platformType") or "")))
+    # Checked against the platform the flight actually comes from: every
+    # database flight is a DEFAULT_PLATFORM one, so omitting the field is not
+    # a way around the check.
+    require_platform_access(identity, platform or DEFAULT_PLATFORM)
     if platform and platform not in SUPPORTED_PLATFORMS:
         raise HttpError(400, "UNSUPPORTED_PLATFORM", f'Platform "{platform}" is not available yet.')
 
@@ -313,7 +324,7 @@ async def load_flight(payload: dict = Body(...)) -> dict[str, object]:
             row_count=row_count,
             file_name=f"{payload.get('tailNumber')} · {payload.get('sessionNumber')}",
             platform_type_override=platform or None,
-            saved_mapping=load_mapping(platform or "rotary"),
+            saved_mapping=load_mapping(platform or DEFAULT_PLATFORM),
             truncated=truncated,
         )
         tp_parse = time.perf_counter()
@@ -375,7 +386,7 @@ async def profile_from_db(payload: dict = Body(...), _owner: Identity = Depends(
     same saved sample afterward via GET .../db/profile-sample, instead of
     each needing its own fresh database round trip.
     """
-    platform = str(payload.get("platformType") or "rotary").strip()
+    platform = str(normalize_platform_id(str(payload.get("platformType") or DEFAULT_PLATFORM)))
     if platform not in DB_PROFILE_PLATFORMS:
         raise HttpError(400, "UNSUPPORTED_PLATFORM", f'Platform "{platform}" has no database connection to profile.')
 
@@ -434,10 +445,11 @@ async def profile_from_db(payload: dict = Body(...), _owner: Identity = Depends(
 
 
 @router.get("/api/flightdebrief/db/profile-sample")
-async def profile_sample(platform: str = Query("rotary")) -> dict[str, object]:
+async def profile_sample(platform: str = Query(DEFAULT_PLATFORM)) -> dict[str, object]:
     """The last-saved column sample (see db/profile above), or `null` if
     columns have never been read yet — lets both admin tabs start from the
     same one-time read without hitting the database again."""
+    platform = str(normalize_platform_id(platform or DEFAULT_PLATFORM))
     sample = load_column_sample(platform)
     if sample is None:
         return {"profile": None}

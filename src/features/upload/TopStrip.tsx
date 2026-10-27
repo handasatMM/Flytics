@@ -1,4 +1,5 @@
 import { useAircraftStore } from '../aircraft/store';
+import { ManagerButton } from '../../access/ManagerButton';
 import { useAnalysisStore } from '../analysis/store';
 import { UploadPanel } from './UploadPanel';
 import { AircraftLegend } from '../aircraft/AircraftLegend';
@@ -93,6 +94,8 @@ export function TopStrip({ onBack, platform, initialFiles }: Props) {
       </button>
 
       <div className="spacer" />
+
+      <ManagerButton module="satcom" />
 
       <AircraftLegend />
 

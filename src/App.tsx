@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Landing, { type LandingChoice } from './Landing';
 import SatelliteCommsApp from './apps/SatelliteCommsApp';
+import { ModuleGate } from './access/ModuleGate';
 import SupernovaApp from './supernova/SupernovaApp';
 import GroundComApp from './groundcom/GroundComApp';
 import FlightDebriefApp from './flightdebrief/FlightDebriefApp';
@@ -182,10 +183,10 @@ export default function App() {
   useEffect(() => { if (onLanding) resetSilentSignIn(); }, [onLanding, resetSilentSignIn]);
 
   const screen = admin ? <AdminPage onExit={exitAdmin} />
-    : choice === 'satcom' ? <SatelliteCommsApp onBack={backToLanding} />
-    : choice === 'supernova' ? <SupernovaApp onBack={backToLanding} />
-    : choice === 'groundcom' ? <GroundComApp onBack={backToLanding} />
-    : choice === 'flightdebrief' ? <FlightDebriefApp onBack={backToLanding} />
+    : choice === 'satcom' ? <ModuleGate key="satcom" module="satcom" onBack={backToLanding}><SatelliteCommsApp onBack={backToLanding} /></ModuleGate>
+    : choice === 'supernova' ? <ModuleGate key="supernova" module="supernova" onBack={backToLanding}><SupernovaApp onBack={backToLanding} /></ModuleGate>
+    : choice === 'groundcom' ? <ModuleGate key="groundcom" module="groundcom" onBack={backToLanding}><GroundComApp onBack={backToLanding} /></ModuleGate>
+    : choice === 'flightdebrief' ? <ModuleGate key="flightdebrief" module="flightdebrief" onBack={backToLanding}><FlightDebriefApp onBack={backToLanding} /></ModuleGate>
     : <Landing onChoose={choose} />;
 
   // The splash overlays the real screen rather than replacing it, so the app

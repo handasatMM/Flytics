@@ -6828,3 +6828,260 @@ td.sahron-num {
 .disconnect-threshold.invalid {
   outline: 1px solid #e74c3c;
 }
+
+/* Module lock — the module renders dimmed and inert behind the banner. */
+.module-gate,
+.module-gate-content {
+  display: contents;
+}
+
+.module-gate:not(.open) .module-gate-content {
+  display: block;
+  height: 100vh;
+  overflow: hidden;
+  opacity: 0.28;
+  filter: grayscale(0.6) blur(1.5px);
+  pointer-events: none;
+  user-select: none;
+}
+
+.module-gate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(7, 11, 16, 0.45);
+}
+
+.module-gate-card {
+  max-width: 26rem;
+  width: 100%;
+  text-align: center;
+  background: #0f1620;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.75rem;
+  padding: 2rem 1.5rem 1.5rem;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  color: #e6edf5;
+}
+
+.module-gate-lock {
+  width: 3.25rem;
+  height: 3.25rem;
+  color: #3498db;
+  margin-bottom: 0.75rem;
+}
+
+.module-gate-title {
+  font-size: 1.35rem;
+  margin: 0 0 0.5rem;
+}
+
+.module-gate-subtitle {
+  margin: 0 0 1.25rem;
+  color: #9fb0c3;
+}
+
+.module-gate-subtitle a {
+  color: #5dade2;
+  text-decoration: underline;
+}
+
+.module-gate-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+}
+
+/* "מנהל" panel */
+.manager-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(7, 11, 16, 0.6);
+}
+
+.manager-modal {
+  width: min(60rem, 100%);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  background: #0f1620;
+  border: 1px solid #2c3a4d;
+  border-radius: 0.75rem;
+  color: #e6edf5;
+  overflow: hidden;
+}
+
+.manager-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #1f2b3a;
+}
+
+.manager-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.manager-body {
+  padding: 0.75rem 1rem 1rem;
+  overflow: auto;
+}
+
+.manager-section {
+  font-size: 0.95rem;
+  margin: 1rem 0 0.5rem;
+  color: #9fb0c3;
+}
+
+.manager-empty {
+  color: #7d8ea3;
+  font-size: 0.85rem;
+  padding: 0.5rem 0;
+}
+
+.manager-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.manager-table th,
+.manager-table td {
+  text-align: start;
+  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid #1c2735;
+  vertical-align: top;
+}
+
+.manager-table th {
+  color: #7d8ea3;
+  font-weight: 500;
+}
+
+.manager-grant {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
+  align-items: center;
+}
+
+.manager-check {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  cursor: pointer;
+}
+
+.manager-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0 0 0.25rem 0.35rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: #1a2636;
+  border: 1px solid #2c3a4d;
+}
+
+.manager-chip.admin {
+  border-color: #3498db;
+}
+
+.manager-chip-x {
+  background: none;
+  border: none;
+  color: #e74c3c;
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0 0.1rem;
+}
+
+/* Owner access screens */
+.access-grid-wrap {
+  overflow-x: auto;
+}
+
+.access-grid select.db-input {
+  min-width: 5.5rem;
+}
+
+.access-grid tr.dirty td {
+  background: rgba(52, 152, 219, 0.07);
+}
+
+.access-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.access-kpi {
+  background: #131c28;
+  border: 1px solid #2c3a4d;
+  border-top: 3px solid #2c3a4d;
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.75rem;
+}
+
+.access-kpi.bad .access-kpi-value {
+  color: #e74c3c;
+}
+
+.access-kpi-value {
+  font-size: 1.4rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.access-kpi-label,
+.access-kpi-sub {
+  font-size: 0.75rem;
+  color: #7d8ea3;
+}
+
+.access-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0.35rem;
+}
+
+.access-chart-head select.db-input {
+  width: auto;
+}
+
+.access-ok {
+  color: #2ecc71;
+}
+
+.access-denied {
+  color: #e74c3c;
+}
+
+.access-claims {
+  margin: 0.35rem 0 0;
+  max-width: 28rem;
+  max-height: 14rem;
+  overflow: auto;
+  font-size: 0.72rem;
+  background: #0a1018;
+  border: 1px solid #1c2735;
+  border-radius: 0.35rem;
+  padding: 0.5rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

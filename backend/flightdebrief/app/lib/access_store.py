@@ -1,46 +1,37 @@
-"""Who may do what. Three roles, one of which is simply "everybody else".
+"""Who may do what, app-wide. Locked by default.
 
-    owner          everything, including this screen. The supreme leaders.
-    administrator  a specific module, granted per person. (Module TBD.)
-    user           can use the app and change nothing. This is the default for
-                   everyone, including anyone not signed in at all.
+**Scopes.** Access is granted per *scope*:
 
-`user` is not a stored role and is never granted — it is what you are when
-nothing else applies. The app stays open and anonymous exactly as before; what
-signing in buys is the chance to be something more than `user`.
+    satcom, supernova, groundcom       a whole map module
+    flightdebrief:<platform>           one Flight Debrief platform
 
-**Identifiers, not email addresses.**
+A person holds a set of *user* scopes (may use it) and a set of *admin* scopes
+(may use it, and may grant others user rights on it). Being admin of a scope
+implies being a user of it. Entering a module needs at least one of its scopes;
+Flight Debrief is entered with any platform scope and then only the granted
+platforms can be picked.
 
-Access is keyed on whatever claim the identity provider uses to name a person,
-because email cannot be assumed. Where sign-in is by smart card the IdP often
-issues no email claim at all: people arrive as a UPN, a personal or employee
-number, or a certificate subject DN, and `sub` is frequently a bare GUID. See
-oidc.identity_from_claims for how that value is chosen.
+**Roles.**
 
-Two consequences shape this file:
+    owner   everything, including granting admin scopes. Seeded owners come
+            from FLYTICS_OWNERS and cannot be changed from the app.
+    admin   anyone holding an admin scope. Created only by an owner. Grants
+            and removes *user* rights, and only within their own admin scopes.
+    user    anyone holding only user scopes.
+    (none)  everyone else — locked out of every module.
 
-  Seeded owners are matched against EVERY identifying claim in the token, not
-  just the chosen one. Someone setting FLYTICS_OWNERS has to type something,
-  and they will type the thing they know — an email address, a username — which
-  may not be the claim the IdP happens to lead with. Matching broadly means the
-  bootstrap works without anyone having to know the claim layout first.
+Each user scope remembers who granted it, so an admin's "people I granted"
+list and the owner's audit view can say so.
 
-  Grants are made from a list of people who have actually signed in, which is
-  what `record_seen` is for. Nobody can read a GUID off a colleague's badge, so
-  asking an owner to type one is asking for a support ticket.
+**Identifiers, not email addresses.** Access is keyed on whatever claim the
+identity provider names a person with (see oidc.identity_from_claims). Seeded
+owners are matched against every identifying claim in the token; stored grants
+against the chosen identifier, since they were made from a real sign-in.
 
-**Why owners come from the environment.**
-
-FLYTICS_OWNERS lists the people who are always owners, read from the
-environment (on the cluster, the same secret that carries the OIDC client).
-They cannot be demoted or removed through the app, and that is the point:
-
-  - Grants are stored in a JSON file under this backend's data directory, and
-    that directory has no persistent volume on the live deployment. A rollout
-    empties it. If owners lived only there, the first restart would leave the
-    admin page permanently unreachable by anyone.
-  - A privileged account the running application cannot revoke is also the
-    standard answer to "someone removed their own access by mistake".
+Stored as JSON under the backend's data directory, which the deployment mounts
+from a persistent volume (FLIGHTDEBRIEF_ACCESS_PATH overrides the location).
+Version 2 files (one role per person, administrator platforms for dictionaries)
+are migrated on read.
 """
 
 from __future__ import annotations
@@ -51,27 +42,40 @@ import tempfile
 import time
 from pathlib import Path
 
+from app.lib.platform_ids import LEGACY_PLATFORM_IDS
+
 OWNER = "owner"
 ADMINISTRATOR = "administrator"
 USER = "user"
+NONE = "none"
 
-ROLES = (OWNER, ADMINISTRATOR, USER)
+MODULES = ("satcom", "supernova", "groundcom", "flightdebrief")
+FD_PLATFORMS = ("kokhav", "shoval", "zeek", "saharon")
+# Kept under its old name for callers that list Flight Debrief platforms.
+PLATFORMS = FD_PLATFORMS
 
-# The platforms a dictionary can be scoped to. Mirrors PlatformType in
-# src/flightdebrief/lib/types.ts - kept in step by hand, which is tolerable
-# because the set changes roughly never and a mismatch fails loudly (an
-# unknown platform is rejected rather than silently granting nothing).
-PLATFORMS = ("fixedWing", "rotary", "jet", "sahron")
-# Highest first — used to resolve someone who matches more than one rule.
-_PRECEDENCE = {OWNER: 0, ADMINISTRATOR: 1, USER: 2}
+ALL_SCOPES: tuple[str, ...] = (
+    "satcom", "supernova", "groundcom",
+    *(f"flightdebrief:{p}" for p in FD_PLATFORMS),
+)
+
+_LEGACY_PLATFORMS = LEGACY_PLATFORM_IDS
 
 _DEFAULT_PATH = Path(__file__).resolve().parents[2] / "data" / "access_grants.json"
 STORE_PATH = Path(os.environ.get("FLIGHTDEBRIEF_ACCESS_PATH", _DEFAULT_PATH))
 
-# How many sign-ins to remember. This list exists so an owner can grant access
-# by picking a person rather than typing an identifier; it is not an audit log,
-# and letting it grow without bound would turn a convenience into a liability.
-MAX_SEEN = 200
+# How many distinct people the "seen" list remembers (newest first). The full,
+# never-trimmed history is the entry log (entry_log.py); this is only the
+# latest claims per person, for display.
+MAX_SEEN = 1000
+
+
+def module_of(scope: str) -> str:
+    return scope.split(":", 1)[0]
+
+
+def scopes_of_module(module: str) -> tuple[str, ...]:
+    return tuple(s for s in ALL_SCOPES if module_of(s) == module)
 
 
 def seeded_owners() -> set[str]:
@@ -80,8 +84,60 @@ def seeded_owners() -> set[str]:
     return {part.strip().lower() for part in raw.split(",") if part.strip()}
 
 
+def _norm(value: object) -> str:
+    return str(value or "").strip().lower()
+
+
 def _blank() -> dict:
-    return {"version": 2, "updatedAt": None, "grants": [], "seen": []}
+    return {"version": 3, "updatedAt": None, "grants": [], "seen": []}
+
+
+def _migrate_v2(data: dict) -> dict:
+    """v2 rows: {identifier|email, role, platforms[]} → v3 scoped rows.
+
+    An old owner stays owner. An old administrator was a dictionary editor for
+    some Flight Debrief platforms; that is exactly an admin of those platforms
+    now. Old plain users had no stored row.
+    """
+    grants = []
+    for g in data.get("grants") or []:
+        key = _norm(g.get("identifier") or g.get("email"))
+        if not key:
+            continue
+        role = str(g.get("role", USER))
+        admin = []
+        if role == ADMINISTRATOR:
+            for p in g.get("platforms") or []:
+                p = _LEGACY_PLATFORMS.get(p, p)
+                if p in FD_PLATFORMS:
+                    admin.append(f"flightdebrief:{p}")
+        if role != OWNER and not admin:
+            continue
+        grants.append({
+            "identifier": key,
+            "displayName": g.get("displayName"),
+            "owner": role == OWNER,
+            "admin": admin,
+            "user": {},
+            "updatedAt": g.get("grantedAt"),
+        })
+    return {"version": 3, "updatedAt": data.get("updatedAt"), "grants": grants, "seen": data.get("seen") or []}
+
+
+def _clean_grant(g: dict) -> dict | None:
+    key = _norm(g.get("identifier"))
+    if not key:
+        return None
+    admin = [s for s in (g.get("admin") or []) if s in ALL_SCOPES]
+    user = {s: str(by or "") for s, by in (g.get("user") or {}).items() if s in ALL_SCOPES}
+    return {
+        "identifier": key,
+        "displayName": g.get("displayName"),
+        "owner": bool(g.get("owner")),
+        "admin": sorted(set(admin), key=ALL_SCOPES.index),
+        "user": user,
+        "updatedAt": g.get("updatedAt"),
+    }
 
 
 def _read() -> dict:
@@ -89,26 +145,18 @@ def _read() -> dict:
         data = json.loads(STORE_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return _blank()
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or not isinstance(data.get("grants", []), list):
         return _blank()
-    data.setdefault("grants", [])
-    data.setdefault("seen", [])
-    if not isinstance(data["grants"], list) or not isinstance(data["seen"], list):
-        return _blank()
+    if int(data.get("version") or 0) < 3:
+        data = _migrate_v2(data)
+    data["grants"] = [c for c in (_clean_grant(g) for g in data["grants"] if isinstance(g, dict)) if c]
+    if not isinstance(data.get("seen"), list):
+        data["seen"] = []
     return data
 
 
-def _key(grant: dict) -> str:
-    """The identifier a stored row is keyed on.
-
-    Reads `email` as a fallback so rows written before identifiers were
-    generalised keep working instead of silently losing their grant.
-    """
-    return str(grant.get("identifier") or grant.get("email") or "").strip().lower()
-
-
 def _write(data: dict) -> dict:
-    data["version"] = 2
+    data["version"] = 3
     data["updatedAt"] = int(time.time())
     STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
     # Atomic replace, same recipe as every other store in this package: a
@@ -124,118 +172,228 @@ def _write(data: dict) -> dict:
     return data
 
 
-def list_grants() -> dict:
-    """Everything the admin screen needs, seeded owners and sign-ins included.
+# --- Resolving one person ------------------------------------------------------
 
-    Seeded owners are returned with `seeded: true` so the UI can show them as
-    present but not removable, rather than appearing to offer a delete that
-    would silently do nothing.
-    """
-    stored = _read()
-    seeded = [
-        {"identifier": value, "displayName": None, "role": OWNER,
-         "platforms": list(PLATFORMS), "seeded": True, "grantedAt": None}
-        for value in sorted(seeded_owners())
-    ]
-    seeded_keys = seeded_owners()
-    grants = [
-        {
-            "identifier": _key(g),
-            "displayName": g.get("displayName"),
-            "role": str(g.get("role", USER)),
-            "platforms": [p for p in (g.get("platforms") or []) if p in PLATFORMS],
-            "seeded": False,
-            "grantedAt": g.get("grantedAt"),
-        }
-        for g in stored["grants"]
-        if _key(g) and _key(g) not in seeded_keys
-    ]
-    granted_keys = {g["identifier"] for g in grants} | seeded_keys
-    return {
-        "version": stored.get("version", 2),
-        "updatedAt": stored.get("updatedAt"),
-        "grants": seeded + grants,
-        # People who have signed in but hold no grant — the pick-list that
-        # replaces typing an identifier nobody can read off a badge.
-        "seen": [s for s in stored["seen"] if str(s.get("identifier", "")).lower() not in granted_keys],
-    }
+class Access:
+    """What one identity may do. Built fresh from the store on every request,
+    so a grant or a removal takes effect on that person's very next call."""
+
+    __slots__ = ("owner", "admin", "user")
+
+    def __init__(self, owner: bool, admin: frozenset[str], user: frozenset[str]):
+        self.owner = owner
+        self.admin = frozenset(ALL_SCOPES) if owner else admin
+        # Admin of a scope is also a user of it.
+        self.user = frozenset(ALL_SCOPES) if owner else (user | admin)
+
+    @property
+    def role(self) -> str:
+        if self.owner:
+            return OWNER
+        if self.admin:
+            return ADMINISTRATOR
+        if self.user:
+            return USER
+        return NONE
+
+    def can_enter(self, module: str) -> bool:
+        return any(module_of(s) == module for s in self.user)
+
+    def admin_scopes_of(self, module: str) -> list[str]:
+        return [s for s in ALL_SCOPES if s in self.admin and module_of(s) == module]
 
 
-def platforms_for(identifier: str | None, all_values: set[str] | None = None) -> tuple[str, ...]:
-    """Which platforms' dictionaries this person may edit.
+NO_ACCESS = Access(False, frozenset(), frozenset())
 
-    An owner gets all of them, always and implicitly - the alternative is a
-    supreme leader who can be locked out of a platform by forgetting to tick a
-    box, which is not what "access to everything" means. An administrator gets
-    exactly what was granted; anyone else gets nothing.
-    """
-    if role_for(identifier, all_values) == OWNER:
-        return PLATFORMS
 
-    candidates = {v.strip().lower() for v in (all_values or set()) if v}
-    key = (identifier or "").strip().lower()
-    if key:
-        candidates.add(key)
-
-    allowed: set[str] = set()
-    for grant in _read()["grants"]:
-        if _key(grant) not in candidates:
+def access_for(identifier: str | None, all_values: set[str] | None = None) -> Access:
+    candidates = {_norm(v) for v in (all_values or set()) if v}
+    if identifier:
+        candidates.add(_norm(identifier))
+    candidates.discard("")
+    if not candidates:
+        return NO_ACCESS
+    if candidates & seeded_owners():
+        return Access(True, frozenset(), frozenset())
+    owner, admin, user = False, set(), set()
+    for g in _read()["grants"]:
+        if g["identifier"] not in candidates:
             continue
-        if str(grant.get("role")) != ADMINISTRATOR:
-            continue
-        for platform in grant.get("platforms") or []:
-            if platform in PLATFORMS:
-                allowed.add(platform)
-    # Returned in declaration order rather than set order, so the UI lists them
-    # the same way every time.
-    return tuple(p for p in PLATFORMS if p in allowed)
+        owner = owner or g["owner"]
+        admin.update(g["admin"])
+        user.update(g["user"].keys())
+    return Access(owner, frozenset(admin), frozenset(user))
 
 
 def role_for(identifier: str | None, all_values: set[str] | None = None) -> str:
-    """The effective role for a signed-in identity.
+    return access_for(identifier, all_values).role
 
-    `all_values` is every identifying claim the token carried. Seeded owners
-    match against any of them so the bootstrap works whichever one the IdP
-    leads with; stored grants match the chosen identifier only, since those
-    were created from a real sign-in and are already correct.
 
-    Anonymous callers never reach this: they are `user` by definition. When
-    someone matches more than one rule the strongest wins, so adding a grant
-    can never accidentally weaken a seeded owner.
-    """
-    key = (identifier or "").strip().lower()
-    candidates = {v.strip().lower() for v in (all_values or set()) if v}
-    if key:
-        candidates.add(key)
-    if not candidates:
-        return USER
+def platforms_for(identifier: str | None, all_values: set[str] | None = None) -> tuple[str, ...]:
+    """Flight Debrief platforms whose dictionaries this person may edit — the
+    ones they administer (every one, for an owner)."""
+    acc = access_for(identifier, all_values)
+    return tuple(p for p in FD_PLATFORMS if f"flightdebrief:{p}" in acc.admin)
 
-    best = USER
-    if candidates & seeded_owners():
-        best = OWNER
 
-    for grant in _read()["grants"]:
-        if _key(grant) not in candidates:
+# --- Listing --------------------------------------------------------------------
+
+def _public(g: dict, seeded: bool = False) -> dict:
+    return {
+        "identifier": g["identifier"],
+        "displayName": g.get("displayName"),
+        "owner": g["owner"],
+        "admin": list(g["admin"]),
+        "user": [{"scope": s, "grantedBy": by} for s, by in g["user"].items()],
+        "seeded": seeded,
+        "updatedAt": g.get("updatedAt"),
+    }
+
+
+def list_grants() -> dict:
+    """Everything the owner's screen needs: every grant, seeded owners marked
+    as such (present but not removable), and people seen but never granted."""
+    stored = _read()
+    seeded_keys = seeded_owners()
+    seeded = [
+        _public({"identifier": k, "displayName": None, "owner": True, "admin": [], "user": {}}, seeded=True)
+        for k in sorted(seeded_keys)
+    ]
+    grants = [_public(g) for g in stored["grants"] if g["identifier"] not in seeded_keys]
+    granted_keys = {g["identifier"] for g in grants} | seeded_keys
+    return {
+        "updatedAt": stored.get("updatedAt"),
+        "scopes": list(ALL_SCOPES),
+        "grants": seeded + grants,
+        "seen": [
+            {k: v for k, v in s.items() if k != "claims"}
+            for s in stored["seen"] if _norm(s.get("identifier")) not in granted_keys
+        ],
+    }
+
+
+def grantees_in(scopes: list[str]) -> list[dict]:
+    """People holding a user (or admin) right on any of `scopes` — what an
+    admin's "people I granted" list shows, restricted to their own scopes."""
+    wanted = set(scopes)
+    out = []
+    for g in _read()["grants"]:
+        if g["identifier"] in seeded_owners() or g["owner"]:
             continue
-        role = str(grant.get("role", USER))
-        if role in ROLES and _PRECEDENCE[role] < _PRECEDENCE[best]:
-            best = role
-    return best
+        users = [{"scope": s, "grantedBy": by} for s, by in g["user"].items() if s in wanted]
+        admins = [s for s in g["admin"] if s in wanted]
+        if users or admins:
+            out.append({"identifier": g["identifier"], "displayName": g.get("displayName"),
+                        "user": users, "admin": admins})
+    return out
 
+
+def display_name_of(identifier: str) -> str | None:
+    key = _norm(identifier)
+    for s in _read()["seen"]:
+        if _norm(s.get("identifier")) == key:
+            return s.get("displayName")
+    return None
+
+
+# --- Changing ---------------------------------------------------------------------
+
+def _guard_seeded(key: str) -> None:
+    if key in seeded_owners():
+        raise ValueError(
+            "That identity is configured as a permanent owner in the deployment "
+            "and cannot be changed from here."
+        )
+
+
+def _row(data: dict, key: str, display_name: str | None) -> dict:
+    for g in data["grants"]:
+        if g["identifier"] == key:
+            if display_name and not g.get("displayName"):
+                g["displayName"] = display_name
+            return g
+    g = {"identifier": key, "displayName": display_name or display_name_of(key),
+         "owner": False, "admin": [], "user": {}, "updatedAt": None}
+    data["grants"].append(g)
+    return g
+
+
+def _drop_empty(data: dict) -> None:
+    data["grants"] = [g for g in data["grants"] if g["owner"] or g["admin"] or g["user"]]
+
+
+def set_grant(
+    identifier: str,
+    owner: bool,
+    admin: list[str],
+    user: list[str],
+    granted_by: str,
+    display_name: str | None = None,
+) -> dict:
+    """Owner's full edit of one person. Returns the updated listing."""
+    key = _norm(identifier)
+    if not key:
+        raise ValueError("An identifier is required.")
+    _guard_seeded(key)
+    unknown = [s for s in [*admin, *user] if s not in ALL_SCOPES]
+    if unknown:
+        raise ValueError(f"Unknown scope: {', '.join(unknown)}")
+    data = _read()
+    g = _row(data, key, display_name)
+    g["owner"] = bool(owner)
+    g["admin"] = sorted(set(admin), key=ALL_SCOPES.index)
+    # Keep who originally granted a scope that stays; new ones are the caller's.
+    g["user"] = {s: g["user"].get(s) or granted_by for s in user}
+    g["updatedAt"] = int(time.time())
+    _drop_empty(data)
+    _write(data)
+    return list_grants()
+
+
+def set_user_scopes(
+    identifier: str,
+    add: list[str],
+    remove: list[str],
+    granted_by: str,
+    display_name: str | None = None,
+) -> None:
+    """Add/remove *user* rights only — what an admin may do. The caller has
+    already checked every scope is inside the admin's own admin scopes."""
+    key = _norm(identifier)
+    if not key:
+        raise ValueError("An identifier is required.")
+    _guard_seeded(key)
+    data = _read()
+    g = _row(data, key, display_name)
+    for s in add:
+        if s in ALL_SCOPES:
+            g["user"].setdefault(s, granted_by)
+    for s in remove:
+        g["user"].pop(s, None)
+    g["updatedAt"] = int(time.time())
+    _drop_empty(data)
+    _write(data)
+
+
+def remove_grant(identifier: str) -> dict:
+    key = _norm(identifier)
+    _guard_seeded(key)
+    data = _read()
+    data["grants"] = [g for g in data["grants"] if g["identifier"] != key]
+    _write(data)
+    return list_grants()
+
+
+# --- Sign-ins -------------------------------------------------------------------
 
 def record_seen(identifier: str, display_name: str | None, claims: dict | None = None) -> None:
-    """Remember that someone signed in, so an owner can grant them access.
-
-    Stores the claims the IdP sent alongside them. That is deliberate: with
-    card-based sign-in the claim layout is not predictable from outside, and
-    being able to look at a real one is the difference between configuring
-    FLYTICS_OIDC_IDENTITY_CLAIM correctly and guessing at it.
-    """
-    key = (identifier or "").strip().lower()
+    """Remember the latest claims and name per person, for display and so an
+    owner can pick people from a list instead of typing identifiers."""
+    key = _norm(identifier)
     if not key:
         return
     data = _read()
-    seen = [s for s in data["seen"] if str(s.get("identifier", "")).strip().lower() != key]
+    seen = [s for s in data["seen"] if _norm(s.get("identifier")) != key]
     seen.insert(0, {
         "identifier": key,
         "displayName": display_name or None,
@@ -248,69 +406,8 @@ def record_seen(identifier: str, display_name: str | None, claims: dict | None =
 
 def claims_for(identifier: str) -> dict:
     """The claims recorded at this person's last sign-in, or {}."""
-    key = (identifier or "").strip().lower()
+    key = _norm(identifier)
     for entry in _read()["seen"]:
-        if str(entry.get("identifier", "")).strip().lower() == key:
+        if _norm(entry.get("identifier")) == key:
             return entry.get("claims", {}) or {}
     return {}
-
-
-def set_grant(
-    identifier: str,
-    role: str,
-    display_name: str | None = None,
-    platforms: list[str] | None = None,
-) -> dict:
-    """Grant or change one person's role. Returns the updated listing."""
-    key = (identifier or "").strip().lower()
-    if not key:
-        raise ValueError("An identifier is required.")
-    if role not in ROLES:
-        raise ValueError(f"Unknown role: {role}")
-    if key in seeded_owners():
-        raise ValueError(
-            "That identity is configured as a permanent owner in the deployment "
-            "and cannot be changed from here."
-        )
-
-    data = _read()
-    # Carry forward the display name from a previous sign-in when the caller
-    # did not supply one, so the list stays readable.
-    if not display_name:
-        for s in data["seen"]:
-            if str(s.get("identifier", "")).strip().lower() == key:
-                display_name = s.get("displayName")
-                break
-
-    data["grants"] = [g for g in data["grants"] if _key(g) != key]
-    # Granting `user` is the same as having no grant at all — storing it would
-    # imply a revocation that outranks nothing, and leave rows that do nothing.
-    if role != USER:
-        # Unknown platform names are dropped rather than stored: a typo that
-        # silently grants nothing is better than one that is carried around
-        # forever looking like it means something.
-        scope = [p for p in (platforms or []) if p in PLATFORMS]
-        data["grants"].append({
-            "identifier": key,
-            "displayName": display_name,
-            "role": role,
-            # An owner's scope is implicit, so storing one would be a second
-            # source of truth that could drift out of agreement with the first.
-            "platforms": [] if role == OWNER else scope,
-            "grantedAt": int(time.time()),
-        })
-    _write(data)
-    return list_grants()
-
-
-def remove_grant(identifier: str) -> dict:
-    key = (identifier or "").strip().lower()
-    if key in seeded_owners():
-        raise ValueError(
-            "That identity is configured as a permanent owner in the deployment "
-            "and cannot be removed from here."
-        )
-    data = _read()
-    data["grants"] = [g for g in data["grants"] if _key(g) != key]
-    _write(data)
-    return list_grants()

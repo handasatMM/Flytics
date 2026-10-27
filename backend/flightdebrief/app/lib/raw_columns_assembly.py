@@ -9,6 +9,7 @@ from datetime import datetime
 import numpy as np
 
 from app.lib.fd_types import ExtraColumn, FlightDebriefRawColumns, PlatformType, column_field_names
+from app.lib.platform_ids import LEGACY_PLATFORM_IDS, PLATFORM_IDS
 
 CORE_ROLE_STORAGE: dict[str, str] = {
     "date": "string",
@@ -59,6 +60,11 @@ CORE_ROLE_STORAGE: dict[str, str] = {
 _DATE_RE = re.compile(r"^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})$")
 _ROTARY_RE = re.compile(r"rotor|heli|רוטור|מסוק|רחפן")
 _JET_RE = re.compile(r"jet|סילון")
+# Lower-cased current and legacy ids -> current id.
+_KNOWN_PLATFORM_IDS = {
+    **{p.lower(): p for p in PLATFORM_IDS},
+    **{old.lower(): new for old, new in LEGACY_PLATFORM_IDS.items()},
+}
 
 
 def parse_date_ddmmyyyy_to_midnight_epoch_sec(date_str: str) -> float:
@@ -102,17 +108,22 @@ def most_common(values: list[str]) -> str | None:
 
 def normalize_platform_type(raw: str | None) -> PlatformType | None:
     """None when there's no genuine platform-type signal at all (no column in
-    the CSV, no override) — previously this silently defaulted to "fixedWing"
+    the CSV, no override) — previously this silently defaulted to "kokhav"
     for every such flight, which reads as real data even though nothing about
     the platform was actually known."""
     s = (raw or "").strip().lower()
     if not s:
         return None
+    # A column that already holds a platform id (current or pre-rename) is
+    # taken at its word rather than run through the keyword guess below.
+    known = _KNOWN_PLATFORM_IDS.get(s)
+    if known:
+        return known  # type: ignore[return-value]
     if _ROTARY_RE.search(s):
-        return "rotary"
+        return "shoval"
     if _JET_RE.search(s):
-        return "jet"
-    return "fixedWing"
+        return "zeek"
+    return "kokhav"
 
 
 def _as_f64(v: object, n: int) -> np.ndarray:
