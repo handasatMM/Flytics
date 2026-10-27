@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { EChartsOption } from 'echarts';
 import { StaticChart } from '../charts/base';
-import { computeDisconnectionEvents, type DisconnectComparison } from '../../lib/analysis/disconnections';
+import { computeDisconnectionEvents, DISCONNECT_COMPARISONS, type DisconnectComparison } from '../../lib/analysis/disconnections';
 import {
   buildDisconnectionDashboardStats,
   type DisconnectionDashboardEvent,
@@ -101,7 +101,7 @@ export function DisconnectionsDashboard<T extends Entity>({
     series: [{ type: 'bar', data: stats.altitudeBuckets.map((b) => b.count), itemStyle: { color: '#9b59b6' }, barWidth: '55%' }],
   }), [stats.altitudeBuckets]);
 
-  const definitionText = `Disconnected when ${fieldLabel} is ${comparison} ${threshold}${fieldUnit ? ` ${fieldUnit}` : ''} — change this in the TopStrip controls; every number below updates with it.`;
+  const definitionText = `Disconnected when ${fieldLabel} is ${DISCONNECT_COMPARISONS.find((c) => c.value === comparison)?.label ?? comparison} ${threshold}${fieldUnit ? ` ${fieldUnit}` : ''} — change this in the TopStrip controls; every number below updates with it.`;
 
   return (
     <div className="disconnect-dashboard">

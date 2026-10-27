@@ -12,7 +12,7 @@ export const SUPERNOVA_ROLES: RoleSpec[] = [
     id: 'date',
     label: 'Date',
     dataType: 'date',
-    required: true,
+    required: false, // a Time column holding the full datetime is enough
     storage: 'string',
     core: true,
     synonyms: ['date', 'day', 'flightdate', 'flight_date'],

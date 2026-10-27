@@ -2,7 +2,8 @@ import { useSupernovaStore } from '../aircraft/store';
 import { UploadPanel } from './UploadPanel';
 import { AircraftLegend } from '../aircraft/AircraftLegend';
 import { SUPERNOVA_ANALYSIS_FIELDS } from '../../lib/analysis/fields';
-import type { DisconnectComparison } from '../../../lib/analysis/disconnections';
+import { DISCONNECT_COMPARISONS, type DisconnectComparison } from '../../../lib/analysis/disconnections';
+import { DraftNumberInput } from '../../../lib/ui/DraftNumberInput';
 import { useSupernovaAnalysisStore } from '../analysis/store';
 
 type Props = {
@@ -66,15 +67,14 @@ export function TopStrip({ onBack }: Props) {
           value={disconnectComparison}
           onChange={(e) => setDisconnectComparison(e.target.value as DisconnectComparison)}
         >
-          <option value="below">below</option>
-          <option value="above">above</option>
+          {DISCONNECT_COMPARISONS.map((c) => (
+            <option key={c.value} value={c.value}>{c.label}</option>
+          ))}
         </select>
-        <input
-          type="number"
-          step="any"
+        <DraftNumberInput
           className="disconnect-threshold"
           value={disconnectThreshold}
-          onChange={(e) => setDisconnectThreshold(Number(e.target.value))}
+          onChange={setDisconnectThreshold}
         />
       </div>
 
@@ -102,22 +102,19 @@ export function TopStrip({ onBack }: Props) {
         {showObstructionClusters && (
           <>
             <label>eps (m)</label>
-            <input
-              type="number"
-              step="any"
+            <DraftNumberInput
               min={1}
               className="disconnect-threshold"
               value={obstructionClusterEpsMeters}
-              onChange={(e) => setObstructionClusterEpsMeters(Number(e.target.value))}
+              onChange={setObstructionClusterEpsMeters}
             />
             <label>min pts</label>
-            <input
-              type="number"
-              step={1}
+            <DraftNumberInput
+              integer
               min={1}
               className="disconnect-threshold"
               value={obstructionClusterMinSamples}
-              onChange={(e) => setObstructionClusterMinSamples(Number(e.target.value))}
+              onChange={setObstructionClusterMinSamples}
             />
           </>
         )}
@@ -138,13 +135,11 @@ export function TopStrip({ onBack }: Props) {
         {showBadLinkAreas && (
           <>
             <label>radius (km)</label>
-            <input
-              type="number"
-              step="any"
+            <DraftNumberInput
               min={0.05}
               className="disconnect-threshold"
               value={badLinkAreaRadiusKm}
-              onChange={(e) => setBadLinkAreaRadiusKm(Number(e.target.value))}
+              onChange={setBadLinkAreaRadiusKm}
             />
           </>
         )}

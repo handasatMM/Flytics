@@ -1,4 +1,30 @@
-export type DisconnectComparison = 'below' | 'above';
+export type DisconnectComparison = 'below' | 'belowOrEqual' | 'equals' | 'notEquals' | 'aboveOrEqual' | 'above';
+
+/** Options for the "Disconnect if" select, in the order they are shown. */
+export const DISCONNECT_COMPARISONS: { value: DisconnectComparison; label: string }[] = [
+  { value: 'below', label: 'below (<)' },
+  { value: 'belowOrEqual', label: 'at or below (≤)' },
+  { value: 'equals', label: 'equals (=)' },
+  { value: 'notEquals', label: 'not equal (≠)' },
+  { value: 'aboveOrEqual', label: 'at or above (≥)' },
+  { value: 'above', label: 'above (>)' },
+];
+
+/**
+ * Whether one sample breaks the rule. Equality allows for float noise (a
+ * logged 2.1 is rarely exactly 2.1), scaled to the threshold's size.
+ */
+export function isDisconnected(v: number, comparison: DisconnectComparison, threshold: number): boolean {
+  const eq = Math.abs(v - threshold) <= 1e-9 * Math.max(1, Math.abs(threshold));
+  switch (comparison) {
+    case 'below': return v < threshold && !eq;
+    case 'belowOrEqual': return v < threshold || eq;
+    case 'equals': return eq;
+    case 'notEquals': return !eq;
+    case 'aboveOrEqual': return v > threshold || eq;
+    case 'above': return v > threshold && !eq;
+  }
+}
 
 export type DisconnectionEvent = {
   /** Row index in the flight's own raw arrays where the disconnection run starts. */
@@ -42,7 +68,7 @@ export function computeDisconnectionEvents(
 
   for (let i = 0; i < n; i++) {
     const v = values[i];
-    const isBad = Number.isFinite(v) && (comparison === 'below' ? v < threshold : v > threshold);
+    const isBad = Number.isFinite(v) && isDisconnected(v, comparison, threshold);
     if (isBad) {
       if (!inRun) {
         inRun = true;

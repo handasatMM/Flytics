@@ -3,7 +3,7 @@ import type {
   SupernovaDataset, SupernovaDerivedColumns, SupernovaImportProgress, SupernovaRawColumns,
 } from '../../lib/types';
 import { computeBbox } from '../../../lib/geo/distance';
-import { sanitizeMonotonicTimeSec } from '../../../lib/geo/time';
+import { isAbsoluteEpochSeconds, parseTsToSeconds, sanitizeMonotonicTimeSec } from '../../../lib/geo/time';
 import { profileDataset, proposeMapping, type ColumnProfile, type AutoMapProposal } from '../../../lib/schema';
 import type { ConfirmedMapping } from '../../../lib/schema';
 import type { CsvTextEncoding } from '../../../lib/csv/encoding';
@@ -176,8 +176,12 @@ export async function startSupernovaImport(
       } else if (msg.type === 'done') {
         onProgress({ kind: 'validating', fileName: file.name });
         try {
-          const raw = assembleRawColumns(msg.coreColumns, msg.extras);
+          let raw = assembleRawColumns(msg.coreColumns, msg.extras);
           if (raw.timeSec.length === 0) throw new Error('No rows parsed.');
+          // A single exported sheet is often newest-first; the monotonic clamp
+          // below would then pin every row to the first time and the aircraft
+          // would never move. (The two-sheet join sorts as part of the merge.)
+          raw = sortByTime(raw);
           sanitizeMonotonicTimeSec(raw.timeSec);
           if (!Number.isFinite(raw.timeSec[0])) {
             throw new Error('Invalid Date/Time — check those column mappings and the dd/mm/yyyy + hh:mm:ss format.');
@@ -247,16 +251,51 @@ export async function startSupernovaImport(
   });
 }
 
-/** Parses dd/mm/yyyy (or dd-mm-yyyy) as a local midnight, in epoch seconds. */
-function parseDateDdMmYyyyToMidnightEpochSec(dateStr: string): number {
-  const m = dateStr.trim().match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-  if (!m) return NaN;
-  const day = Number(m[1]);
-  const month = Number(m[2]);
-  const year = Number(m[3]);
-  const d = new Date(year, month - 1, day, 0, 0, 0, 0);
-  const ms = d.getTime();
+/**
+ * The date at the start of a cell, as a local midnight in epoch seconds.
+ * Accepts dd/mm/yyyy, d/m/yy (Excel's displayed form), dd.mm.yyyy and
+ * yyyy-mm-dd, with or without a time after it. Day-first unless the numbers
+ * only make sense month-first (7/22/26).
+ */
+function parseDateToMidnightEpochSec(dateStr: string): number {
+  const s = dateStr.trim();
+  let year: number, month: number, day: number;
+  let m = s.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?:$|[\sT])/);
+  if (m) {
+    year = Number(m[1]); month = Number(m[2]); day = Number(m[3]);
+  } else {
+    m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2}|\d{4})(?:$|[\sT])/);
+    if (!m) return NaN;
+    const a = Number(m[1]), b = Number(m[2]);
+    year = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+    if (b > 12 && a <= 12) { month = a; day = b; } else { day = a; month = b; }
+  }
+  if (month < 1 || month > 12 || day < 1 || day > 31) return NaN;
+  const ms = new Date(year, month - 1, day, 0, 0, 0, 0).getTime();
   return Number.isFinite(ms) ? ms / 1000 : NaN;
+}
+
+/** Seconds-of-day from the time part of a date+time cell ("22/07/2026 14:03:05"). */
+function timeOfDayInDateCell(dateStr: string): number {
+  const m = dateStr.trim().match(/[\sT](\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?)/);
+  return m ? parseTsToSeconds(m[1]) : NaN;
+}
+
+/** Rows in time order (stable; rows without a time keep their place at the end). */
+function sortByTime(raw: SupernovaRawColumns): SupernovaRawColumns {
+  const t = raw.timeSec;
+  let sorted = true;
+  for (let i = 1; i < t.length && sorted; i++) {
+    if (Number.isFinite(t[i]) && Number.isFinite(t[i - 1]) && t[i] < t[i - 1]) sorted = false;
+  }
+  if (sorted) return raw;
+  const idx = Array.from(t, (_, i) => i).sort((a, b) => {
+    const fa = Number.isFinite(t[a]), fb = Number.isFinite(t[b]);
+    if (fa && fb) return t[a] - t[b] || a - b;
+    if (fa !== fb) return fa ? -1 : 1;
+    return a - b;
+  });
+  return sliceRawColumns(raw, idx);
 }
 
 /**
@@ -316,9 +355,9 @@ function assembleRawColumns(
   core: Record<string, Float64Array | Float32Array | string[]>,
   extras: Record<string, { kind: 'numeric' | 'string'; label: string; values: Float64Array | string[] }>,
 ): SupernovaRawColumns {
-  const timeOfDaySec = core.time as Float64Array;
-  const dateStrs = core.date as string[];
-  const n = timeOfDaySec.length;
+  const timeOfDaySec = core.time as Float64Array | undefined;
+  const dateStrs = core.date as string[] | undefined;
+  const n = (timeOfDaySec ?? dateStrs ?? core.lat ?? []).length;
 
   const asF64 = (v: unknown): Float64Array =>
     v instanceof Float64Array ? v : new Float64Array(n).fill(NaN);
@@ -327,13 +366,21 @@ function assembleRawColumns(
   const asStrArr = (v: unknown): string[] =>
     Array.isArray(v) ? (v as string[]) : new Array<string>(n).fill('');
 
-  // Combine Date (dd/mm/yyyy) + Time (hh:mm:ss, already seconds-of-day) into one
-  // absolute epoch-seconds timeline for playback/charts.
+  // Combine Date + Time (seconds-of-day) into one absolute epoch-seconds
+  // timeline for playback/charts. Files that don't split them that way still
+  // get a moving timeline: a Time column that is already a full datetime is
+  // used as is, a Date cell carrying its own time supplies it, and with no
+  // usable date at all the time of day alone still orders the flight.
   const timeSec = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const midnight = parseDateDdMmYyyyToMidnightEpochSec(dateStrs[i] ?? '');
-    const tod = timeOfDaySec[i];
-    timeSec[i] = Number.isFinite(midnight) ? midnight + (Number.isFinite(tod) ? tod : 0) : NaN;
+    const tod = timeOfDaySec ? timeOfDaySec[i] : NaN;
+    if (Number.isFinite(tod) && isAbsoluteEpochSeconds(tod)) { timeSec[i] = tod; continue; }
+    const dateStr = dateStrs ? (dateStrs[i] ?? '') : '';
+    const midnight = parseDateToMidnightEpochSec(dateStr);
+    const t = Number.isFinite(tod) ? tod : timeOfDayInDateCell(dateStr);
+    timeSec[i] = Number.isFinite(midnight)
+      ? midnight + (Number.isFinite(t) ? t : 0)
+      : t;
   }
 
   const extrasTyped: Record<string, ExtraColumn> = {};

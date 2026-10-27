@@ -6824,3 +6824,7 @@ td.sahron-num {
 .satcom-platform-chip {
   font-weight: 600;
 }
+
+.disconnect-threshold.invalid {
+  outline: 1px solid #e74c3c;
+}

@@ -3,7 +3,8 @@ import { useAnalysisStore } from '../analysis/store';
 import { UploadPanel } from './UploadPanel';
 import { AircraftLegend } from '../aircraft/AircraftLegend';
 import { ANALYSIS_FIELDS } from '../../lib/analysis/fields';
-import type { DisconnectComparison } from '../../lib/analysis/disconnections';
+import { DISCONNECT_COMPARISONS, type DisconnectComparison } from '../../lib/analysis/disconnections';
+import { DraftNumberInput } from '../../lib/ui/DraftNumberInput';
 import type { SatcomPlatform } from '../../lib/satcomPlatforms';
 
 type Props = {
@@ -61,15 +62,14 @@ export function TopStrip({ onBack, platform, initialFiles }: Props) {
           value={disconnectComparison}
           onChange={(e) => setDisconnectComparison(e.target.value as DisconnectComparison)}
         >
-          <option value="below">below</option>
-          <option value="above">above</option>
+          {DISCONNECT_COMPARISONS.map((c) => (
+            <option key={c.value} value={c.value}>{c.label}</option>
+          ))}
         </select>
-        <input
-          type="number"
-          step="any"
+        <DraftNumberInput
           className="disconnect-threshold"
           value={disconnectThreshold}
-          onChange={(e) => setDisconnectThreshold(Number(e.target.value))}
+          onChange={setDisconnectThreshold}
         />
       </div>
 
