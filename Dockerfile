@@ -1,7 +1,7 @@
 # Combined image: the React SPA (nginx), the Flight Debrief backend
 # (FastAPI/uvicorn), and the ML backend (FastAPI/uvicorn, satcom/supernova
 # ML features) all run in the same container, started by
-# deploy/entrypoint.sh. The offline map tile server is intentionally NOT in
+# docker/entrypoint.sh. The offline map tile server is intentionally NOT in
 # this image — it's built separately (tools/Dockerfile.tileserver) and runs
 # as its own pod, so a map-tile change or a tileserver restart never touches
 # this one, and vice versa. Two images, two pods total.
@@ -57,7 +57,7 @@ COPY backend/ml/app backend/ml/app
 # 127.0.0.1 since both backends share this pod's network namespace; /tiles
 # proxies to the separate tileserver pod's Service by DNS name instead) ---
 COPY --from=frontend-build /app/dist /usr/share/nginx/html
-COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 
 # --- process supervisor: starts all 3, brings the container down (so
 # Kubernetes/OpenShift restarts the pod) if any one of them dies ---
@@ -103,7 +103,7 @@ ENV OMP_NUM_THREADS=1 \
 # master process.
 RUN sed -i 's/worker_processes  *auto;/worker_processes 2;/' /etc/nginx/nginx.conf
 
-COPY deploy/entrypoint.sh /entrypoint.sh
+COPY docker/entrypoint.sh /entrypoint.sh
 # The settings directory is CREATED HERE, not left to the app to mkdir at
 # runtime. Only `backend/app` is copied in above, so `data/` does not otherwise
 # exist in the image, and the first attempt to save any settings had to create
