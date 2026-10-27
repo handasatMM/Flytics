@@ -20,6 +20,7 @@ from app.routes.import_route import router as import_router
 from app.routes.map_config_route import router as map_config_router
 from app.routes.mapping_route import router as mapping_router
 from app.routes.report_route import router as report_router
+from app.routes.satcom_route import router as satcom_router
 from app.routes.splash_route import router as splash_router
 from app.routes.towers_route import router as towers_router
 
@@ -81,6 +82,7 @@ app.include_router(map_config_router)
 app.include_router(analytics_config_router)
 app.include_router(towers_router)
 app.include_router(splash_router)
+app.include_router(satcom_router)
 
 
 @app.exception_handler(HttpError)

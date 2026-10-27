@@ -1,8 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { startImport } from './importer';
 import type { ImportProgress } from '../../lib/types';
 import { SchemaMappingDialog } from './SchemaMappingDialog';
 import type { ColumnProfile, AutoMapProposal, ConfirmedMapping } from '../../lib/schema';
+import type { SatcomPlatform } from '../../lib/satcomPlatforms';
 
 type MappingRequest = {
   fileName: string;
@@ -13,7 +14,7 @@ type MappingRequest = {
   resolve: (mapping: ConfirmedMapping | null) => void;
 };
 
-export function UploadPanel() {
+export function UploadPanel({ platform, initialFiles }: { platform: SatcomPlatform; initialFiles: File[] }) {
   const [progress, setProgress] = useState<ImportProgress>({ kind: 'idle' });
   const [dragOver, setDragOver] = useState(false);
   const [mappingReq, setMappingReq] = useState<MappingRequest | null>(null);
@@ -29,13 +30,23 @@ export function UploadPanel() {
           (info) => new Promise<ConfirmedMapping | null>((resolve) => {
             setMappingReq({ ...info, resolve });
           }),
+          { multiTail: platform.format === 'multiTail' },
         );
       } catch {
         // progress already emitted the error
       }
     }
     setTimeout(() => setProgress({ kind: 'idle' }), 1500);
-  }, []);
+  }, [platform.format]);
+
+  // Files dropped on the platform screen are imported as soon as this mounts —
+  // once, even under StrictMode's double effect run.
+  const consumed = useRef<File[] | null>(null);
+  useEffect(() => {
+    if (initialFiles.length === 0 || consumed.current === initialFiles) return;
+    consumed.current = initialFiles;
+    void handleFiles(initialFiles);
+  }, [initialFiles, handleFiles]);
 
   const onInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) handleFiles(e.target.files);

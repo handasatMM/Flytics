@@ -1,17 +1,24 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { MapCanvas } from '../components/map/MapCanvas';
 import { AircraftHoverDialog } from '../components/dialog/AircraftHoverDialog';
 import { PlaybackToolbar } from '../features/simulation/PlaybackToolbar';
 import { TopStrip } from '../features/upload/TopStrip';
-import { startAircraftPlaybackLoop } from '../features/aircraft/store';
+import { startAircraftPlaybackLoop, useAircraftStore } from '../features/aircraft/store';
 import { AnalysisPanel } from '../components/analysis/AnalysisPanel';
 import { useAnalysisStore } from '../features/analysis/store';
+import { SatcomPlatformScreen } from '../features/platform/SatcomPlatformScreen';
+import type { SatcomPlatform } from '../lib/satcomPlatforms';
 
 type Props = {
   onBack?: () => void;
 };
 
 export default function SatelliteCommsApp({ onBack }: Props) {
+  // The platform decides how files are read (one aircraft per file, or many
+  // told apart by tail id). Until one is chosen, the entry screen is shown.
+  const [platform, setPlatform] = useState<SatcomPlatform | null>(null);
+  const [initialFiles, setInitialFiles] = useState<File[]>([]);
+
   useEffect(() => {
     // Install a single requestAnimationFrame driver that advances every flight's
     // own independent playback clock.
@@ -31,9 +38,28 @@ export default function SatelliteCommsApp({ onBack }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  if (!platform) {
+    return (
+      <SatcomPlatformScreen
+        onBack={onBack}
+        onStart={(p, files) => { setPlatform(p); setInitialFiles(files); }}
+      />
+    );
+  }
+
   return (
     <div className="app-root">
-      <TopStrip onBack={onBack} />
+      <TopStrip
+        onBack={() => {
+          // Flights of one platform are never mixed with another's.
+          useAircraftStore.getState().clearAll();
+          useAnalysisStore.getState().setOpen(false);
+          setPlatform(null);
+          setInitialFiles([]);
+        }}
+        platform={platform}
+        initialFiles={initialFiles}
+      />
       <div className="workspace">
         <MapCanvas />
         <AircraftHoverDialog />

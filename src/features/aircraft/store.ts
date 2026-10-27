@@ -161,7 +161,13 @@ export const useAircraftStore = create<State & Actions>((set, get) => ({
   setDialogCollapsed: (c) => set({ dialogCollapsed: c }),
   setSatellite: (s) => set((st) => ({ satellite: { ...st.satellite, ...s } })),
   setAltitudeSource: (a) => set({ altitudeSource: a }),
-  nextColor: () => PALETTE[get().order.length % PALETTE.length],
+  // Past the hand-picked palette (a multi-tail file can hold any number of
+  // aircraft), hues are spread by the golden angle so neighbours stay distinct.
+  nextColor: () => {
+    const n = get().order.length;
+    if (n < PALETTE.length) return PALETTE[n];
+    return `hsl(${Math.round((n * 137.508) % 360)}, 70%, 55%)`;
+  },
 
   setDisconnectFieldKey: (key) => set({ disconnectFieldKey: key }),
   setDisconnectComparison: (c) => set({ disconnectComparison: c }),

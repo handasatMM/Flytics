@@ -45,6 +45,7 @@ const CORE_ROLE_STORAGE: Record<string, 'Float64' | 'Float32' | 'string' | 'Time
   gdtEsNo: 'Float32',
   gdtRssi: 'Float32',
   inboundDataRate: 'string',
+  tailId: 'string',
 };
 
 export function startImport(
@@ -52,8 +53,12 @@ export function startImport(
   labelHint: string,
   onProgress: ImportListener,
   resolveMapping: MappingResolver,
-  options?: { csvEncoding?: CsvTextEncoding },
-): Promise<string | null> {
+  options?: {
+    csvEncoding?: CsvTextEncoding;
+    /** The platform's files carry many aircraft, told apart by the tailId column. */
+    multiTail?: boolean;
+  },
+): Promise<string[] | null> {
   return new Promise((resolve, reject) => {
     const id = crypto.randomUUID();
     const encoding: CsvTextEncoding = options?.csvEncoding ?? 'auto';
@@ -93,10 +98,17 @@ export function startImport(
           ts: null, lat: null, lon: null, heading: null, pitch: null, roll: null,
           gpsAlt: null, baroAlt: null, antMechAzimuth: null, antRxElevation: null,
           antTxElevation: null, uavEsNo: null, gdtEsNo: null, gdtRssi: null,
-          inboundDataRate: null,
+          inboundDataRate: null, tailId: null,
         };
         for (const [col, rid] of Object.entries(confirmed.roleByColumn)) {
           if (rid in coreByRole) coreByRole[rid] = col;
+        }
+        if (options?.multiTail && !coreByRole.tailId) {
+          const message = 'בפלטפורמה זו יש לשייך עמודה ל-Tail / terminal ID (למשל Terminal_Long_ID).';
+          onProgress({ kind: 'error', fileName: file.name, message });
+          stopWorker();
+          reject(new Error(message));
+          return;
         }
 
         worker.postMessage({
@@ -117,11 +129,17 @@ export function startImport(
           const raw = assembleRawColumns(msg.coreColumns, msg.extras);
           if (raw.timeSec.length === 0) throw new Error('No rows parsed.');
           normalizeEpochTimestampUnits(raw.timeSec);
-          sanitizeMonotonicTimeSec(raw.timeSec);
-          if (!Number.isFinite(raw.timeSec[0])) {
-            throw new Error('Invalid timestamps — check the Time column mapping and CSV number format.');
+          const tails = msg.coreColumns.tailId as string[] | undefined;
+          const groups = tails && tails.some((t) => t.trim() !== '')
+            ? splitByTail(raw, tails)
+            : [{ tail: null, raw }];
+          for (const g of groups) {
+            sanitizeMonotonicTimeSec(g.raw.timeSec);
+            if (!Number.isFinite(g.raw.timeSec[0])) {
+              throw new Error('Invalid timestamps — check the Time column mapping and CSV number format.');
+            }
           }
-          finishWithRawColumns(raw);
+          finishWithGroups(groups);
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
           onProgress({ kind: 'error', fileName: file.name, message });
@@ -143,16 +161,27 @@ export function startImport(
 
     worker.postMessage({ type: 'profile', file, id, sampleRows: SAMPLE_ROWS, encoding });
 
-    function finishWithRawColumns(raw: RawColumns) {
+    function finishWithGroups(groups: { tail: string | null; raw: RawColumns }[]) {
       onProgress({ kind: 'deriving', fileName: file.name });
+      const ids = groups.map((g) => {
+        const datasetId = groups.length === 1 ? id : crypto.randomUUID();
+        addDataset(datasetId, g.raw, g.tail ?? (labelHint || file.name.replace(/\.[^.]+$/, '')));
+        return datasetId;
+      });
+      onProgress({ kind: 'done', fileName: file.name, aircraftId: ids[0] });
+      stopWorker();
+      resolve(ids);
+    }
+
+    function addDataset(datasetId: string, raw: RawColumns, label: string) {
       const store = useAircraftStore.getState();
       const derived = computeDerived(raw, store.altitudeSource, store.satellite);
       const bbox = computeBbox(raw.lat, raw.lon);
       const durationSec = raw.timeSec[raw.timeSec.length - 1] - raw.timeSec[0];
 
       const dataset: AircraftDataset = {
-        id,
-        label: labelHint || file.name.replace(/\.[^.]+$/, ''),
+        id: datasetId,
+        label,
         color: store.nextColor(),
         raw,
         derived,
@@ -170,11 +199,78 @@ export function startImport(
       };
 
       store.addAircraft(dataset);
-      onProgress({ kind: 'done', fileName: file.name, aircraftId: id });
-      stopWorker();
-      resolve(id);
     }
   });
+}
+
+/**
+ * A tail id as text. Excel may hand a long numeric id back in scientific
+ * notation ("2.95000000089670E+13"), which would otherwise split one aircraft
+ * into several; those are expanded to their integer digits.
+ */
+function normalizeTail(v: string): string {
+  const t = v.trim();
+  if (/^[+-]?\d+(\.\d+)?e[+-]?\d+$/i.test(t)) {
+    const n = Number(t);
+    if (Number.isFinite(n) && Number.isInteger(n)) return BigInt(n).toString();
+  }
+  return t.replace(/\.0+$/, '');
+}
+
+/**
+ * One file → one RawColumns per tail id, each in time order. Rows without a
+ * tail id are dropped: they cannot be placed on any aircraft's trail.
+ */
+export function splitByTail(raw: RawColumns, tails: string[]): { tail: string; raw: RawColumns }[] {
+  const byTail = new Map<string, number[]>();
+  for (let i = 0; i < tails.length; i++) {
+    const tail = normalizeTail(tails[i] ?? '');
+    if (!tail) continue;
+    let idx = byTail.get(tail);
+    if (!idx) byTail.set(tail, (idx = []));
+    idx.push(i);
+  }
+
+  const out: { tail: string; raw: RawColumns }[] = [];
+  for (const [tail, idx] of byTail) {
+    // NaN timestamps sort last; sanitizeMonotonicTimeSec forward-fills them afterwards.
+    idx.sort((a, b) => {
+      const ta = raw.timeSec[a], tb = raw.timeSec[b];
+      if (!Number.isFinite(ta)) return Number.isFinite(tb) ? 1 : a - b;
+      if (!Number.isFinite(tb)) return -1;
+      return ta - tb || a - b;
+    });
+    const f64 = (src: Float64Array) => Float64Array.from(idx, (i) => src[i]);
+    const f32 = (src: Float32Array) => Float32Array.from(idx, (i) => src[i]);
+    const extras: Record<string, ExtraColumn> = {};
+    for (const [col, ex] of Object.entries(raw.extras)) {
+      extras[col] = ex.kind === 'numeric'
+        ? { ...ex, values: f64(ex.values) }
+        : { ...ex, values: idx.map((i) => ex.values[i]) };
+    }
+    out.push({
+      tail,
+      raw: {
+        timeSec: f64(raw.timeSec),
+        lat: f64(raw.lat),
+        lon: f64(raw.lon),
+        baroAlt: f64(raw.baroAlt),
+        gpsAlt: f64(raw.gpsAlt),
+        roll: f32(raw.roll),
+        pitch: f32(raw.pitch),
+        heading: f32(raw.heading),
+        antMechAzimuth: f32(raw.antMechAzimuth),
+        antRxElevation: f32(raw.antRxElevation),
+        antTxElevation: f32(raw.antTxElevation),
+        uavEsNo: f32(raw.uavEsNo),
+        gdtEsNo: f32(raw.gdtEsNo),
+        gdtRssi: f32(raw.gdtRssi),
+        inboundDataRate: idx.map((i) => raw.inboundDataRate[i]),
+        extras,
+      },
+    });
+  }
+  return out;
 }
 
 /**

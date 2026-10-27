@@ -30,6 +30,8 @@ export type RoleSpec = {
   storage: 'Float64' | 'Float32' | 'string';
   // If true, the role is part of the "core" schema used by map / 3D / derived metrics.
   core: boolean;
+  // If true, any profiled column type is accepted (an id that happens to look numeric).
+  anyType?: boolean;
 };
 
 // NOTE: keep synonyms lowercase — the matcher normalizes both sides.
@@ -45,6 +47,17 @@ export const ROLES: RoleSpec[] = [
     description: 'Elapsed time (hh:mm:ss) or seconds from first row.',
   },
   {
+    id: 'tailId',
+    label: 'Tail / terminal ID',
+    dataType: 'text',
+    required: false,
+    storage: 'string',
+    core: false,
+    anyType: true,
+    synonyms: ['terminal_long_id', 'terminal_id', 'tail', 'tail_id', 'tail_number', 'tailnumber', 'platform_id'],
+    description: 'Splits one file into one flight per tail (multi-tail platforms).',
+  },
+  {
     id: 'lat',
     label: 'Latitude',
     unit: 'deg',
@@ -52,7 +65,7 @@ export const ROLES: RoleSpec[] = [
     required: true,
     storage: 'Float64',
     core: true,
-    synonyms: ['lat', 'latitude', 'gps_lat', 'gpslat', 'y', 'position_lat'],
+    synonyms: ['lat', 'latitude', 'gps_lat', 'gpslat', 'y', 'position_lat', 'location_lat'],
   },
   {
     id: 'lon',
@@ -62,7 +75,7 @@ export const ROLES: RoleSpec[] = [
     required: true,
     storage: 'Float64',
     core: true,
-    synonyms: ['lon', 'lng', 'long', 'longitude', 'gps_lon', 'gpslon', 'x', 'position_lon'],
+    synonyms: ['lon', 'lng', 'long', 'longitude', 'gps_lon', 'gpslon', 'x', 'position_lon', 'location_long', 'location_lon'],
   },
   {
     id: 'heading',
@@ -72,7 +85,7 @@ export const ROLES: RoleSpec[] = [
     required: false,
     storage: 'Float32',
     core: true,
-    synonyms: ['heading', 'yaw', 'uav heading', 'uav_heading', 'hdg', 'course'],
+    synonyms: ['heading', 'yaw', 'uav heading', 'uav_heading', 'hdg', 'course', 'yaw_angle'],
   },
   {
     id: 'pitch',
@@ -152,7 +165,7 @@ export const ROLES: RoleSpec[] = [
     required: false,
     storage: 'Float32',
     core: true,
-    synonyms: ['uavesno', 'uav_esno', 'uav es/no', 'uav_snr'],
+    synonyms: ['uavesno', 'uav_esno', 'uav es/no', 'uav_snr', 'terminal_rx_ebno'],
   },
   {
     id: 'gdtEsNo',
@@ -162,7 +175,7 @@ export const ROLES: RoleSpec[] = [
     required: false,
     storage: 'Float32',
     core: true,
-    synonyms: ['gdtesno', 'gdt_esno', 'gdt es/no', 'gdt_snr', 'ground_esno'],
+    synonyms: ['gdtesno', 'gdt_esno', 'gdt es/no', 'gdt_snr', 'ground_esno', 'hub_terminal_rx_ebno'],
   },
   {
     id: 'gdtRssi',

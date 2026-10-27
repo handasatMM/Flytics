@@ -6799,3 +6799,28 @@ td.sahron-num {
   color: #7dd3fc;
   margin-top: 0.125rem
 }
+
+/* Satcom platform screen — reuses the flight-debrief search card, but a
+   platform list that can grow past what fits on one row. */
+.satcom-platform-row {
+  flex-wrap: wrap;
+}
+
+.satcom-platform-row .debrief-platform-btn {
+  min-width: 6rem;
+}
+
+.satcom-drop {
+  cursor: pointer;
+  align-items: center;
+  text-align: center;
+}
+
+.satcom-drop.drag-over {
+  border-color: #3498db;
+  background: #172536;
+}
+
+.satcom-platform-chip {
+  font-weight: 600;
+}

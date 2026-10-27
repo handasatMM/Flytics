@@ -7,6 +7,7 @@ import { ReportMapSourceCard } from '../flightdebrief/components/mapping/ReportM
 import { TowersCard } from './TowersCard';
 import { SplashCard } from './SplashCard';
 import { SupportLinkCard } from './SupportLinkCard';
+import { SatcomPlatformsCard } from './SatcomPlatformsCard';
 import { AccessCard } from './AccessCard';
 import { useAuth } from '../lib/auth';
 import { LogoMark } from '../components/LogoMark';
@@ -124,6 +125,13 @@ export function AdminPage({ onExit }: { onExit: () => void }) {
                 description="קובע איזו מפה מודפסת בדוח הגיחה, ללא קשר למפה שמוצגת כרגע על המסך."
               >
                 <ReportMapSourceCard />
+              </AdminSection>
+
+              <AdminSection
+                title="פלטפורמות תקשורת לווין"
+                description='כפתורי הפלטפורמה במסך הכניסה של "תקשורת לווין" — שינוי שם התצוגה, או הוספת פלטפורמה חדשה ובחירת פורמט הנתונים שלה.'
+              >
+                <SatcomPlatformsCard />
               </AdminSection>
 
               <AdminSection

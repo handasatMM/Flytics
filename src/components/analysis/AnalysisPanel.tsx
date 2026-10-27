@@ -57,9 +57,18 @@ export function AnalysisPanel() {
 
   // Only include visible aircraft — lets the user scope the analysis by
   // toggling legend chips without leaving the panel.
-  const aircraftList = useMemo(
+  const visibleList = useMemo(
     () => order.map((id) => aircraft[id]).filter((a) => !!a && visible[a.id] !== false),
     [order, aircraft, visible],
+  );
+  // Narrow the whole analysis to one aircraft (one tail of a multi-tail file)
+  // without touching the map's visibility toggles.
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const aircraftList = useMemo(
+    () => (focusId && visibleList.some((a) => a.id === focusId)
+      ? visibleList.filter((a) => a.id === focusId)
+      : visibleList),
+    [visibleList, focusId],
   );
 
   const seriesDefs = useMemo(() => allSeriesDefs(aircraftList), [aircraftList]);
@@ -82,6 +91,17 @@ export function AnalysisPanel() {
             </span>
           </div>
           <div className="analysis-controls">
+            {visibleList.length > 1 && (
+              <label className="analysis-control">
+                <span>Aircraft</span>
+                <select value={focusId ?? ''} onChange={(e) => setFocusId(e.target.value || null)}>
+                  <option value="">All ({visibleList.length})</option>
+                  {visibleList.map((a) => (
+                    <option key={a.id} value={a.id}>{a.label}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="analysis-control">
               <span>Signal</span>
               <select value={signal} onChange={(e) => setSignal(e.target.value as any)}>

@@ -17,7 +17,7 @@ export type AutoMapProposal = {
 };
 
 function typeCompatible(profileType: string, role: RoleSpec): boolean {
-  if (role.dataType === profileType) return true;
+  if (role.anyType || role.dataType === profileType) return true;
   // angle_deg is a specialization of numeric; either profiles as numeric
   if (role.dataType === 'angle_deg' && profileType === 'numeric') return true;
   if (role.dataType === 'numeric' && profileType === 'angle_deg') return true;

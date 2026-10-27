@@ -4,12 +4,15 @@ import { UploadPanel } from './UploadPanel';
 import { AircraftLegend } from '../aircraft/AircraftLegend';
 import { ANALYSIS_FIELDS } from '../../lib/analysis/fields';
 import type { DisconnectComparison } from '../../lib/analysis/disconnections';
+import type { SatcomPlatform } from '../../lib/satcomPlatforms';
 
 type Props = {
   onBack?: () => void;
+  platform: SatcomPlatform;
+  initialFiles: File[];
 };
 
-export function TopStrip({ onBack }: Props) {
+export function TopStrip({ onBack, platform, initialFiles }: Props) {
   const aircraftCount = useAircraftStore((s) => s.order.length);
   const openAnalysis = useAnalysisStore((s) => s.setOpen);
 
@@ -25,7 +28,7 @@ export function TopStrip({ onBack }: Props) {
   return (
     <div className="top-strip">
       {onBack && (
-        <button type="button" className="back-btn" onClick={onBack} title="Return to the app selection screen">
+        <button type="button" className="back-btn" onClick={onBack} title="Return to the platform selection screen">
           ← Back
         </button>
       )}
@@ -35,7 +38,9 @@ export function TopStrip({ onBack }: Props) {
         <span className="brand-name">Flytics</span>
       </div>
 
-      <UploadPanel />
+      <span className="config-group satcom-platform-chip" title="Selected platform">{platform.name}</span>
+
+      <UploadPanel platform={platform} initialFiles={initialFiles} />
 
       <div
         className="config-group"
