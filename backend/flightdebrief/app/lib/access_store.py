@@ -32,6 +32,14 @@ Stored as JSON under the backend's data directory, which the deployment mounts
 from a persistent volume (FLIGHTDEBRIEF_ACCESS_PATH overrides the location).
 Version 2 files (one role per person, administrator platforms for dictionaries)
 are migrated on read.
+
+**Password accounts** (local_accounts.py) are identifiers starting `local:`.
+They hold user and admin scopes like anyone else but are never owners: not by
+grant, not by FLYTICS_OWNERS.
+
+**Names.** An owner may give anyone a display name of their choosing; it
+overrides the name SSO sends, everywhere the app shows a person. The identifier
+itself never changes.
 """
 
 from __future__ import annotations
@@ -42,6 +50,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from app.lib import local_accounts
 from app.lib.platform_ids import LEGACY_PLATFORM_IDS
 
 OWNER = "owner"
@@ -79,9 +88,13 @@ def scopes_of_module(module: str) -> tuple[str, ...]:
 
 
 def seeded_owners() -> set[str]:
-    """Always-owners from the environment, lowercased."""
+    """Always-owners from the environment, lowercased. Never a password
+    account, even if one is listed there."""
     raw = os.environ.get("FLYTICS_OWNERS", "")
-    return {part.strip().lower() for part in raw.split(",") if part.strip()}
+    return {
+        part.strip().lower() for part in raw.split(",")
+        if part.strip() and not local_accounts.is_local(part.strip().lower())
+    }
 
 
 def _norm(value: object) -> str:
@@ -89,7 +102,7 @@ def _norm(value: object) -> str:
 
 
 def _blank() -> dict:
-    return {"version": 3, "updatedAt": None, "grants": [], "seen": []}
+    return {"version": 3, "updatedAt": None, "grants": [], "seen": [], "names": {}}
 
 
 def _migrate_v2(data: dict) -> dict:
@@ -152,6 +165,8 @@ def _read() -> dict:
     data["grants"] = [c for c in (_clean_grant(g) for g in data["grants"] if isinstance(g, dict)) if c]
     if not isinstance(data.get("seen"), list):
         data["seen"] = []
+    if not isinstance(data.get("names"), dict):
+        data["names"] = {}
     return data
 
 
@@ -213,13 +228,14 @@ def access_for(identifier: str | None, all_values: set[str] | None = None) -> Ac
     candidates.discard("")
     if not candidates:
         return NO_ACCESS
-    if candidates & seeded_owners():
+    local = local_accounts.is_local(identifier)
+    if not local and candidates & seeded_owners():
         return Access(True, frozenset(), frozenset())
     owner, admin, user = False, set(), set()
     for g in _read()["grants"]:
         if g["identifier"] not in candidates:
             continue
-        owner = owner or g["owner"]
+        owner = owner or (g["owner"] and not local)
         admin.update(g["admin"])
         user.update(g["user"].keys())
     return Access(owner, frozenset(admin), frozenset(user))
@@ -238,10 +254,13 @@ def platforms_for(identifier: str | None, all_values: set[str] | None = None) ->
 
 # --- Listing --------------------------------------------------------------------
 
-def _public(g: dict, seeded: bool = False) -> dict:
+def _public(g: dict, names: dict, seeded: bool = False) -> dict:
     return {
         "identifier": g["identifier"],
-        "displayName": g.get("displayName"),
+        "displayName": names.get(g["identifier"]) or g.get("displayName"),
+        "ssoName": g.get("displayName"),
+        "customName": g["identifier"] in names,
+        "local": local_accounts.is_local(g["identifier"]),
         "owner": g["owner"],
         "admin": list(g["admin"]),
         "user": [{"scope": s, "grantedBy": by} for s, by in g["user"].items()],
@@ -254,21 +273,37 @@ def list_grants() -> dict:
     """Everything the owner's screen needs: every grant, seeded owners marked
     as such (present but not removable), and people seen but never granted."""
     stored = _read()
+    names = stored["names"]
     seeded_keys = seeded_owners()
+    seen_names = {_norm(s.get("identifier")): s.get("displayName") for s in stored["seen"]}
     seeded = [
-        _public({"identifier": k, "displayName": None, "owner": True, "admin": [], "user": {}}, seeded=True)
+        _public({"identifier": k, "displayName": seen_names.get(k), "owner": True, "admin": [], "user": {}},
+                names, seeded=True)
         for k in sorted(seeded_keys)
     ]
-    grants = [_public(g) for g in stored["grants"] if g["identifier"] not in seeded_keys]
+    grants = [_public(g, names) for g in stored["grants"] if g["identifier"] not in seeded_keys]
     granted_keys = {g["identifier"] for g in grants} | seeded_keys
+    seen = [
+        {**{k: v for k, v in s.items() if k != "claims"},
+         "displayName": names.get(_norm(s.get("identifier"))) or s.get("displayName"),
+         "ssoName": s.get("displayName"),
+         "customName": _norm(s.get("identifier")) in names,
+         "local": local_accounts.is_local(s.get("identifier"))}
+        for s in stored["seen"] if _norm(s.get("identifier")) not in granted_keys
+    ]
+    # Password accounts that were never granted nor signed in still belong in
+    # the list, or a freshly created account would be nowhere to grant.
+    listed = granted_keys | {s["identifier"] for s in seen}
+    for a in local_accounts.list_accounts():
+        if a["identifier"] not in listed:
+            seen.append({"identifier": a["identifier"], "displayName": names.get(a["identifier"]),
+                         "ssoName": None, "customName": a["identifier"] in names, "local": True,
+                         "lastSeen": None})
     return {
         "updatedAt": stored.get("updatedAt"),
         "scopes": list(ALL_SCOPES),
         "grants": seeded + grants,
-        "seen": [
-            {k: v for k, v in s.items() if k != "claims"}
-            for s in stored["seen"] if _norm(s.get("identifier")) not in granted_keys
-        ],
+        "seen": seen,
     }
 
 
@@ -277,15 +312,26 @@ def grantees_in(scopes: list[str]) -> list[dict]:
     admin's "people I granted" list shows, restricted to their own scopes."""
     wanted = set(scopes)
     out = []
-    for g in _read()["grants"]:
+    data = _read()
+    for g in data["grants"]:
         if g["identifier"] in seeded_owners() or g["owner"]:
             continue
         users = [{"scope": s, "grantedBy": by} for s, by in g["user"].items() if s in wanted]
         admins = [s for s in g["admin"] if s in wanted]
         if users or admins:
-            out.append({"identifier": g["identifier"], "displayName": g.get("displayName"),
+            out.append({"identifier": g["identifier"],
+                        "displayName": data["names"].get(g["identifier"]) or g.get("displayName"),
                         "user": users, "admin": admins})
     return out
+
+
+def custom_name(identifier: str | None) -> str | None:
+    """The owner-given name for this person, or None."""
+    return _read()["names"].get(_norm(identifier)) if identifier else None
+
+
+def custom_names() -> dict[str, str]:
+    return dict(_read()["names"])
 
 
 def display_name_of(identifier: str) -> str | None:
@@ -338,6 +384,8 @@ def set_grant(
     unknown = [s for s in [*admin, *user] if s not in ALL_SCOPES]
     if unknown:
         raise ValueError(f"Unknown scope: {', '.join(unknown)}")
+    if owner and local_accounts.is_local(key):
+        raise ValueError("חשבון שם משתמש וסיסמה אינו יכול להיות בעלים.")
     data = _read()
     g = _row(data, key, display_name)
     g["owner"] = bool(owner)
@@ -372,6 +420,32 @@ def set_user_scopes(
         g["user"].pop(s, None)
     g["updatedAt"] = int(time.time())
     _drop_empty(data)
+    _write(data)
+
+
+def set_custom_name(identifier: str, name: str | None) -> None:
+    """Give a person a display name, or drop it (None/blank) to go back to the
+    name SSO sends."""
+    key = _norm(identifier)
+    if not key:
+        raise ValueError("An identifier is required.")
+    name = (name or "").strip()[:80]
+    data = _read()
+    if name:
+        data["names"][key] = name
+    else:
+        data["names"].pop(key, None)
+    _write(data)
+
+
+def forget(identifier: str) -> None:
+    """Drop every trace of a person but the entry log - for a deleted
+    password account."""
+    key = _norm(identifier)
+    data = _read()
+    data["grants"] = [g for g in data["grants"] if g["identifier"] != key]
+    data["seen"] = [s for s in data["seen"] if _norm(s.get("identifier")) != key]
+    data["names"].pop(key, None)
     _write(data)
 
 

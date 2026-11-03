@@ -67,21 +67,72 @@ def _all() -> list[dict]:
     return out
 
 
-def entries(module: str | None = None, limit: int = 500, offset: int = 0) -> dict:
-    """Newest first."""
-    rows = [e for e in reversed(_all()) if module is None or e.get("module") == module]
+# A visit: everything one person does within this long of their first entry is
+# one session; the next entry after it starts a new one.
+SESSION_SEC = 3600
+
+
+def _where(e: dict) -> str:
+    return (e.get("module") or "?") + (f":{e['platform']}" if e.get("platform") else "")
+
+
+def _sessions(rows: list[dict]) -> list[dict]:
+    """Group oldest-first entries into visits, newest visit first.
+
+    People are told apart by identifier. Attempts by nobody-signed-in carry no
+    identity at all, so they group together per hour as one anonymous row —
+    the most that can honestly be said about them.
+    """
+    open_: dict[str, dict] = {}
+    out: list[dict] = []
+    for e in rows:
+        who = e.get("identifier") or ""
+        ts = int(e.get("ts") or 0)
+        s = open_.get(who)
+        if s is None or ts >= s["ts"] + SESSION_SEC:
+            s = {
+                "ts": ts, "lastTs": ts, "identifier": e.get("identifier"), "name": e.get("name"),
+                "modules": [], "entries": 0, "granted": 0, "denied": 0,
+                "reason": None, "claims": {},
+            }
+            open_[who] = s
+            out.append(s)
+        s["lastTs"] = ts
+        s["entries"] += 1
+        s["name"] = e.get("name") or s["name"]
+        if e.get("granted"):
+            s["granted"] += 1
+        else:
+            s["denied"] += 1
+            s["reason"] = e.get("reason")
+        where = _where(e)
+        if where not in s["modules"]:
+            s["modules"].append(where)
+        if e.get("claims"):
+            s["claims"] = e["claims"]
+    out.reverse()
+    return out
+
+
+def entries(module: str | None = None, limit: int = 500, offset: int = 0, view: str = "all") -> dict:
+    """Newest first. `view="sessions"` groups them into visits (see _sessions)."""
+    rows = [e for e in _all() if module is None or e.get("module") == module]
+    if view == "sessions":
+        grouped = _sessions(rows)
+        return {"total": len(grouped), "entries": grouped[offset: offset + limit]}
+    rows.reverse()
     return {"total": len(rows), "entries": rows[offset: offset + limit]}
 
 
-def attempted_by(modules: list[str]) -> list[dict]:
-    """Distinct signed-in people who tried to enter any of `modules`, with
-    their latest attempt per module/platform — the admin's "people who tried
-    to enter" list."""
+def attempted_by(modules: list[str], since: int = 0) -> list[dict]:
+    """Distinct signed-in people who tried to enter any of `modules` at or
+    after `since`, with their latest attempt per module/platform — the admin's
+    "people who tried to enter" list."""
     wanted = set(modules)
     latest: dict[str, dict] = {}
     for e in _all():
         who = e.get("identifier")
-        if not who or e.get("module") not in wanted:
+        if not who or e.get("module") not in wanted or int(e.get("ts") or 0) < since:
             continue
         p = latest.setdefault(who, {"identifier": who, "name": e.get("name"), "lastTs": 0, "attempts": {}})
         p["name"] = e.get("name") or p["name"]
@@ -91,9 +142,26 @@ def attempted_by(modules: list[str]) -> list[dict]:
     return sorted(latest.values(), key=lambda p: -p["lastTs"])
 
 
-def stats(days: int = 30) -> dict:
-    """KPIs and a per-day, per-module series for the owner dashboard."""
-    rows = _all()
+def stats(days: int = 30, view: str = "all") -> dict:
+    """KPIs and a per-day, per-module series for the owner dashboard.
+
+    `view="sessions"` counts visits instead of entries: a visit counts once
+    for each module it touched, and as denied only when nothing in it was
+    granted.
+    """
+    if view == "sessions":
+        visits = _sessions(_all())
+        rows = [
+            {"module": m, "granted": s["granted"] > 0, "identifier": s["identifier"], "ts": s["ts"]}
+            for s in visits
+            for m in dict.fromkeys(w.split(":", 1)[0] for w in s["modules"])
+        ]
+        total = len(visits)
+        granted_total = sum(1 for s in visits if s["granted"])
+    else:
+        rows = _all()
+        total = len(rows)
+        granted_total = sum(1 for e in rows if e.get("granted"))
     since = int(time.time()) - days * 86400
     per_module = Counter()
     denied_per_module = Counter()
@@ -114,9 +182,10 @@ def stats(days: int = 30) -> dict:
             day = time.strftime("%Y-%m-%d", time.localtime(ts))
             series[day][m] += 1
     return {
-        "total": len(rows),
-        "granted": len(rows) - sum(denied_per_module.values()),
-        "denied": sum(denied_per_module.values()),
+        "view": view,
+        "total": total,
+        "granted": granted_total,
+        "denied": total - granted_total,
         "people": len(people),
         "deniedPeople": len(denied_people),
         "perModule": dict(per_module),

@@ -62,11 +62,23 @@ export type LogEntry = {
   claims: Record<string, unknown>;
 };
 
-export async function fetchEntryLog(module: string | null, limit = 500, offset = 0) {
-  const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+/** One visit: everything one person did within an hour of their first entry. */
+export type SessionEntry = {
+  ts: number; lastTs: number; identifier: string | null; name: string | null;
+  modules: string[]; entries: number; granted: number; denied: number;
+  reason: string | null; claims: Record<string, unknown>;
+};
+
+/** "sessions" groups entries into visits; "all" is every single entry. */
+export type LogView = 'sessions' | 'all';
+
+export async function fetchEntryLog(
+  view: LogView, module: string | null, limit = 200, offset = 0,
+): Promise<{ total: number; entries: (LogEntry | SessionEntry)[] }> {
+  const q = new URLSearchParams({ view, limit: String(limit), offset: String(offset) });
   if (module) q.set('module', module);
   const res = await fetch(`/api/flightdebrief/access/log?${q}`, { credentials: 'same-origin' });
-  return json<{ total: number; entries: LogEntry[] }>(res, 'טעינת יומן הכניסות נכשלה');
+  return json(res, 'טעינת יומן הכניסות נכשלה');
 }
 
 export type EntryStats = {
@@ -75,9 +87,60 @@ export type EntryStats = {
   days: number; series: ({ day: string } & Record<string, number | string>)[];
 };
 
-export async function fetchEntryStats(days = 30): Promise<EntryStats> {
-  const res = await fetch(`/api/flightdebrief/access/stats?days=${days}`, { credentials: 'same-origin' });
+export async function fetchEntryStats(days: number, view: LogView): Promise<EntryStats> {
+  const res = await fetch(`/api/flightdebrief/access/stats?days=${days}&view=${view}`, { credentials: 'same-origin' });
   return json<EntryStats>(res, 'טעינת הנתונים נכשלה');
+}
+
+// --- Owner: names and password accounts ---------------------------------------
+
+export async function setPersonName(identifier: string, name: string): Promise<void> {
+  const res = await fetch('/api/flightdebrief/auth/names', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ identifier, name }),
+  });
+  await json(res, 'שמירת השם נכשלה');
+}
+
+export type LocalAccount = {
+  username: string; identifier: string;
+  createdAt: number | null; createdBy: string | null; passwordSetAt: number | null;
+};
+export type LocalAccounts = { accounts: LocalAccount[]; minPassword: number };
+
+const ACCOUNTS = '/api/flightdebrief/auth/local-accounts';
+
+export async function fetchLocalAccounts(): Promise<LocalAccounts> {
+  return json(await fetch(ACCOUNTS, { credentials: 'same-origin' }), 'טעינת החשבונות נכשלה');
+}
+
+export async function createLocalAccount(username: string, password: string): Promise<LocalAccounts> {
+  const res = await fetch(ACCOUNTS, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ username, password }),
+  });
+  return json(res, 'יצירת החשבון נכשלה');
+}
+
+export async function resetLocalPassword(username: string, password: string): Promise<LocalAccounts> {
+  const res = await fetch(`${ACCOUNTS}/${encodeURIComponent(username)}/password`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ password }),
+  });
+  return json(res, 'איפוס הסיסמה נכשל');
+}
+
+export async function deleteLocalAccount(username: string): Promise<LocalAccounts> {
+  const res = await fetch(`${ACCOUNTS}/${encodeURIComponent(username)}`, {
+    method: 'DELETE', credentials: 'same-origin',
+  });
+  return json(res, 'מחיקת החשבון נכשלה');
 }
 
 export const MODULE_LABELS: Record<string, string> = {

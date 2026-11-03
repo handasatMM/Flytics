@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { useAuth, type ModuleId } from '../lib/auth';
 import { fetchSupportLink } from '../flightdebrief/lib/api';
 import { enterModule, type EnterResult } from './api';
@@ -21,7 +21,7 @@ type Props = {
  * have no data call to refuse, so for them this gate is the boundary.
  */
 export function ModuleGate({ module, onBack, children }: Props) {
-  const { loading, trySilentSignIn, ssoConfigured, authenticated, signIn } = useAuth();
+  const { loading, trySilentSignIn, ssoConfigured, authenticated, identifier, passwordLogin, signIn } = useAuth();
   const [result, setResult] = useState<EnterResult | null>(null);
   const [supportLink, setSupportLink] = useState('');
 
@@ -32,10 +32,15 @@ export function ModuleGate({ module, onBack, children }: Props) {
     let cancelled = false;
     void enterModule(module).then((r) => { if (!cancelled) setResult(r); });
     return () => { cancelled = true; };
-    // Deliberately once per mount after auth settles: one entry, one log line.
-  }, [loading, module]);
+    // Once per mount after auth settles — one entry, one log line — and once
+    // more when someone signs in with a password right here on the lock.
+  }, [loading, module, identifier]);
 
   const denied = result !== null && !result.granted;
+  // SSO was already tried, silently, on the way in (trySilentSignIn above). A
+  // person still not signed in has no SSO here, so they get the username and
+  // password form straight away — SSO users never see any of this.
+  const askPassword = denied && !authenticated && passwordLogin;
   useEffect(() => {
     if (denied) void fetchSupportLink().then(setSupportLink);
   }, [denied]);
@@ -64,22 +69,77 @@ export function ModuleGate({ module, onBack, children }: Props) {
               <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" />
               <circle cx="12" cy="15.5" r="1.4" />
             </svg>
-            <h2 id="module-gate-title" className="module-gate-title">מצטערים, אין לכם הרשאות</h2>
-            <p className="module-gate-subtitle">
-              לקבלת הרשאות יש ללחוץ על ה
-              {supportLink
-                ? <a href={supportLink} target="_blank" rel="noreferrer">קישור</a>
-                : <span title="כתובת התמיכה לא הוגדרה בעמוד הניהול">קישור</span>}
-            </p>
-            <div className="module-gate-actions">
-              {ssoConfigured && !authenticated && (
-                <button type="button" className="dc-btn dc-btn-primary" onClick={() => signIn()}>התחברות</button>
-              )}
-              <button type="button" className="back-btn" onClick={onBack}>חזרה למסך הבחירה</button>
-            </div>
+            {askPassword ? (
+              <>
+                <h2 id="module-gate-title" className="module-gate-title">התחברות</h2>
+                <p className="module-gate-subtitle">הזינו את שם המשתמש והסיסמה שקיבלתם</p>
+                <PasswordForm onBack={onBack} />
+              </>
+            ) : (
+              <>
+                <h2 id="module-gate-title" className="module-gate-title">מצטערים, אין לכם הרשאות</h2>
+                <p className="module-gate-subtitle">
+                  לקבלת הרשאות יש ללחוץ על ה
+                  {supportLink
+                    ? <a href={supportLink} target="_blank" rel="noreferrer">קישור</a>
+                    : <span title="כתובת התמיכה לא הוגדרה בעמוד הניהול">קישור</span>}
+                </p>
+                <div className="module-gate-actions">
+                  {/* No password accounts exist: the only way in is SSO,
+                      as before. */}
+                  {ssoConfigured && !authenticated && (
+                    <button type="button" className="dc-btn dc-btn-primary" onClick={() => signIn()}>התחברות</button>
+                  )}
+                  <button type="button" className="back-btn" onClick={onBack}>חזרה למסך הבחירה</button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The username is remembered in this browser; the password never is. */
+const LAST_USERNAME_KEY = 'flytics.lastUsername';
+
+function readLastUsername(): string {
+  try { return window.localStorage.getItem(LAST_USERNAME_KEY) ?? ''; } catch { return ''; }
+}
+
+/** Username + password, for the accounts an owner created by hand. */
+function PasswordForm({ onBack }: { onBack: () => void }) {
+  const { passwordSignIn } = useAuth();
+  const [username, setUsername] = useState(readLastUsername);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    const failure = await passwordSignIn(username.trim(), password);
+    setBusy(false);
+    if (failure) { setError(failure); setPassword(''); return; }
+    try { window.localStorage.setItem(LAST_USERNAME_KEY, username.trim()); } catch { /* not worth failing over */ }
+  };
+
+  return (
+    <div className="signin-pane">
+      <form className="signin-form" onSubmit={(e) => void submit(e)}>
+        <input className="db-input" dir="ltr" placeholder="שם משתמש" autoComplete="username"
+          value={username} onChange={(e) => setUsername(e.target.value)} autoFocus={!username} />
+        <input className="db-input" dir="ltr" type="password" placeholder="סיסמה" autoComplete="current-password"
+          value={password} onChange={(e) => setPassword(e.target.value)} autoFocus={!!username} />
+        {error && <div className="dc-error">{error}</div>}
+        <div className="module-gate-actions">
+          <button type="submit" className="dc-btn dc-btn-primary" disabled={busy || !username.trim() || !password}>
+            {busy ? 'מתחבר…' : 'כניסה'}
+          </button>
+          <button type="button" className="back-btn" onClick={onBack}>חזרה למסך הבחירה</button>
+        </div>
+      </form>
     </div>
   );
 }

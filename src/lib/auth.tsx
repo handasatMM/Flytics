@@ -42,6 +42,10 @@ export type AuthState = {
   /** The claim the server was told to key on, or null when it is auto-detecting. */
   identityClaim: string | null;
   canAdminister: boolean;
+  /** At least one username/password account exists, so the sign-in pane offers the form. */
+  passwordLogin: boolean;
+  /** The current session is a username/password account, not SSO. */
+  localAccount: boolean;
   /** FLYTICS_DEV_OPEN on the server: everything open, for a laptop without SSO. */
   devOpen: boolean;
   /** Scopes this person administers / may use (admin implies use). */
@@ -64,6 +68,8 @@ const ANONYMOUS: AuthState = {
   name: null,
   identityClaim: null,
   canAdminister: false,
+  passwordLogin: false,
+  localAccount: false,
   devOpen: false,
   adminScopes: [],
   userScopes: [],
@@ -79,6 +85,8 @@ type AuthContextValue = AuthState & {
   exchangeError: string | null;
   refresh: () => Promise<void>;
   signIn: (returnTo?: string) => void;
+  /** Signs in with a username/password account; resolves to an error message, or null on success. */
+  passwordSignIn: (username: string, password: string) => Promise<string | null>;
   signOut: () => Promise<void>;
   /**
    * Identify the visitor without asking them anything.
@@ -254,6 +262,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       `/api/flightdebrief/auth/login?next=${encodeURIComponent(next)}`;
   }, []);
 
+  const passwordSignIn = useCallback(async (username: string, password: string) => {
+    try {
+      const res = await fetch('/api/flightdebrief/auth/password-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ username, password }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return (body?.error?.message as string | undefined) ?? `ההתחברות נכשלה (${res.status}).`;
+      }
+      await refresh();
+      return null;
+    } catch {
+      return 'ההתחברות נכשלה: לא ניתן לפנות לשרת.';
+    }
+  }, [refresh]);
+
   const signOut = useCallback(async () => {
     try {
       await fetch('/api/flightdebrief/auth/logout', { method: 'POST', credentials: 'same-origin' });
@@ -264,10 +291,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthContextValue>(
     () => ({
-      ...state, loading, exchangeError, refresh, signIn, signOut,
+      ...state, loading, exchangeError, refresh, signIn, passwordSignIn, signOut,
       trySilentSignIn, resetSilentSignIn,
     }),
-    [state, loading, exchangeError, refresh, signIn, signOut, trySilentSignIn, resetSilentSignIn],
+    [state, loading, exchangeError, refresh, signIn, passwordSignIn, signOut, trySilentSignIn, resetSilentSignIn],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

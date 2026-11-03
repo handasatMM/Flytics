@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 
 from fastapi import Request
 
-from app.lib import access_store, oidc, sessions
+from app.lib import access_store, local_accounts, oidc, sessions
 from app.lib.http_error import HttpError
 
 
@@ -82,23 +82,33 @@ def identity_of(request: Request) -> Identity:
     """
     if dev_open():
         return _DEV_OWNER
-    if not oidc.is_configured():
-        return ANONYMOUS
 
     payload = sessions.unsign(request.cookies.get(sessions.SESSION_COOKIE))
     if not payload:
         return ANONYMOUS
 
     identifier = payload.get("id")
-    # Every identifying claim the token carried, so a seeded owner matches
-    # whichever one the operator happened to put in FLYTICS_OWNERS.
-    values = set(payload.get("alts") or [])
+    if payload.get("method") == "password":
+        # Valid only while the account exists under the password it was signed
+        # in with: deleting the account or resetting its password ends the
+        # session on the next request, not when the cookie expires.
+        username = str(identifier or "")[len(local_accounts.PREFIX):]
+        if not local_accounts.is_local(identifier) or \
+                local_accounts.version_of(username) != payload.get("ver"):
+            return ANONYMOUS
+        values: set[str] = set()
+    elif not oidc.is_configured():
+        return ANONYMOUS
+    else:
+        # Every identifying claim the token carried, so a seeded owner matches
+        # whichever one the operator happened to put in FLYTICS_OWNERS.
+        values = set(payload.get("alts") or [])
     acc = access_store.access_for(identifier, values)
     return Identity(
         authenticated=True,
         role=acc.role,
         identifier=identifier,
-        name=payload.get("name"),
+        name=access_store.custom_name(identifier) or payload.get("name"),
         sub=payload.get("sub"),
         platforms=tuple(p for p in access_store.FD_PLATFORMS if f"flightdebrief:{p}" in acc.admin),
         access=acc,
@@ -106,17 +116,17 @@ def identity_of(request: Request) -> Identity:
 
 
 def _signed_in(request: Request) -> Identity:
-    if not dev_open() and not oidc.is_configured():
+    identity = identity_of(request)
+    if identity.authenticated:
+        return identity
+    if not oidc.is_configured() and not local_accounts.list_accounts():
         raise HttpError(
             503, "SSO_NOT_CONFIGURED",
             "This action needs a signed-in user, but single sign-on is not configured "
             "on this deployment. Set FLYTICS_OIDC_CLIENT_ID, FLYTICS_OIDC_CLIENT_SECRET, "
             "FLYTICS_OIDC_WELL_KNOWN and FLYTICS_OWNERS, then restart the pod.",
         )
-    identity = identity_of(request)
-    if not identity.authenticated:
-        raise HttpError(401, "NOT_SIGNED_IN", "Sign in to do this.")
-    return identity
+    raise HttpError(401, "NOT_SIGNED_IN", "Sign in to do this.")
 
 
 def require_role(*allowed: str):

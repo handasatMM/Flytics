@@ -4,9 +4,13 @@
     GET  /api/flightdebrief/auth/login     start the sign-in (browser redirect)
     GET  /api/flightdebrief/auth/callback  the IdP sends the browser back here
     POST /api/flightdebrief/auth/logout    drop the session
+    POST /api/flightdebrief/auth/password-login   sign in with a password account
     GET  /api/flightdebrief/auth/grants    list access         (owner only)
     PUT  /api/flightdebrief/auth/grants    grant/change access (owner only)
     DELETE .../auth/grants/{identifier}    revoke access       (owner only)
+    PUT  /api/flightdebrief/auth/names     rename a person     (owner only)
+    GET/POST .../auth/local-accounts       password accounts   (owner only)
+    PUT  .../auth/local-accounts/{u}/password, DELETE .../auth/local-accounts/{u}
     POST /api/flightdebrief/access/enter   log a module entry, answer granted/denied
     GET  /api/flightdebrief/access/manage  an admin's people for a module
     PUT  /api/flightdebrief/access/user    an admin grants/removes user rights
@@ -24,11 +28,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import secrets
+import time
 
 from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app.lib import access_store, entry_log, oidc, sessions
+from app.lib import access_store, entry_log, local_accounts, oidc, sessions
 from app.lib.applog import log
 from app.lib.auth import Identity, dev_open, identity_of, require_administrator, require_owner
 from app.lib.http_error import HttpError
@@ -83,6 +88,10 @@ async def auth_status(request: Request) -> dict[str, object]:
         # key, sessions silently die on restart and across replicas.
         "sessionSecretConfigured": sessions.has_configured_secret(),
         "authenticated": identity.authenticated,
+        # Whether the sign-in pane offers username + password at all, and
+        # whether the current session is one.
+        "passwordLogin": bool(local_accounts.list_accounts()),
+        "localAccount": local_accounts.is_local(identity.identifier),
         "devOpen": dev_open(),
         "role": identity.role,
         "identifier": identity.identifier,
@@ -274,6 +283,37 @@ async def auth_exchange(request: Request, body: dict = Body(...)) -> JSONRespons
     return response
 
 
+@router.post("/api/flightdebrief/auth/password-login")
+def password_login(request: Request, body: dict = Body(...)) -> JSONResponse:
+    """Sign in with a password account an owner created. Sync on purpose: the
+    password hash is deliberately slow, and belongs in the thread pool."""
+    username = local_accounts.normalize_username(body.get("username"))
+    password = str(body.get("password") or "")
+    try:
+        version = local_accounts.verify(username, password) if username and password else None
+    except ValueError as exc:
+        raise HttpError(429, "TOO_MANY_ATTEMPTS", str(exc)) from exc
+    if not version:
+        log("auth", f"password sign-in refused: {username!r}")
+        raise HttpError(401, "BAD_CREDENTIALS", "שם משתמש או סיסמה שגויים.")
+
+    identifier = local_accounts.identifier_of(username)
+    name = access_store.custom_name(identifier) or username
+    access_store.record_seen(identifier, name, {"method": "password", "username": username})
+    log("auth", f"password sign-in: {identifier} role={access_store.role_for(identifier)}")
+    response = JSONResponse({"ok": True})
+    response.set_cookie(
+        sessions.SESSION_COOKIE,
+        sessions.sign(
+            {"sub": identifier, "id": identifier, "alts": [], "name": name,
+             "method": "password", "ver": version},
+            sessions.SESSION_TTL_SEC,
+        ),
+        **sessions.cookie_kwargs(_is_secure(request), sessions.SESSION_TTL_SEC),
+    )
+    return response
+
+
 @router.post("/api/flightdebrief/auth/logout")
 async def auth_logout(request: Request) -> JSONResponse:
     response = JSONResponse({"ok": True})
@@ -323,6 +363,55 @@ async def delete_grant(
     return result
 
 
+@router.put("/api/flightdebrief/auth/names")
+def put_name(body: dict = Body(...), identity: Identity = Depends(require_owner)) -> dict[str, object]:
+    """Give a person a display name (blank: back to the name SSO sends)."""
+    target = str(body.get("identifier") or "")
+    try:
+        access_store.set_custom_name(target, body.get("name"))
+    except ValueError as exc:
+        raise HttpError(400, "INVALID_NAME", str(exc)) from exc
+    log("auth", f"{identity.identifier} renamed {target} -> {body.get('name')!r}")
+    return access_store.list_grants()
+
+
+@router.get("/api/flightdebrief/auth/local-accounts")
+def get_local_accounts(_: Identity = Depends(require_owner)) -> dict[str, object]:
+    return {"accounts": local_accounts.list_accounts(), "minPassword": local_accounts.MIN_PASSWORD}
+
+
+@router.post("/api/flightdebrief/auth/local-accounts")
+def create_local_account(body: dict = Body(...), identity: Identity = Depends(require_owner)) -> dict[str, object]:
+    try:
+        local_accounts.create(str(body.get("username") or ""), str(body.get("password") or ""),
+                              created_by=identity.identifier or "owner")
+    except ValueError as exc:
+        raise HttpError(400, "INVALID_ACCOUNT", str(exc)) from exc
+    log("auth", f"{identity.identifier} created password account {body.get('username')!r}")
+    return get_local_accounts(identity)
+
+
+@router.put("/api/flightdebrief/auth/local-accounts/{username}/password")
+def reset_local_password(
+    username: str, body: dict = Body(...), identity: Identity = Depends(require_owner),
+) -> dict[str, object]:
+    try:
+        local_accounts.reset_password(username, str(body.get("password") or ""))
+    except ValueError as exc:
+        raise HttpError(400, "INVALID_ACCOUNT", str(exc)) from exc
+    log("auth", f"{identity.identifier} reset the password of {username!r}")
+    return get_local_accounts(identity)
+
+
+@router.delete("/api/flightdebrief/auth/local-accounts/{username}")
+def delete_local_account(username: str, identity: Identity = Depends(require_owner)) -> dict[str, object]:
+    local_accounts.delete(username)
+    # Grants, name and "seen" go with it; the entry log keeps its history.
+    access_store.forget(local_accounts.identifier_of(local_accounts.normalize_username(username)))
+    log("auth", f"{identity.identifier} deleted password account {username!r}")
+    return get_local_accounts(identity)
+
+
 @router.get("/api/flightdebrief/auth/claims")
 async def my_claims(request: Request) -> dict[str, object]:
     """What the identity provider actually said about the caller.
@@ -365,8 +454,9 @@ def enter_module(request: Request, body: dict = Body(...)) -> dict[str, object]:
         granted = identity.can_enter(module)
     reason = None
     if not granted:
-        reason = ("sso-not-configured" if not oidc.is_configured()
-                  else "not-signed-in" if not identity.authenticated else "no-grant")
+        reason = ("no-grant" if identity.authenticated
+                  else "not-signed-in" if oidc.is_configured() or local_accounts.list_accounts()
+                  else "sso-not-configured")
     if not dev_open():
         entry_log.append(
             module, granted, identity.identifier, identity.name,
@@ -379,6 +469,9 @@ def enter_module(request: Request, body: dict = Body(...)) -> dict[str, object]:
         "platforms": [p for p in access_store.FD_PLATFORMS if identity.may_use_platform(p)]
         if module == "flightdebrief" else [],
     }
+
+
+TRIED_WINDOW_SEC = 7 * 86400
 
 
 def _admin_scopes(identity: Identity, module: str) -> list[str]:
@@ -395,8 +488,12 @@ def manage_module(module: str, identity: Identity = Depends(require_administrato
     rights on the admin's own scopes there."""
     scopes = _admin_scopes(identity, module)
     grantees = {g["identifier"]: g for g in access_store.grantees_in(scopes)}
+    names = access_store.custom_names()
     tried = []
-    for p in entry_log.attempted_by([module]):
+    # Only the last week: older attempts are history, and the full record is
+    # the owner's entry log.
+    for p in entry_log.attempted_by([module], since=int(time.time()) - TRIED_WINDOW_SEC):
+        p["name"] = names.get(p["identifier"]) or p["name"]
         g = grantees.get(p["identifier"])
         p["holds"] = [u["scope"] for u in g["user"]] + g["admin"] if g else []
         tried.append(p)
@@ -424,12 +521,20 @@ def put_user_rights(body: dict = Body(...), identity: Identity = Depends(require
 
 @router.get("/api/flightdebrief/access/log")
 def access_log(
-    module: str | None = None, limit: int = 500, offset: int = 0,
+    module: str | None = None, limit: int = 200, offset: int = 0, view: str = "all",
     _: Identity = Depends(require_owner),
 ) -> dict[str, object]:
-    return entry_log.entries(module or None, max(1, min(limit, 5000)), max(0, offset))
+    """`view`: "all" (every entry) or "sessions" (one row per visit)."""
+    result = entry_log.entries(module or None, max(1, min(limit, 500)), max(0, offset),
+                               "sessions" if view == "sessions" else "all")
+    # Names the owner set apply to history too.
+    names = access_store.custom_names()
+    for e in result["entries"]:
+        if e.get("identifier") in names:
+            e["name"] = names[e["identifier"]]
+    return result
 
 
 @router.get("/api/flightdebrief/access/stats")
-def access_stats(days: int = 30, _: Identity = Depends(require_owner)) -> dict[str, object]:
-    return entry_log.stats(max(1, min(days, 365)))
+def access_stats(days: int = 30, view: str = "all", _: Identity = Depends(require_owner)) -> dict[str, object]:
+    return entry_log.stats(max(1, min(days, 365)), "sessions" if view == "sessions" else "all")

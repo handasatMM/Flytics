@@ -7,7 +7,7 @@ import {
 
 type Props = {
   module: ModuleId;
-  /** Flight Debrief only: opens its dictionaries (the "מילון" tab). */
+  /** Flight Debrief only: opens its dictionaries page. */
   onOpenDictionary?: () => void;
 };
 
@@ -38,7 +38,6 @@ export function ManagerButton({ module, onOpenDictionary }: Props) {
 
 function ManagerPanel({ module, onClose, onOpenDictionary }: Props & { onClose: () => void }) {
   const { adminScopes } = useAuth();
-  const [tab, setTab] = useState<'permissions' | 'dictionary'>('permissions');
   const [data, setData] = useState<ManageData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -70,8 +69,10 @@ function ManagerPanel({ module, onClose, onOpenDictionary }: Props & { onClose: 
     try {
       await setUserRights(who, add, remove, name);
       await load();
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
       setBusy(null);
     }
@@ -84,17 +85,13 @@ function ManagerPanel({ module, onClose, onOpenDictionary }: Props & { onClose: 
     <div className="manager-overlay" dir="rtl" role="dialog" aria-modal="true" aria-label="ניהול" onClick={onClose}>
       <div className="manager-modal" onClick={(e) => e.stopPropagation()}>
         <div className="manager-head">
-          <span className="manager-title">ניהול</span>
-          <button type="button" className="back-btn" onClick={onClose}>סגירה</button>
-        </div>
-
-        <div className="dialog-tabs">
-          {onOpenDictionary && (
-            <button type="button" className={`tab-btn ${tab === 'dictionary' ? 'active' : ''}`}
-              onClick={() => { setTab('dictionary'); onOpenDictionary(); }}>מילון</button>
-          )}
-          <button type="button" className={`tab-btn ${tab === 'permissions' ? 'active' : ''}`}
-            onClick={() => setTab('permissions')}>הרשאות</button>
+          <span className="manager-title">ניהול הרשאות</span>
+          <div className="manager-head-actions">
+            {onOpenDictionary && (
+              <button type="button" className="dc-btn" onClick={onOpenDictionary}>מילון</button>
+            )}
+            <button type="button" className="back-btn" onClick={onClose}>סגירה</button>
+          </div>
         </div>
 
         <div className="manager-body">
@@ -103,9 +100,9 @@ function ManagerPanel({ module, onClose, onOpenDictionary }: Props & { onClose: 
 
           {data && (
             <>
-              <h3 className="manager-section">ניסו להיכנס ({waiting.length})</h3>
+              <h3 className="manager-section">ניסו להיכנס בשבוע האחרון ({waiting.length})</h3>
               {waiting.length === 0
-                ? <div className="manager-empty">אין כרגע בקשות כניסה ללא הרשאה.</div>
+                ? <div className="manager-empty">אין בשבוע האחרון בקשות כניסה ללא הרשאה.</div>
                 : (
                   <table className="manager-table">
                     <thead><tr><th>שם</th><th>מזהה</th><th>ניסיון אחרון</th><th>הענקת הרשאת משתמש</th></tr></thead>
@@ -138,9 +135,9 @@ function ManagerPanel({ module, onClose, onOpenDictionary }: Props & { onClose: 
                                 <span key={u.scope} className="manager-chip" title={`הוענק ע"י ${u.grantedBy || '—'}`}>
                                   {scopeLabel(u.scope)}
                                   {grantable.includes(u.scope) && (
-                                    <button type="button" className="manager-chip-x" aria-label="הסרה"
+                                    <button type="button" className="manager-chip-remove"
                                       disabled={busy === g.identifier}
-                                      onClick={() => void change(g.identifier, g.displayName, [], [u.scope])}>×</button>
+                                      onClick={() => void change(g.identifier, g.displayName, [], [u.scope])}>הסר</button>
                                   )}
                                 </span>
                               ))}
@@ -148,7 +145,7 @@ function ManagerPanel({ module, onClose, onOpenDictionary }: Props & { onClose: 
                             <td>
                               {removable.length > 0 && (
                                 <button type="button" className="dc-btn" disabled={busy === g.identifier}
-                                  onClick={() => void change(g.identifier, g.displayName, [], removable)}>הסרה</button>
+                                  onClick={() => void change(g.identifier, g.displayName, [], removable)}>הסרת הכל</button>
                               )}
                             </td>
                           </tr>
@@ -157,11 +154,31 @@ function ManagerPanel({ module, onClose, onOpenDictionary }: Props & { onClose: 
                     </tbody>
                   </table>
                 )}
+
+              <h3 className="manager-section">הוספה לפי מזהה SSO</h3>
+              <AddByIdentifier grantable={grantable} busy={busy !== null}
+                onAdd={(id, scopes) => change(id, null, scopes, [])} />
             </>
           )}
         </div>
       </div>
     </div>
+  );
+}
+
+function ScopeChecks({ grantable, picked, setPicked }: {
+  grantable: string[]; picked: string[]; setPicked: (next: string[]) => void;
+}) {
+  return (
+    <>
+      {grantable.map((s) => (
+        <label key={s} className="manager-check">
+          <input type="checkbox" checked={picked.includes(s)}
+            onChange={(e) => setPicked(e.target.checked ? [...picked, s] : picked.filter((x) => x !== s))} />
+          {scopeLabel(s)}
+        </label>
+      ))}
+    </>
   );
 }
 
@@ -177,17 +194,30 @@ function TriedRow({ person, grantable, busy, onGrant }: {
       <td title={where}>{formatTs(person.lastTs)}</td>
       <td>
         <div className="manager-grant">
-          {grantable.map((s) => (
-            <label key={s} className="manager-check">
-              <input type="checkbox" checked={picked.includes(s)}
-                onChange={(e) => setPicked((cur) => (e.target.checked ? [...cur, s] : cur.filter((x) => x !== s)))} />
-              {scopeLabel(s)}
-            </label>
-          ))}
+          <ScopeChecks grantable={grantable} picked={picked} setPicked={setPicked} />
           <button type="button" className="dc-btn dc-btn-primary" disabled={busy || picked.length === 0}
             onClick={() => onGrant(picked)}>הענקה</button>
         </div>
       </td>
     </tr>
+  );
+}
+
+/** Grant before the person's first sign-in, by the identifier SSO will send
+ * for them — usually their email address. */
+function AddByIdentifier({ grantable, busy, onAdd }: {
+  grantable: string[]; busy: boolean; onAdd: (identifier: string, scopes: string[]) => Promise<boolean>;
+}) {
+  const [id, setId] = useState('');
+  const [picked, setPicked] = useState<string[]>(grantable);
+  const value = id.trim().toLowerCase();
+  return (
+    <div className="manager-grant">
+      <input type="text" className="db-input manager-add-input" dir="ltr" placeholder="name@example.com"
+        value={id} onChange={(e) => setId(e.target.value)} />
+      <ScopeChecks grantable={grantable} picked={picked} setPicked={setPicked} />
+      <button type="button" className="dc-btn dc-btn-primary" disabled={busy || !value || picked.length === 0}
+        onClick={() => void onAdd(value, picked).then((ok) => { if (ok) setId(''); })}>הוספה</button>
+    </div>
   );
 }
