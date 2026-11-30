@@ -1,17 +1,111 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <!-- Generic top-down UAV silhouette — deliberately plain/unspecified (no
-       antenna mast, sensor turret, or other model-specific detail), unlike
-       the photographed real airframes used for the other platform icons. -->
-  <g fill="#b9c2cc">
-    <!-- fuselage -->
-    <path d="M47 8 C51 8 54 12 54 18 L54 74 C54 82 51 90 50 92 C49 90 46 82 46 74 L46 18 C46 12 49 8 47 8 Z" />
-    <!-- main wing -->
-    <path d="M2 48 L46 42 L46 54 L2 58 C0.5 58 0.5 48 2 48 Z" />
-    <path d="M98 48 L54 42 L54 54 L98 58 C99.5 58 99.5 48 98 48 Z" />
-    <!-- tail plane -->
-    <path d="M18 80 L46 74 L46 80 L18 86 C17 86 17 80.5 18 80 Z" />
-    <path d="M82 80 L54 74 L54 80 L82 86 C83 86 83 80.5 82 80 Z" />
-    <!-- nose sensor pod -->
-    <circle cx="50" cy="14" r="4.5" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720">
+  <!-- סהרון, top-down, nose up — drawn to sit beside the rendered שובל/זיק/כוכב
+       pictures: light grey airframe, soft light from the upper left, shadow
+       cast down and to the right. Swept flying wing with winglets, two booms
+       carrying four lift rotors, and a pusher prop at the tail. -->
+  <defs>
+    <linearGradient id="skin" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e3e7eb" />
+      <stop offset="0.55" stop-color="#c3c9cf" />
+      <stop offset="1" stop-color="#a3aab1" />
+    </linearGradient>
+    <linearGradient id="skinR" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d2d7dc" />
+      <stop offset="0.55" stop-color="#b9bfc5" />
+      <stop offset="1" stop-color="#9aa1a8" />
+    </linearGradient>
+    <radialGradient id="hull" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#f2f4f6" />
+      <stop offset="0.6" stop-color="#cdd2d7" />
+      <stop offset="1" stop-color="#a9b0b7" />
+    </radialGradient>
+    <linearGradient id="boom" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#dfe3e7" />
+      <stop offset="0.5" stop-color="#bcc2c8" />
+      <stop offset="1" stop-color="#8f969d" />
+    </linearGradient>
+    <radialGradient id="motor" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#d9dde1" />
+      <stop offset="1" stop-color="#7d848b" />
+    </radialGradient>
+    <linearGradient id="fin" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#eef1f3" />
+      <stop offset="1" stop-color="#9ea5ac" />
+    </linearGradient>
+    <filter id="soft" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="9" />
+    </filter>
+
+    <!-- One wing half, centre line at x=600; the right half is its mirror. -->
+    <path id="half" d="M600 150 C585 150 571 165 563 189 C553 216 541 246 521 262
+      L64 465 C51 471 45 482 47 494 L52 506 L522 433 C541 430 556 441 566 453
+      L583 470 L600 472 Z" />
+    <path id="wingletL" d="M58 461 L70 468 L40 527 L31 520 Z" />
+    <!-- Two-blade prop, centred on 0,0. -->
+    <g id="prop">
+      <circle r="74" fill="#5c636a" opacity="0.07" />
+      <path d="M0 -5 C26 -9 58 -8 76 -3 C78 0 78 2 76 4 C58 8 26 8 0 5 Z
+               M0 -5 C-26 -9 -58 -8 -76 -3 C-78 0 -78 2 -76 4 C-58 8 -26 8 0 5 Z"
+        fill="#646b72" />
+      <circle r="9" fill="#4a5056" />
+    </g>
+    <g id="boomL">
+      <rect x="362" y="200" width="17" height="410" rx="8.5" fill="url(#boom)" />
+      <circle cx="370.5" cy="222" r="17" fill="url(#motor)" />
+      <circle cx="370.5" cy="588" r="17" fill="url(#motor)" />
+    </g>
+  </defs>
+
+  <!-- shadow -->
+  <g transform="translate(22 26)" fill="#1d2228" opacity="0.28" filter="url(#soft)">
+    <use href="#half" />
+    <use href="#half" transform="translate(1200 0) scale(-1 1)" />
+    <rect x="362" y="200" width="17" height="410" rx="8.5" />
+    <rect x="821" y="200" width="17" height="410" rx="8.5" />
   </g>
+
+  <!-- booms under the wing -->
+  <use href="#boomL" />
+  <use href="#boomL" transform="translate(1200 0) scale(-1 1)" />
+
+  <!-- wing -->
+  <use href="#half" fill="url(#skin)" />
+  <use href="#half" fill="url(#skinR)" transform="translate(1200 0) scale(-1 1)" />
+
+  <!-- elevons along the trailing edge, and the leading-edge highlight -->
+  <g fill="none" stroke="#5e656c" stroke-opacity="0.22" stroke-width="2">
+    <path d="M150 474 L470 425 M470 425 L480 442 M150 474 L156 490" />
+    <path d="M1050 474 L730 425 M730 425 L720 442 M1050 474 L1044 490" />
+  </g>
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="3" stroke-linecap="round">
+    <path d="M512 268 L80 460" />
+    <path d="M688 268 L1120 460" stroke-opacity="0.3" />
+  </g>
+
+  <!-- boom ends show fore and aft of the wing -->
+  <g fill="#ffffff" opacity="0.35">
+    <rect x="364" y="206" width="4" height="120" rx="2" />
+    <rect x="823" y="206" width="4" height="120" rx="2" />
+  </g>
+
+  <!-- centre body -->
+  <path d="M600 158 C622 158 640 196 646 250 C652 312 650 392 636 440
+           C628 462 614 474 600 474 C586 474 572 462 564 440
+           C550 392 548 312 554 250 C560 196 578 158 600 158 Z" fill="url(#hull)" />
+  <ellipse cx="600" cy="318" rx="20" ry="34" fill="#dfe3e7" stroke="#8d949b" stroke-opacity="0.35" stroke-width="2" />
+  <rect x="597" y="390" width="6" height="22" rx="3" fill="#6b7279" />
+
+  <!-- winglets -->
+  <use href="#wingletL" fill="url(#fin)" />
+  <use href="#wingletL" fill="url(#fin)" transform="translate(1200 0) scale(-1 1)" />
+
+  <!-- pusher prop -->
+  <rect x="592" y="468" width="16" height="16" rx="5" fill="#7d848b" />
+  <use href="#prop" transform="translate(600 488) scale(0.7)" />
+
+  <!-- lift rotors -->
+  <use href="#prop" transform="translate(370.5 222) rotate(-28)" />
+  <use href="#prop" transform="translate(370.5 588) rotate(22)" />
+  <use href="#prop" transform="translate(829.5 222) rotate(28)" />
+  <use href="#prop" transform="translate(829.5 588) rotate(-22)" />
 </svg>

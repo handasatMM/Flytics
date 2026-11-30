@@ -4,6 +4,7 @@ import { parseDsvToObjects, type CsvObjectRow, type CsvTable } from '../lib/csv/
 import { parseTsToSeconds } from '../lib/geo/time';
 import { decodeCsvToString, type CsvTextEncoding } from '../lib/csv/encoding';
 import { parseNumericCell } from '../lib/csv/parseNumber';
+import { looksLikeTelemetryLog, parseTelemetryLog } from '../lib/csv/parseTelemetryLog';
 
 /**
  * Two-phase CSV/Excel worker.
@@ -25,6 +26,10 @@ import { parseNumericCell } from '../lib/csv/parseNumber';
  *   the time they reach `parseNumericCell`/`parseTsToSeconds`. Every sheet
  *   in the workbook is concatenated into one table (one dataset per file,
  *   not per sheet) — see `parseExcelToTable`.
+ *
+ * Terminal logs (tcp_server.log and the like):
+ *   Recognised by content, not by name, so a rotated `.log.1` works too.
+ *   Only the telemetry lines become rows — see lib/csv/parseTelemetryLog.ts.
  *
  * Phase 1 — 'profile':
  *   Reads the first N rows, emits the header and a sample of rows
@@ -220,7 +225,16 @@ async function handleProfile(msg: ProfileMsg) {
       const headBuf = await file.slice(0, n).arrayBuffer();
       const { text } = decodeCsvToString(headBuf, encoding);
 
-      const records = parseDsv(text);
+      // A log's first telemetry line can sit far into the file, and its
+      // columns are whatever its lines carry, so a log is read whole.
+      const isLog = looksLikeTelemetryLog(text);
+      const records = isLog
+        ? parseTelemetryLog(decodeCsvToString(await file.arrayBuffer(), encoding).text)
+        : parseDsv(text);
+      if (isLog && records.length === 0) {
+        w.postMessage({ type: 'error', id, message: 'בקובץ הלוג לא נמצאו שורות טלמטריה עם מיקום.' });
+        return;
+      }
       headers = records.columns?.length
         ? records.columns
         : (records[0] ? Object.keys(records[0]!) : tryHeaderRowOnly(text));
@@ -269,7 +283,7 @@ async function handleParse(msg: ParseMsg) {
       const buf = await file.arrayBuffer();
       const { text } = decodeCsvToString(buf, encoding);
       bytesRead = totalBytes;
-      records = parseDsv(text);
+      records = looksLikeTelemetryLog(text) ? parseTelemetryLog(text) : parseDsv(text);
     }
     if (records.length === 0) {
       const message = isExcelFile(file)

@@ -7091,6 +7091,17 @@ td.sahron-num {
   text-align: start;
 }
 
+.module-gate-switch {
+  margin-top: 1rem;
+  background: none;
+  border: none;
+  color: #5dade2;
+  font: inherit;
+  font-size: 0.8rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .signin-form {
   display: flex;
   flex-direction: column;
@@ -7173,4 +7184,30 @@ td.sahron-num {
   padding: 0.5rem;
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+/* Admin → הרשאות: add a person by their SSO identifier. */
+.access-add {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.85rem 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid rgba(159, 176, 195, 0.25);
+  border-radius: 0.6rem;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.access-add .access-add-level { width: auto; min-width: 8rem }
+
+.access-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #60a5fa;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  text-decoration: underline;
 }

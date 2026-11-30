@@ -115,7 +115,71 @@ type AuthContextValue = AuthState & {
    * one attempt, and the return leg of that attempt gets none.
    */
   resetSilentSignIn: () => void;
+  /**
+   * After a declined silent attempt: the full, interactive SSO sign-in — the
+   * card — but only on a browser that has signed in with SSO before, and only
+   * once per module entry (released with the silent guard, on the landing
+   * page). Returns true when it navigated away.
+   *
+   * The silent attempt can only reuse a sign-in the provider still has open;
+   * it cannot ask for the card. Without this step, a card user whose provider
+   * session lapsed would be shown the password form, which is not theirs.
+   */
+  tryCardSignIn: () => boolean;
+  /** This browser has completed an SSO sign-in before. */
+  knownSsoBrowser: boolean;
 };
+
+/** Where a sign-in that leaves the app should come back to. The provider
+ * returns to whatever single address it was registered with — often the app
+ * root — so the module the person was opening (the #hash) would otherwise be
+ * lost, and they would land on the selection screen instead. */
+const RETURN_KEY = 'flytics.signInReturn';
+const CARD_TRIED_KEY = 'flytics.cardSignInTried';
+const SSO_BROWSER_KEY = 'flytics.ssoBrowser';
+
+function rememberReturn(target: string): void {
+  try { window.sessionStorage.setItem(RETURN_KEY, target); } catch { /* best effort */ }
+}
+
+/**
+ * Runs once, when this module is first imported — before anything renders —
+ * so the app's first render already sees the module the person was entering.
+ * Only acts on a return from the provider (a code or an error in the URL);
+ * keeps those parameters, which the provider effect below still needs.
+ */
+(function restoreReturnTarget() {
+  try {
+    const here = new URLSearchParams(window.location.search);
+    if (!here.has('code') && !here.has('error')) return;
+    const target = window.sessionStorage.getItem(RETURN_KEY);
+    window.sessionStorage.removeItem(RETURN_KEY);
+    if (!target) return;
+    const url = new URL(target, window.location.origin);
+    if (url.origin !== window.location.origin) return;
+    for (const k of ['code', 'state', 'error', 'error_description', 'session_state', 'iss']) {
+      const v = here.get(k);
+      if (v !== null) url.searchParams.set(k, v);
+    }
+    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+  } catch { /* storage blocked: the person simply lands on the selection screen */ }
+})();
+
+function flag(storage: 'local' | 'session', key: string): boolean {
+  try {
+    return (storage === 'local' ? window.localStorage : window.sessionStorage).getItem(key) === '1';
+  } catch {
+    return storage === 'session'; // a blocked session flag counts as "already tried": never loop
+  }
+}
+
+function setFlag(storage: 'local' | 'session', key: string): void {
+  try { (storage === 'local' ? window.localStorage : window.sessionStorage).setItem(key, '1'); } catch { /* best effort */ }
+}
+
+function clearFlag(storage: 'local' | 'session', key: string): void {
+  try { (storage === 'local' ? window.localStorage : window.sessionStorage).removeItem(key); } catch { /* best effort */ }
+}
 
 /** Marks an outstanding silent attempt. Survives the full-page redirect the
  * attempt itself causes, which a React ref would not, and is deliberately NOT
@@ -151,8 +215,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const res = await fetch('/api/flightdebrief/auth/status', { credentials: 'same-origin' });
-      if (res.ok) setState((await res.json()) as AuthState);
-      else setState(ANONYMOUS);
+      if (res.ok) {
+        const next = (await res.json()) as AuthState;
+        // Remembered so a later lapsed provider session goes back to the card
+        // instead of the password form (see tryCardSignIn).
+        // The LAST kind of sign-in wins, so on a computer shared by a card
+        // user and a password user, each lands on their own way in most days.
+        if (next.authenticated && !next.devOpen) {
+          if (next.localAccount) clearFlag('local', SSO_BROWSER_KEY);
+          else setFlag('local', SSO_BROWSER_KEY);
+        }
+        setState(next);
+      } else setState(ANONYMOUS);
     } catch {
       // A backend that cannot be reached must not block the app: the product
       // works anonymously, so failing closed here would turn a blip into an
@@ -238,13 +312,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const resetSilentSignIn = useCallback(() => {
-    try { window.sessionStorage.removeItem(SILENT_TRIED_KEY); } catch { /* see silentAlreadyTried */ }
+    try {
+      window.sessionStorage.removeItem(SILENT_TRIED_KEY);
+      window.sessionStorage.removeItem(CARD_TRIED_KEY);
+    } catch { /* see silentAlreadyTried */ }
   }, []);
 
   const trySilentSignIn = useCallback(() => {
     if (!state.ssoConfigured || state.authenticated || silentAlreadyTried()) return false;
     markSilentTried();
     const next = window.location.pathname + window.location.search + window.location.hash;
+    rememberReturn(next);
     // A full navigation for the same reason signIn uses one: the provider
     // answers with redirects and sets cookies on its own domain, and neither
     // survives an XHR. With prompt=none this is invisible when it works —
@@ -256,11 +334,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback((returnTo?: string) => {
     const next = returnTo ?? window.location.pathname + window.location.search + window.location.hash;
+    rememberReturn(next);
     // A full navigation, not fetch: the IdP answers with redirects and sets
     // cookies on its own domain, neither of which survives an XHR.
     window.location.href =
       `/api/flightdebrief/auth/login?next=${encodeURIComponent(next)}`;
   }, []);
+
+  const knownSsoBrowser = flag('local', SSO_BROWSER_KEY);
+
+  const tryCardSignIn = useCallback(() => {
+    if (!state.ssoConfigured || state.authenticated || !flag('local', SSO_BROWSER_KEY)) return false;
+    if (flag('session', CARD_TRIED_KEY)) return false;
+    setFlag('session', CARD_TRIED_KEY);
+    signIn();
+    return true;
+  }, [state.ssoConfigured, state.authenticated, signIn]);
 
   const passwordSignIn = useCallback(async (username: string, password: string) => {
     try {
@@ -292,9 +381,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       ...state, loading, exchangeError, refresh, signIn, passwordSignIn, signOut,
-      trySilentSignIn, resetSilentSignIn,
+      trySilentSignIn, resetSilentSignIn, tryCardSignIn, knownSsoBrowser,
     }),
-    [state, loading, exchangeError, refresh, signIn, passwordSignIn, signOut, trySilentSignIn, resetSilentSignIn],
+    [state, loading, exchangeError, refresh, signIn, passwordSignIn, signOut,
+      trySilentSignIn, resetSilentSignIn, tryCardSignIn, knownSsoBrowser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

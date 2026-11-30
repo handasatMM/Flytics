@@ -120,6 +120,11 @@ export async function attachConfiguredMapLayers(
   offlineLayer: TileLayer | null,
   offlineLabel: string,
 ): Promise<MapLayerHandle> {
+  // The map can be torn down while the config is in flight (leaving the
+  // module quickly, or StrictMode's double mount in dev); adding a layer to a
+  // removed map throws inside Leaflet.
+  let removed = false;
+  map.once('unload', () => { removed = true; });
   const cfg = await fetchMapConfig();
 
   const overlayLayers: Layer[] = cfg.layers
@@ -165,12 +170,12 @@ export async function attachConfiguredMapLayers(
   const activeName = (saved && baseLayers[saved])
     ? saved
     : configuredDefault ?? fallbackDefaultName;
-  if (activeName) baseLayers[activeName].addTo(map);
+  if (activeName && !removed) baseLayers[activeName].addTo(map);
 
   // A switcher with a single option is nothing to switch between — same
   // "does nothing when unconfigured" behaviour as before, only the handle
   // below is new.
-  if (Object.keys(baseLayers).length > 1) {
+  if (Object.keys(baseLayers).length > 1 && !removed) {
     // bottomleft: clear of the zoom control (topleft) and every other
     // floating panel in this app (search filters and results sit top-*,
     // 1.25rem in). Supernova's own "bad link areas" legend also lives in this

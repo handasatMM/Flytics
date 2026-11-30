@@ -19,4 +19,10 @@ import time
 def log(tag: str, message: str) -> None:
     ms = int(time.time() * 1000) % 1000
     ts = f"{time.strftime('%H:%M:%S', time.localtime())}.{ms:03d}"
-    print(f"[{ts}] [{tag}] {message}", flush=True)
+    line = f"[{ts}] [{tag}] {message}"
+    try:
+        print(line, flush=True)
+    except UnicodeEncodeError:
+        # A console that can't show Hebrew (a Windows dev shell) must not turn
+        # a log line into a failed request.
+        print(line.encode("ascii", "backslashreplace").decode("ascii"), flush=True)

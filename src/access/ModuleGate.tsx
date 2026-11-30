@@ -21,26 +21,40 @@ type Props = {
  * have no data call to refuse, so for them this gate is the boundary.
  */
 export function ModuleGate({ module, onBack, children }: Props) {
-  const { loading, trySilentSignIn, ssoConfigured, authenticated, identifier, passwordLogin, signIn } = useAuth();
+  const {
+    loading, trySilentSignIn, tryCardSignIn, knownSsoBrowser, ssoConfigured, authenticated,
+    identifier, localAccount, passwordLogin, signIn, signOut,
+  } = useAuth();
   const [result, setResult] = useState<EnterResult | null>(null);
   const [supportLink, setSupportLink] = useState('');
+  // Which way in the lock offers someone who is not signed in. A browser that
+  // signed in with a card before starts on the card; any other on the form.
+  const [way, setWay] = useState<'password' | 'card'>(knownSsoBrowser ? 'card' : 'password');
 
   useEffect(() => {
     if (loading) return;
-    // Navigating away to the provider; the return leg logs the entry.
+    // 1. Silently, on every entry: reuses a sign-in the provider has open.
+    //    Navigating away; the return leg logs the entry.
     if (trySilentSignIn()) return;
     let cancelled = false;
-    void enterModule(module).then((r) => { if (!cancelled) setResult(r); });
+    setResult(null);
+    void enterModule(module).then((r) => {
+      if (cancelled) return;
+      // 2. Nobody signed in, on a browser that has used the card before: the
+      //    provider session lapsed, so go to the card sign-in — without
+      //    showing anything. Once per entry, so it can never loop.
+      if (r.reason === 'not-signed-in' && tryCardSignIn()) return;
+      setResult(r);
+    });
     return () => { cancelled = true; };
     // Once per mount after auth settles — one entry, one log line — and once
-    // more when someone signs in with a password right here on the lock.
+    // more when someone signs in or out right here on the lock.
   }, [loading, module, identifier]);
 
   const denied = result !== null && !result.granted;
-  // SSO was already tried, silently, on the way in (trySilentSignIn above). A
-  // person still not signed in has no SSO here, so they get the username and
-  // password form straight away — SSO users never see any of this.
-  const askPassword = denied && !authenticated && passwordLogin;
+  // 3. Still nobody: the username and password form (or, for a card user
+  //    whose card sign-in did not go through, the card again).
+  const askSignIn = denied && !authenticated && (passwordLogin || ssoConfigured);
   useEffect(() => {
     if (denied) void fetchSupportLink().then(setSupportLink);
   }, [denied]);
@@ -69,11 +83,30 @@ export function ModuleGate({ module, onBack, children }: Props) {
               <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" />
               <circle cx="12" cy="15.5" r="1.4" />
             </svg>
-            {askPassword ? (
+            {askSignIn && passwordLogin && way === 'password' ? (
               <>
                 <h2 id="module-gate-title" className="module-gate-title">התחברות</h2>
                 <p className="module-gate-subtitle">הזינו את שם המשתמש והסיסמה שקיבלתם</p>
                 <PasswordForm onBack={onBack} />
+                {ssoConfigured && (
+                  <button type="button" className="module-gate-switch" onClick={() => signIn()}>
+                    נכנסים עם חוגר? כניסה עם חוגר
+                  </button>
+                )}
+              </>
+            ) : askSignIn ? (
+              <>
+                <h2 id="module-gate-title" className="module-gate-title">התחברות</h2>
+                <p className="module-gate-subtitle">לא הצלחנו לזהות אתכם אוטומטית.</p>
+                <div className="module-gate-actions">
+                  <button type="button" className="dc-btn dc-btn-primary" onClick={() => signIn()}>כניסה עם חוגר</button>
+                  <button type="button" className="back-btn" onClick={onBack}>חזרה למסך הבחירה</button>
+                </div>
+                {passwordLogin && (
+                  <button type="button" className="module-gate-switch" onClick={() => setWay('password')}>
+                    כניסה עם שם משתמש וסיסמה
+                  </button>
+                )}
               </>
             ) : (
               <>
@@ -85,10 +118,10 @@ export function ModuleGate({ module, onBack, children }: Props) {
                     : <span title="כתובת התמיכה לא הוגדרה בעמוד הניהול">קישור</span>}
                 </p>
                 <div className="module-gate-actions">
-                  {/* No password accounts exist: the only way in is SSO,
-                      as before. */}
-                  {ssoConfigured && !authenticated && (
-                    <button type="button" className="dc-btn dc-btn-primary" onClick={() => signIn()}>התחברות</button>
+                  {/* Signed in with a password but without rights here: the
+                      way to switch to another account. */}
+                  {authenticated && localAccount && (
+                    <button type="button" className="dc-btn" onClick={() => void signOut()}>התנתקות</button>
                   )}
                   <button type="button" className="back-btn" onClick={onBack}>חזרה למסך הבחירה</button>
                 </div>

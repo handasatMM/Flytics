@@ -79,7 +79,10 @@ function ManagerPanel({ module, onClose, onOpenDictionary }: Props & { onClose: 
   };
 
   const grantedIds = new Set(data?.grantees.map((g) => g.identifier) ?? []);
-  const waiting = data?.tried.filter((p) => !grantedIds.has(p.identifier)) ?? [];
+  // Owners and admins get in without a user grant; someone let in every time
+  // is not waiting for anything.
+  const waiting = data?.tried.filter((p) =>
+    !grantedIds.has(p.identifier) && Object.values(p.attempts).some((a) => !a.granted)) ?? [];
 
   return (
     <div className="manager-overlay" dir="rtl" role="dialog" aria-modal="true" aria-label="ניהול" onClick={onClose}>
@@ -213,7 +216,7 @@ function AddByIdentifier({ grantable, busy, onAdd }: {
   const value = id.trim().toLowerCase();
   return (
     <div className="manager-grant">
-      <input type="text" className="db-input manager-add-input" dir="ltr" placeholder="name@example.com"
+      <input type="text" className="db-input manager-add-input" dir="ltr" placeholder="מייל או מספר אישי"
         value={id} onChange={(e) => setId(e.target.value)} />
       <ScopeChecks grantable={grantable} picked={picked} setPicked={setPicked} />
       <button type="button" className="dc-btn dc-btn-primary" disabled={busy || !value || picked.length === 0}

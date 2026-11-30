@@ -67,8 +67,8 @@ export function UploadPanel({ platform, initialFiles }: { platform: SatcomPlatfo
         onDrop={onDrop}
       >
         <label className="upload-btn">
-          <input type="file" accept=".csv,.xlsx,.xls,.xlsm" multiple onChange={onInput} style={{ display: 'none' }} />
-          Upload CSV/Excel
+          <input type="file" accept=".csv,.xlsx,.xls,.xlsm,.log,.txt" multiple onChange={onInput} style={{ display: 'none' }} />
+          Upload CSV/Excel/Log
         </label>
         <ProgressView progress={progress} />
       </div>

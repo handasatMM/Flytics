@@ -13,7 +13,7 @@ import { formatTs, scopeLabel, setPersonName } from '../access/api';
  *
  * Access is granted to an **identifier**, not an email address (smart-card
  * sign-in often has no email claim), so the main way in is to pick someone
- * who already signed in or tried to enter. The free-text box stays for
+ * who already signed in or tried to enter. The add form at the top is for
  * granting before someone's first sign-in.
  *
  * The owner can also rename anyone: the name shows everywhere in place of the
@@ -66,7 +66,6 @@ export function AccessCard() {
   const [drafts, setDrafts] = useState<Record<string, Row>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [manual, setManual] = useState('');
   const [query, setQuery] = useState('');
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
 
@@ -174,15 +173,37 @@ export function AccessCard() {
     }
   };
 
-  const addManual = () => {
-    const id = manual.trim().toLowerCase();
-    if (!id) return;
-    setDrafts((d) => ({
-      ...d,
-      [id]: { identifier: id, displayName: null, ssoName: null, customName: false, local: false, owner: false, levels: {}, seeded: false },
-    }));
-    setManual('');
-    setQuery(id);
+  /** Grants straight away, on top of whatever the person already has. */
+  const addPerson = async (id: string, name: string, level: 'user' | 'admin', picked: string[]): Promise<boolean> => {
+    const existing = rows.find((r) => r.identifier === id);
+    const levels: Record<string, Level> = { ...(existing?.levels ?? {}) };
+    for (const s of picked) if (levels[s] !== 'admin') levels[s] = level;
+    setBusy(id); setError(null);
+    try {
+      const res = await fetch('/api/flightdebrief/auth/grants', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          identifier: id,
+          displayName: existing?.displayName ?? null,
+          owner: existing?.owner ?? false,
+          admin: scopes.filter((s) => levels[s] === 'admin'),
+          user: scopes.filter((s) => levels[s] === 'user'),
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.error?.message ?? `(${res.status})`);
+      if (name.trim()) await setPersonName(id, name.trim());
+      await load();
+      setQuery(id);
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      setBusy(null);
+    }
   };
 
   return (
@@ -197,16 +218,17 @@ export function AccessCard() {
         הזיהוי לפי <span dir="ltr">{identityClaim ?? '(auto)'}</span>.
       </p>
 
+      {scopes.length > 0 && (
+        <AddPerson scopes={scopes} busy={busy !== null} onAdd={addPerson} />
+      )}
+
+      {error && <div className="dc-error">{error}</div>}
+
       <div className="dc-actions access-toolbar">
         <input type="search" className="db-input" placeholder="חיפוש לפי שם או מזהה"
           value={query} onChange={(e) => setQuery(e.target.value)} />
-        <input type="text" className="db-input" dir="ltr" placeholder="מזהה SSO (לפני כניסה ראשונה)"
-          value={manual} onChange={(e) => setManual(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') addManual(); }} />
-        <button type="button" className="dc-btn" onClick={addManual} disabled={!manual.trim()}>הוספת אדם</button>
+        {query && <button type="button" className="dc-btn" onClick={() => setQuery('')}>ניקוי חיפוש</button>}
       </div>
-
-      {error && <div className="dc-error">{error}</div>}
       {grants === null && !error && <div className="db-hint">טוען…</div>}
 
       {grants !== null && (
@@ -298,6 +320,60 @@ export function AccessCard() {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * Grant by the identifier SSO sends (an email address or a personal number),
+ * before the person's first sign-in — the same as the מנהל pane's form, plus
+ * the level and a name.
+ */
+function AddPerson({ scopes, busy, onAdd }: {
+  scopes: string[];
+  busy: boolean;
+  onAdd: (id: string, name: string, level: 'user' | 'admin', picked: string[]) => Promise<boolean>;
+}) {
+  const [id, setId] = useState('');
+  const [name, setName] = useState('');
+  const [level, setLevel] = useState<'user' | 'admin'>('user');
+  const [picked, setPicked] = useState<string[]>([]);
+  const value = id.trim().toLowerCase();
+  const submit = () => {
+    if (!value || picked.length === 0) return;
+    void onAdd(value, name, level, picked).then((ok) => {
+      if (ok) { setId(''); setName(''); setPicked([]); }
+    });
+  };
+  return (
+    <div className="access-add">
+      <h3 className="manager-section" style={{ marginTop: 0 }}>הוספה לפי מזהה SSO</h3>
+      <div className="manager-grant">
+        <input type="text" className="db-input manager-add-input" dir="ltr" placeholder="מייל או מספר אישי"
+          value={id} onChange={(e) => setId(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') submit(); }} />
+        <input type="text" className="db-input manager-add-input" placeholder="שם (לא חובה)"
+          value={name} onChange={(e) => setName(e.target.value)} />
+        <select className="db-input access-add-level" value={level} onChange={(e) => setLevel(e.target.value as 'user' | 'admin')}>
+          <option value="user">משתמש</option>
+          <option value="admin">מנהל</option>
+        </select>
+      </div>
+      <div className="manager-grant access-add-scopes">
+        {scopes.map((s) => (
+          <label key={s} className="manager-check">
+            <input type="checkbox" checked={picked.includes(s)}
+              onChange={(e) => setPicked(e.target.checked ? [...picked, s] : picked.filter((x) => x !== s))} />
+            {scopeLabel(s)}
+          </label>
+        ))}
+        <button type="button" className="access-link"
+          onClick={() => setPicked(picked.length === scopes.length ? [] : scopes)}>
+          {picked.length === scopes.length ? 'ניקוי' : 'בחירת הכל'}
+        </button>
+      </div>
+      <button type="button" className="dc-btn dc-btn-primary" disabled={busy || !value || picked.length === 0}
+        onClick={submit}>הוספה</button>
     </div>
   );
 }

@@ -8,7 +8,7 @@ type Props = {
   onStart: (platform: SatcomPlatform, files: File[]) => void;
 };
 
-const ACCEPT = '.csv,.xlsx,.xls,.xlsm';
+const ACCEPT = '.csv,.xlsx,.xls,.xlsm,.log,.txt';
 
 /**
  * Satcom's entry screen — the same look as תחקור טיסה's flight search, but only
@@ -46,7 +46,7 @@ export function SatcomPlatformScreen({ onBack, onStart }: Props) {
             <div className="debrief-search-accent" />
             <div className="debrief-search-header">
               <span className="debrief-search-title">תקשורת לווין</span>
-              <span className="debrief-search-subtitle">בחרו פלטפורמה וגררו קובץ CSV / Excel</span>
+              <span className="debrief-search-subtitle">בחרו פלטפורמה וגררו קובץ CSV / Excel / לוג</span>
             </div>
 
             <div className="debrief-search-fields">
@@ -85,7 +85,7 @@ export function SatcomPlatformScreen({ onBack, onStart }: Props) {
                       style={{ display: 'none' }}
                       onChange={(e) => { start(e.target.files); e.target.value = ''; }}
                     />
-                    <span>גררו לכאן קובץ CSV / Excel, או לחצו לבחירה</span>
+                    <span>גררו לכאן קובץ CSV / Excel / לוג, או לחצו לבחירה</span>
                     {selected.format === 'multiTail' && (
                       <span className="debrief-field-label">
                         כל מזהה Terminal_Long_ID בקובץ יוצג כמטוס נפרד, בצבע משלו
