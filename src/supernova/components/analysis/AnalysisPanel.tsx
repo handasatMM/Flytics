@@ -7,6 +7,7 @@ import { RelationshipExplorerChart } from '../../../components/analysis/Relation
 import { FleetSummaryTable, type FleetTableColDef } from '../../../components/analysis/FleetSummaryTable';
 import { DisconnectionsDashboard } from '../../../components/analysis/DisconnectionsDashboard';
 import { InsightsCards } from './InsightsCards';
+import { MlInsightsCards } from './MlInsightsCards';
 import { RegressionChart } from './RegressionChart';
 import { SignalQualityBinsChart } from './SignalQualityBinsChart';
 import { allSeriesDefs } from '../../lib/analysis/series';
@@ -110,6 +111,7 @@ export function AnalysisPanel() {
           ) : (
             <>
               <InsightsCards aircraftList={aircraftList} />
+              <MlInsightsCards aircraftList={aircraftList} />
 
               <Section title="Fleet summary">
                 <FleetSummaryTable

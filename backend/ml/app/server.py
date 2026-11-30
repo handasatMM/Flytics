@@ -13,6 +13,7 @@ from fastapi.responses import ORJSONResponse
 from app.lib.http_error import HttpError
 from app.routes.satcom_insights_route import router as satcom_insights_router
 from app.routes.supernova_clusters_route import router as supernova_clusters_router
+from app.routes.supernova_insights_route import router as supernova_insights_router
 
 PORT = int(os.environ.get("PORT", "8789"))
 
@@ -29,6 +30,7 @@ async def health() -> dict[str, bool]:
 
 app.include_router(satcom_insights_router)
 app.include_router(supernova_clusters_router)
+app.include_router(supernova_insights_router)
 
 
 @app.exception_handler(HttpError)

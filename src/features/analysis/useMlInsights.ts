@@ -1,86 +1,69 @@
-import { useEffect, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import type { AircraftDataset } from '../../lib/types';
 import { ANALYSIS_FIELDS } from '../../lib/analysis/fields';
-import { concatFinite } from '../../lib/analysis/stats';
+import { buildInsightsPayload, useMlInsightsQuery, type MlInsightsState } from '../../lib/ml/insights';
+
+export type {
+  MlFeatureImportance,
+  MlGroupImportance,
+  MlInsightsResult,
+  MlInsightsState,
+  MlPdpPoint,
+} from '../../lib/ml/insights';
 
 const SIGNAL_KEYS = new Set(['uavEsNo', 'gdtEsNo', 'gdtRssi']);
 const PREDICTOR_KEYS = ANALYSIS_FIELDS.map((f) => f.key).filter((k) => !SIGNAL_KEYS.has(k));
 
-export type MlFeatureImportance = { feature: string; importanceMean: number; importanceStd: number };
-export type MlPdpPoint = { x: number; y: number };
-export type MlInsightsResult = {
-  sampleCount: number;
-  rSquared: number | null;
-  importances: MlFeatureImportance[];
-  partialDependence: Record<string, MlPdpPoint[]>;
+/**
+ * Correlated predictors are scored as groups (shuffled together). Otherwise
+ * they split credit, e.g. three altitude sources, or the RX/TX elevations
+ * that move together. `satAngle` stays separate from attitude: its own score
+ * reads as "what the roll-adjusted geometry adds beyond raw attitude".
+ */
+export const SATCOM_FEATURE_GROUPS: Record<string, string[]> = {
+  Attitude: ['roll', 'pitch', 'turnRate'],
+  Heading: ['heading'],
+  'Sat geometry': ['satAngle'],
+  Altitude: ['baroAlt', 'gpsAlt', 'altitude'],
+  'Antenna pointing': ['antRxElev', 'antTxElev', 'antMechAzimuth'],
 };
 
-export type MlInsightsState =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'error'; message: string }
-  | { status: 'ready'; result: MlInsightsResult };
+/** Angles in degrees: 359° and 0° are neighbours (expanded to sin/cos server-side). */
+export const SATCOM_CIRCULAR_FEATURES: Record<string, number> = { heading: 360, antMechAzimuth: 360 };
 
 /**
- * POSTs the concatenated flight-dynamics columns + the selected signal to the
- * ML backend's insights endpoint (backend/ml) and returns a ranked,
- * model-backed explanation of what drives that signal — the multivariate
- * counterpart to InsightsCards.tsx's single hard-coded "roll vs. signal"
- * heuristic.
+ * Sends the flight-dynamics columns and the selected signal to the ML
+ * backend's insights endpoint (backend/ml). It returns a ranked, model-backed
+ * explanation of what drives that signal: the multivariate counterpart to
+ * InsightsCards.tsx's single hard-coded "roll vs. signal" heuristic.
  *
- * Only fetches while `enabled` (the "ML insights (beta)" toggle) is on, so
- * the classical heuristic cards keep working with zero network dependency
- * by default.
+ * Rows are block-sampled and tagged with their flight (src/lib/ml/insights.ts),
+ * so large files stay under the proxy's body limit and the fit is scored
+ * across flights.
+ *
+ * Fetches only while `enabled` (the "ML insights (beta)" toggle) is on, so
+ * by default the classical heuristic cards work with no network dependency.
  */
 export function useMlInsights(
   aircraftList: AircraftDataset[],
   signalKey: 'uavEsNo' | 'gdtEsNo' | 'gdtRssi',
   enabled: boolean,
 ): MlInsightsState {
-  const [state, setState] = useState<MlInsightsState>({ status: 'idle' });
-  const reqIdRef = useRef(0);
-
-  useEffect(() => {
-    if (!enabled || aircraftList.length === 0) {
-      setState({ status: 'idle' });
-      return;
-    }
-
-    const reqId = ++reqIdRef.current;
-    const controller = new AbortController();
-    setState({ status: 'loading' });
-
-    const features: Record<string, number[]> = {};
-    for (const key of PREDICTOR_KEYS) {
-      const field = ANALYSIS_FIELDS.find((f) => f.key === key)!;
-      // JSON.stringify already turns NaN/Infinity into `null` (JS spec behavior),
-      // matching what the backend's `to_float_array` expects for missing values.
-      features[key] = Array.from(concatFinite(aircraftList.map((a) => field.get(a))));
-    }
+  const request = useMemo(() => {
+    if (!enabled || aircraftList.length === 0) return null;
     const signalField = ANALYSIS_FIELDS.find((f) => f.key === signalKey)!;
-    const target = Array.from(concatFinite(aircraftList.map((a) => signalField.get(a))));
-
-    fetch('/mlapi/satcom/insights', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ features, target }),
-      signal: controller.signal,
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error(`ML backend returned ${res.status}`);
-        return res.json() as Promise<MlInsightsResult>;
-      })
-      .then((result) => {
-        if (reqIdRef.current !== reqId) return; // superseded by a newer request
-        setState({ status: 'ready', result });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted || reqIdRef.current !== reqId) return;
-        setState({ status: 'error', message: err instanceof Error ? err.message : String(err) });
-      });
-
-    return () => controller.abort();
+    const flights = aircraftList.map((a) => {
+      const features: Record<string, Float32Array | Float64Array> = {};
+      for (const key of PREDICTOR_KEYS) {
+        features[key] = ANALYSIS_FIELDS.find((f) => f.key === key)!.get(a);
+      }
+      return { features, target: signalField.get(a) };
+    });
+    return buildInsightsPayload(flights, {
+      featureGroups: SATCOM_FEATURE_GROUPS,
+      circularFeatures: SATCOM_CIRCULAR_FEATURES,
+    });
   }, [aircraftList, signalKey, enabled]);
 
-  return state;
+  return useMlInsightsQuery('/mlapi/satcom/insights', request);
 }

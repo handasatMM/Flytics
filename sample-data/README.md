@@ -42,3 +42,11 @@ left as an extra column, since it isn't part of the app's schema).
   multiple tails — the point of the feature (recurring problem zones, not
   just per-flight dots). One isolated noise blip per tail is scattered well
   away from every hotspot and should *not* join a cluster.
+- **ML insights (beta)** (Analysis → Overview) shows on this file why the
+  ranking is *predictive, not causal*. All three tails fly the same 12
+  minutes (00:00–00:12) over the same hotspots. So without obstructions,
+  **Time of day** ranks first (cross-tail R² ≈ 0.6): in this file it is a
+  stand-in for location, not a cause. The same confound can appear in real
+  data whenever tails share a mission timeline. Tick **Include
+  obstructions** and obstructions dominate (R² ≈ 0.8). They are a symptom of
+  the same link, which is why that toggle is off by default.

@@ -23,18 +23,49 @@ Listens on `http://localhost:8789` by default (override with `PORT`).
 
 ## API
 
-`POST /mlapi/satcom/insights` — body:
+`POST /mlapi/satcom/insights` and `POST /mlapi/supernova/insights` take the
+same body. Both routes share `app/lib/insights_request.py`:
 ```json
-{ "features": { "roll": [1.2, null, ...], "pitch": [...] }, "target": [...] }
+{
+  "features": { "roll": [1.2, null, ...], "heading": [...], "baroAlt": [...] },
+  "target": [...],
+  "groups": [0, 0, 0, 1, 1, ...],
+  "featureGroups": { "Altitude": ["baroAlt", "gpsAlt", "altitude"] },
+  "circularFeatures": { "heading": 360 }
+}
 ```
-Trains a `HistGradientBoostingRegressor` per request, ranks the given feature
-columns by permutation importance against the target signal, and returns
-partial-dependence curves for the top 4. `null` entries are treated as
-missing (rows with any missing value are dropped before fitting). Returns
-`404`-free — an all-`null`/too-small dataset comes back with
-`sampleCount < 30` and empty `importances`/`partialDependence` rather than an
-error, so the frontend can render an "not enough data" state instead of a
-failure state.
+Only `features` and `target` are required.
+
+- `groups` is a flight id per row.
+- `featureGroups` lists columns that should be scored together.
+- `circularFeatures` lists angle-like columns and their period (360 for
+  degrees, 24 for hours). They are expanded to sin/cos internally and
+  reported as one feature on the original scale.
+
+The route trains a `HistGradientBoostingRegressor` and returns:
+
+- `rSquared`: the primary held-out score. When `groups` has at least two
+  flights it is cross-flight (`evaluation: "crossFlight"`, GroupKFold, so a
+  flight is never in both train and test, with per-fold scores in
+  `rSquaredCrossFlightFolds`). Otherwise it is blocked k-fold
+  (`evaluation: "blocked"`, contiguous test blocks with a purge gap).
+  `rSquaredBlocked` is always reported as well.
+- `groupImportances`: grouped permutation importance on the held-out folds.
+  All columns of a group are shuffled with one shared permutation, so
+  correlated columns don't split credit. `importances` gives the same scores
+  per feature.
+- `partialDependence`: curves for the lead feature of each of the top 4
+  groups.
+- `droppedFeatures`: columns present in fewer than 5% of rows. Missing
+  values are otherwise left to the model, which handles NaN natively. Only
+  rows with a missing target are dropped, so one unmapped column no longer
+  empties the dataset.
+
+The frontend caps a request at 100k rows, sampled in contiguous blocks, and
+each fold trains on at most 40k rows. A full request costs about the same
+as the old single-split version: roughly 15-20 s on one CPU at the cap.
+Fewer than 30 usable rows returns `sampleCount < 30` and empty results
+rather than an error.
 
 `POST /mlapi/supernova/obstruction-clusters` — body:
 ```json
@@ -47,4 +78,11 @@ are sent in this one request — there's no persistence layer, so this is
 "recurring across what's currently loaded," not "recurring across the
 fleet's full history."
 
-`GET /health` — `{ "ok": true }`.
+`GET /health` returns `{ "ok": true }`.
+
+## Tests
+
+```
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
