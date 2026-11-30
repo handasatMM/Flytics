@@ -89,12 +89,45 @@ function* lines(text: string): Generator<string> {
   for (const [line] of linesWithEnd(text)) yield line;
 }
 
+/** A record longer than this is not a wrapped log line but runaway joining. */
+const MAX_RECORD_CHARS = 20_000;
+
+/**
+ * Log records, with the offset just past each. Some copies of the terminal
+ * log are hard-wrapped at a fixed width (hagav_hisky_180526_log: one record
+ * over four lines, cut wherever the width ran out, even mid-name), so a line
+ * that does not start with a date-time continues the record before it and is
+ * joined back on exactly as it was cut — no separator added.
+ */
+function* recordsWithEnd(text: string): Generator<[string, number]> {
+  let pending: string | null = null;
+  let pendingEnd = 0;
+  for (const [line, end] of linesWithEnd(text)) {
+    // Blank lines (e.g. from \r\r\n endings) neither start nor cut a record.
+    if (line.replace(INVISIBLE, '').trim() === '') continue;
+    if (LINE_TS.test(line.replace(INVISIBLE, ''))) {
+      if (pending !== null) yield [pending, pendingEnd];
+      pending = line;
+    } else if (pending !== null && pending.length < MAX_RECORD_CHARS) {
+      pending += line;
+    } else {
+      // Text before the first date-time: nothing to join it to.
+      if (pending !== null) yield [pending, pendingEnd];
+      pending = null;
+      yield [line, end];
+      continue;
+    }
+    pendingEnd = end;
+  }
+  if (pending !== null) yield [pending, pendingEnd];
+}
+
 /** How often, at most, a long read reports its progress. */
 const PROGRESS_MS = 50;
 
 /** True when the text holds telemetry lines, wherever they first appear. */
 export function hasTelemetryLines(text: string): boolean {
-  for (const line of lines(text)) if (telemetryPairs(line)) return true;
+  for (const [line] of recordsWithEnd(text)) if (telemetryPairs(line)) return true;
   return false;
 }
 
@@ -151,7 +184,7 @@ export function parseTelemetryLog(
   let lastReport = Date.now();
   let lineNo = 0;
 
-  for (const [line, end] of linesWithEnd(text)) {
+  for (const [line, end] of recordsWithEnd(text)) {
     if (onProgress && (++lineNo & 255) === 0) {
       const now = Date.now();
       if (now - lastReport >= PROGRESS_MS) { lastReport = now; onProgress(end / text.length, rows.length); }
