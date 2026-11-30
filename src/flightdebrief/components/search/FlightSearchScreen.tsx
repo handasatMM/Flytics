@@ -11,15 +11,21 @@ import { PLATFORM_LABELS, type PlatformType } from '../../lib/types';
 import { ManagerButton } from '../../../access/ManagerButton';
 import { enterModule } from '../../../access/api';
 import { useUsablePlatforms } from '../../../lib/auth';
+// Imported, not served from public/: the build gives each a content-hashed
+// name, so a changed picture reaches browsers that cached the old one.
+import kokhavImg from '../../assets/platforms/cokhav.png';
+import shovalImg from '../../assets/platforms/shoval.png';
+import zeekImg from '../../assets/platforms/zeek.png';
+import saharonImg from '../../assets/platforms/sahron.svg';
 
 // Partial, not a full Record: כוכב/זיק have no data source configured yet (a
 // separate, not-yet-done task) — omitting them here just means they never
 // render as a platform button on this screen.
 const PLATFORM_IMAGES: Partial<Record<PlatformType, string>> = {
-  kokhav: '/cokhav.png',
-  shoval: '/shoval.png',
-  zeek: '/zeek.png',
-  saharon: '/sahron.svg',
+  kokhav: kokhavImg,
+  shoval: shovalImg,
+  zeek: zeekImg,
+  saharon: saharonImg,
 };
 
 /** שובל (DB search) and סהרון (CSV upload) have real data paths today. The

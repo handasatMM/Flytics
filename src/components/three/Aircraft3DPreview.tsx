@@ -6,6 +6,7 @@ import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { useAircraftStore, getAircraftWindowBounds } from '../../features/aircraft/store';
 import { lerpPosition, sampleAngle, sampleScalar } from '../../lib/math/interpolate';
+import { MAX_INTERP_GAP_SEC } from '../../features/simulation/dataGaps';
 import { geoLinkUnitEnu } from '../../lib/math/satellite';
 import { vec3 } from 'gl-matrix';
 
@@ -135,7 +136,7 @@ export function Aircraft3DPreview({ aircraftId }: Props) {
             plane.group.visible = false;
           } else {
             plane.group.visible = true;
-            const { i, alpha } = lerpPosition(a.raw.timeSec, t);
+            const { i, alpha } = lerpPosition(a.raw.timeSec, t, MAX_INTERP_GAP_SEC);
             const heading = sampleAngle(a.raw.heading, i, alpha);
             const pitch = sampleScalar(a.raw.pitch, i, alpha);
             const roll = sampleScalar(a.raw.roll, i, alpha);
@@ -607,7 +608,7 @@ function updateSatelliteArrow(arrow: ArrowHandles, aircraftId: string | null) {
     hideSatelliteArrow(arrow);
     return;
   }
-  const { i, alpha } = lerpPosition(a.raw.timeSec, t);
+  const { i, alpha } = lerpPosition(a.raw.timeSec, t, MAX_INTERP_GAP_SEC);
   const lat = sampleScalar(a.raw.lat, i, alpha);
   const lon = sampleScalar(a.raw.lon, i, alpha);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {

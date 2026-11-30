@@ -986,6 +986,91 @@ select {
   color: #4ade80
 }
 
+/* Telemetry panel: the values shown are the last row before a gap. */
+.tg-stale {
+  color: #fbbf24;
+  font-weight: 500
+}
+
+/* Satcom: the card shown over the map while a file loads. */
+.satcom-loading-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(8, 12, 20, 0.55)
+}
+
+.satcom-loading-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  width: min(360px, 100%);
+  padding: 1.5rem 1.75rem;
+  background: #141c28;
+  border: 1px solid #263244;
+  border-radius: 0.75rem;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  color: #e2e8f0
+}
+
+.satcom-loading-title {
+  font-size: 1rem;
+  font-weight: 600
+}
+
+.satcom-loading-file {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: #94a3b8
+}
+
+.satcom-loading-bar {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #1f2a3a
+}
+
+.satcom-loading-fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: #1e88e5;
+  transition: width 0.15s linear
+}
+
+.satcom-loading-bar.indeterminate .satcom-loading-fill {
+  position: absolute;
+  width: 35%;
+  animation: satcom-loading-slide 1.2s ease-in-out infinite
+}
+
+@keyframes satcom-loading-slide {
+  from { right: -35% }
+  to { right: 100% }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .satcom-loading-bar.indeterminate .satcom-loading-fill { animation: none; width: 100%; opacity: 0.5 }
+}
+
+.satcom-loading-detail {
+  min-height: 1.1em;
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums
+}
+
 .progress.error {
   color: #f87171
 }
@@ -1133,6 +1218,27 @@ select {
 .icon-btn.play.on {
   background: #1e88e5;
   border-color: #1e88e5
+}
+
+.playback-toolbar-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  color: #e2e8f0;
+  min-width: 9.5rem;
+  text-align: center;
+  white-space: nowrap
+}
+
+.playback-toolbar-scrub {
+  flex: 1;
+  min-width: 6rem;
+  accent-color: #3498db
+}
+
+.playback-filter-row {
+  padding: 0;
+  background: none;
+  border: 0
 }
 
 .playback-toolbar-label {
@@ -7210,4 +7316,39 @@ td.sahron-num {
   font-size: 0.85rem;
   cursor: pointer;
   text-decoration: underline;
+}
+
+/* Satcom upload: an import error stays on screen, under the top bar, until closed. */
+.upload-error-banner {
+  position: fixed;
+  top: 4.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1200;
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  width: min(44rem, calc(100vw - 2rem));
+  padding: 0.75rem 1rem;
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  border-radius: 0.5rem;
+  background: #2a1517;
+  color: #fecaca;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.upload-error-banner > div { flex: 1 }
+
+.upload-error-close {
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+  padding: 0 0.25rem;
 }

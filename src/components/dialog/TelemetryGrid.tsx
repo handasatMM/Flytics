@@ -1,6 +1,7 @@
 import type { LiveSample } from '../../features/simulation/useLiveSample';
 import { antennaElevationColor, esNoColor, rollColor, COLORS } from '../../lib/colors';
 import { formatTimestamp } from '../../lib/geo/time';
+import { MAX_INTERP_GAP_SEC } from '../../features/simulation/dataGaps';
 
 type Props = { sample: LiveSample | null };
 
@@ -59,7 +60,16 @@ export function TelemetryGrid({ sample }: Props) {
       )}
 
       <div className="telemetry-grid">
-        <Row label="Timestamp" value={formatTimestamp(sample.t)} />
+        {sample.t - sample.rowT > MAX_INTERP_GAP_SEC ? (
+          // Inside a gap in the data: what is shown is the last row recorded,
+          // so it carries that row's own time, not the playback clock.
+          <Row label="Timestamp">
+            {formatTimestamp(sample.rowT)}
+            <span className="tg-stale"> · אין נתונים מאז</span>
+          </Row>
+        ) : (
+          <Row label="Timestamp" value={formatTimestamp(sample.t)} />
+        )}
         <Row label="Latitude" value={`${fmt(sample.lat, 5)}°`} />
         <Row label="Longitude" value={`${fmt(sample.lon, 5)}°`} />
         {hasGps && <Row label="GPS altitude" value={`${fmt(sample.gpsAlt, 0)} ft`} />}

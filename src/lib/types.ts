@@ -86,14 +86,22 @@ export type AircraftDataset = {
   meta: AircraftDatasetMeta;
 };
 
-export type ImportProgress =
+export type ImportProgress = (
   | { kind: 'idle' }
   | { kind: 'reading'; fileName: string }
+  /** A terminal log being read line by line: `fraction` of the text done. */
+  | { kind: 'reading_log'; fileName: string; fraction: number; rows: number }
   | { kind: 'profiling'; fileName: string }
   | { kind: 'awaiting_mapping'; fileName: string }
   | { kind: 'parsing'; fileName: string; rows: number; bytesRead: number; totalBytes: number }
   | { kind: 'validating'; fileName: string }
-  | { kind: 'deriving'; fileName: string }
+  /** Building aircraft `step` of `steps` (one per terminal in a multi-aircraft file). */
+  | { kind: 'deriving'; fileName: string; step?: number; steps?: number }
   | { kind: 'done'; fileName: string; aircraftId: string }
   | { kind: 'cancelled'; fileName: string }
-  | { kind: 'error'; fileName: string; message: string };
+  | { kind: 'error'; fileName: string; message: string }
+) & {
+  /** Overall 0–100, when the import can tell (a log can; a CSV's parse
+   * does not report its position). Absent means "working, amount unknown". */
+  percent?: number;
+};

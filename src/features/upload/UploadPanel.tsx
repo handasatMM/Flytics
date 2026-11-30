@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { LogoLoader } from '../../components/LogoLoader';
 import { startImport } from './importer';
 import type { ImportProgress } from '../../lib/types';
 import { SchemaMappingDialog } from './SchemaMappingDialog';
@@ -36,7 +38,8 @@ export function UploadPanel({ platform, initialFiles }: { platform: SatcomPlatfo
         // progress already emitted the error
       }
     }
-    setTimeout(() => setProgress({ kind: 'idle' }), 1500);
+    // A success clears itself; an error stays until it is read and closed.
+    setTimeout(() => setProgress((p) => (p.kind === 'error' ? p : { kind: 'idle' })), 1500);
   }, [platform.format]);
 
   // Files dropped on the platform screen are imported as soon as this mounts —
@@ -70,7 +73,7 @@ export function UploadPanel({ platform, initialFiles }: { platform: SatcomPlatfo
           <input type="file" accept=".csv,.xlsx,.xls,.xlsm,.log,.txt" multiple onChange={onInput} style={{ display: 'none' }} />
           Upload CSV/Excel/Log
         </label>
-        <ProgressView progress={progress} />
+        <ProgressView progress={progress} onDismiss={() => setProgress({ kind: 'idle' })} />
       </div>
 
       {mappingReq && (
@@ -94,10 +97,18 @@ export function UploadPanel({ platform, initialFiles }: { platform: SatcomPlatfo
   );
 }
 
-function ProgressView({ progress }: { progress: ImportProgress }) {
+function ProgressView({ progress, onDismiss }: { progress: ImportProgress; onDismiss: () => void }) {
   if (progress.kind === 'idle') return null;
   if (progress.kind === 'error') {
-    return <span className="progress error" title={progress.message}>⚠ {progress.fileName}: {progress.message}</span>;
+    return (
+      <div className="upload-error-banner" role="alert" dir="auto">
+        <div>
+          <strong dir="ltr">{progress.fileName}</strong>
+          <div>{progress.message}</div>
+        </div>
+        <button type="button" className="upload-error-close" onClick={onDismiss} aria-label="סגירה">✕</button>
+      </div>
+    );
   }
   if (progress.kind === 'done') {
     return <span className="progress ok">✓ {progress.fileName} loaded</span>;
@@ -105,19 +116,60 @@ function ProgressView({ progress }: { progress: ImportProgress }) {
   if (progress.kind === 'cancelled') {
     return <span className="progress">✕ {progress.fileName} cancelled</span>;
   }
-  if (progress.kind === 'parsing') {
-    const pct = progress.totalBytes
-      ? Math.min(100, Math.round((progress.bytesRead / progress.totalBytes) * 100))
-      : null;
-    return (
-      <span className="progress">
-        Parsing {progress.fileName} — {progress.rows.toLocaleString()} rows
-        {pct != null ? ` · ${pct}%` : ''}
-      </span>
-    );
-  }
   if (progress.kind === 'awaiting_mapping') {
     return <span className="progress">Waiting for column mapping…</span>;
   }
-  return <span className="progress">{progress.kind}… {progress.fileName}</span>;
+  return <LoadingOverlay progress={progress} />;
+}
+
+/** What each stage of an import is doing, in the words shown to the user. */
+const STAGE_TITLE: Record<string, string> = {
+  reading: 'קורא את הקובץ',
+  reading_log: 'קורא את קובץ הלוג',
+  profiling: 'מזהה את השדות',
+  parsing: 'ממיר לנתונים',
+  validating: 'בודק את הנתונים',
+  deriving: 'בונה מסלולים',
+};
+
+/**
+ * A card over the map while a file loads. The bar is filled only by what the
+ * import measures (a log reports how far through its lines it is); when the
+ * amount is unknown — a CSV — the bar runs without a number rather than
+ * showing a made-up one.
+ */
+function LoadingOverlay({ progress }: { progress: ImportProgress }) {
+  if (!('fileName' in progress)) return null;
+  const percent = progress.percent;
+  let detail = '';
+  if (progress.kind === 'reading_log') detail = `${progress.rows.toLocaleString()} שורות טלמטריה`;
+  else if (progress.kind === 'parsing') detail = `${progress.rows.toLocaleString()} שורות`;
+  else if (progress.kind === 'deriving' && progress.steps && progress.steps > 1) {
+    detail = `מטוס ${progress.step} מתוך ${progress.steps}`;
+  }
+
+  return createPortal(
+    <div className="satcom-loading-backdrop" dir="rtl">
+      <div className="satcom-loading-card">
+        <LogoLoader size={56} />
+        <span className="satcom-loading-title">{STAGE_TITLE[progress.kind] ?? 'טוען'}</span>
+        <span className="satcom-loading-file" dir="ltr">{progress.fileName}</span>
+        <div
+          className={`satcom-loading-bar ${percent == null ? 'indeterminate' : ''}`}
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+        >
+          <div className="satcom-loading-fill" style={percent == null ? undefined : { width: `${percent}%` }} />
+        </div>
+        <span className="satcom-loading-detail">
+          {percent != null && <strong>{percent}%</strong>}
+          {percent != null && detail && ' · '}
+          {detail}
+        </span>
+      </div>
+    </div>,
+    document.body,
+  );
 }

@@ -2,6 +2,7 @@ import L from 'leaflet';
 import { useEffect, useRef } from 'react';
 import { useAircraftStore, getAircraftWindowBounds } from '../../features/aircraft/store';
 import { lerpPosition, sampleAngle, sampleScalar } from '../../lib/math/interpolate';
+import { MAX_INTERP_GAP_SEC } from '../../features/simulation/dataGaps';
 
 type Props = {
   map: L.Map;
@@ -64,7 +65,7 @@ export function AircraftLayer({ map, aircraftId }: Props) {
         if (elapsed < wStart || elapsed > wEnd) {
           if (el) el.style.display = 'none';
         } else {
-          const { i, alpha } = lerpPosition(a.raw.timeSec, t);
+          const { i, alpha } = lerpPosition(a.raw.timeSec, t, MAX_INTERP_GAP_SEC);
           const lat = sampleScalar(a.raw.lat, i, alpha);
           const lon = sampleScalar(a.raw.lon, i, alpha);
           if (Number.isFinite(lat) && Number.isFinite(lon)) {

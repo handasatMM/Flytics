@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAircraftStore, getAircraftWindowBounds } from '../aircraft/store';
 import { lerpPosition, sampleAngle, sampleScalar } from '../../lib/math/interpolate';
+import { MAX_INTERP_GAP_SEC } from './dataGaps';
 
 export type LiveExtraValue =
   | { kind: 'numeric'; label: string; value: number }
@@ -8,6 +9,9 @@ export type LiveExtraValue =
 
 export type LiveSample = {
   t: number;
+  /** Timestamp of the row shown (the one at or before `t`). Inside a gap in
+   * the data it is older than `t`: those values are the last ones recorded. */
+  rowT: number;
   i: number;
   lat: number;
   lon: number;
@@ -62,7 +66,7 @@ export function useLiveSample(aircraftId: string | null, hz = 15): LiveSample | 
           // "In range" reflects this flight's own time filter, not just its full duration.
           const [wStart, wEnd] = getAircraftWindowBounds(aircraftId, t1 - t0);
           const inRange = elapsed >= wStart && elapsed <= wEnd;
-          const { i, alpha } = lerpPosition(a.raw.timeSec, t);
+          const { i, alpha } = lerpPosition(a.raw.timeSec, t, MAX_INTERP_GAP_SEC);
 
           // Sample extras at the same interpolation index
           const extras: Record<string, LiveExtraValue> = {};
@@ -84,6 +88,7 @@ export function useLiveSample(aircraftId: string | null, hz = 15): LiveSample | 
 
           setSample({
             t,
+            rowT: a.raw.timeSec[i] ?? t,
             i,
             lat: sampleScalar(a.raw.lat, i, alpha),
             lon: sampleScalar(a.raw.lon, i, alpha),

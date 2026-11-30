@@ -32,6 +32,9 @@ export function findIndexAtOrBefore(timeSec: Float64Array, t: number): number {
 export function lerpPosition(
   timeSec: Float64Array,
   t: number,
+  /** Rows further apart than this are not blended: inside such a gap the
+   * last row before it holds until the next one. Default: always blend. */
+  maxGapSec = Infinity,
 ): { i: number; alpha: number } {
   if (timeSec.length === 0) return { i: 0, alpha: 0 };
   const i = findIndexAtOrBefore(timeSec, t);
@@ -40,6 +43,7 @@ export function lerpPosition(
   const t0 = timeSec[i];
   const t1 = timeSec[i + 1];
   if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 === t0) return { i, alpha: 0 };
+  if (t1 - t0 > maxGapSec) return { i, alpha: 0 };
   const a = (t - t0) / (t1 - t0);
   if (!Number.isFinite(a)) return { i, alpha: 0 };
   const alpha = a < 0 ? 0 : a > 1 ? 1 : a;

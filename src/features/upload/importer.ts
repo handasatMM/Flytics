@@ -4,7 +4,7 @@ import { rollAdjustedSatAngleDeg } from '../../lib/math/satellite';
 import { shortestAngleDiffDeg } from '../../lib/math/interpolate';
 import { computeBbox } from '../../lib/geo/distance';
 import { sanitizeMonotonicTimeSec } from '../../lib/geo/time';
-import { profileDataset, proposeMapping, type ColumnProfile, type AutoMapProposal } from '../../lib/schema';
+import { profileDataset, proposeMapping, missingRequired, type ColumnProfile, type AutoMapProposal } from '../../lib/schema';
 import type { ConfirmedMapping } from '../../lib/schema';
 import type { CsvTextEncoding } from '../../lib/csv/encoding';
 
@@ -48,6 +48,33 @@ const CORE_ROLE_STORAGE: Record<string, 'Float64' | 'Float32' | 'string' | 'Time
   tailId: 'string',
 };
 
+/**
+ * The mapping for a terminal log, made without asking: each field goes to the
+ * role auto-mapping found for it, the rest are kept as extras — what the
+ * column window would have proposed. A message (Hebrew, for the user) when a
+ * field the map needs is not in the log, naming the fields that are.
+ */
+function logMapping(
+  headers: string[], profiles: ColumnProfile[], proposals: AutoMapProposal[], multiTail: boolean,
+): ConfirmedMapping | string {
+  const missing = missingRequired(proposals).map((r) => r.label);
+  if (multiTail && !proposals.some((p) => p.roleId === 'tailId')) missing.push('Terminal_Long_ID');
+  if (missing.length > 0) {
+    // The field list is left-to-right inside a Hebrew message: isolate it.
+    return `קובץ הלוג נקרא, אבל חסרים בו השדות: ${missing.join(', ')}.\n`
+      + `השדות שנמצאו בלוג:\n⁦${headers.join(', ')}⁩`;
+  }
+  const roleByColumn: Record<string, string> = {};
+  const extras: ConfirmedMapping['extras'] = [];
+  for (const col of headers) {
+    const roleId = proposals.find((p) => p.column === col)?.roleId;
+    if (roleId) { roleByColumn[col] = roleId; continue; }
+    const t = profiles.find((p) => p.name === col)?.inferredType;
+    extras.push({ column: col, storage: t === 'numeric' || t === 'angle_deg' ? 'Float64' : 'string', label: col });
+  }
+  return { roleByColumn, extras };
+}
+
 export function startImport(
   file: File,
   labelHint: string,
@@ -66,25 +93,51 @@ export function startImport(
     let confirmedForMeta: ConfirmedMapping | null = null;
     let workerActive = true;
     const stopWorker = () => { if (workerActive) { worker.terminate(); workerActive = false; } };
+    // A log reports where it is, so its import carries an overall percentage:
+    // reading the lines is nearly all the work (up to 80%), the rest is quick.
+    let isLog = false;
+    const emit = (p: ImportProgress, logPercent: number) =>
+      onProgress(isLog ? { ...p, percent: Math.round(logPercent) } : p);
 
     onProgress({ kind: 'reading', fileName: file.name });
 
     worker.onmessage = async (ev: MessageEvent) => {
       const msg = ev.data;
 
-      if (msg.type === 'profile_done') {
-        onProgress({ kind: 'profiling', fileName: file.name });
+      if (msg.type === 'log_progress') {
+        isLog = true;
+        emit(
+          { kind: 'reading_log', fileName: file.name, fraction: msg.fraction, rows: msg.rows },
+          2 + 78 * msg.fraction,
+        );
+      } else if (msg.type === 'profile_done') {
+        if (msg.isLog) isLog = true;
+        emit({ kind: 'profiling', fileName: file.name }, 82);
         const profiles = profileDataset(msg.sampleRows, msg.headers);
         const proposals = proposeMapping(profiles);
 
-        onProgress({ kind: 'awaiting_mapping', fileName: file.name });
-        const confirmed = await resolveMapping({
-          fileName: file.name,
-          headers: msg.headers,
-          profiles,
-          proposals,
-          sampleRows: msg.sampleRows,
-        });
+        let confirmed: ConfirmedMapping | null;
+        if (msg.isLog) {
+          // A terminal log always carries the same named fields: map them
+          // here. The column window is for tables whose headers vary.
+          const auto = logMapping(msg.headers, profiles, proposals, !!options?.multiTail);
+          if (typeof auto === 'string') {
+            onProgress({ kind: 'error', fileName: file.name, message: auto });
+            stopWorker();
+            reject(new Error(auto));
+            return;
+          }
+          confirmed = auto;
+        } else {
+          onProgress({ kind: 'awaiting_mapping', fileName: file.name });
+          confirmed = await resolveMapping({
+            fileName: file.name,
+            headers: msg.headers,
+            profiles,
+            proposals,
+            sampleRows: msg.sampleRows,
+          });
+        }
 
         if (!confirmed) {
           onProgress({ kind: 'cancelled', fileName: file.name });
@@ -119,12 +172,13 @@ export function startImport(
           encoding,
         });
       } else if (msg.type === 'progress') {
-        onProgress({
+        emit({
           kind: 'parsing', fileName: file.name,
           rows: msg.rows, bytesRead: msg.bytesRead, totalBytes: msg.totalBytes,
-        });
+        }, 86);
       } else if (msg.type === 'done') {
-        onProgress({ kind: 'validating', fileName: file.name });
+        emit({ kind: 'validating', fileName: file.name }, 90);
+        await nextPaint();
         try {
           const raw = assembleRawColumns(msg.coreColumns, msg.extras);
           if (raw.timeSec.length === 0) throw new Error('No rows parsed.');
@@ -139,7 +193,7 @@ export function startImport(
               throw new Error('Invalid timestamps — check the Time column mapping and CSV number format.');
             }
           }
-          finishWithGroups(groups);
+          await finishWithGroups(groups);
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
           onProgress({ kind: 'error', fileName: file.name, message });
@@ -161,14 +215,18 @@ export function startImport(
 
     worker.postMessage({ type: 'profile', file, id, sampleRows: SAMPLE_ROWS, encoding });
 
-    function finishWithGroups(groups: { tail: string | null; raw: RawColumns }[]) {
-      onProgress({ kind: 'deriving', fileName: file.name });
-      const ids = groups.map((g) => {
+    async function finishWithGroups(groups: { tail: string | null; raw: RawColumns }[]) {
+      const ids: string[] = [];
+      for (let i = 0; i < groups.length; i++) {
+        const g = groups[i]!;
+        emit({ kind: 'deriving', fileName: file.name, step: i + 1, steps: groups.length }, 92 + (8 * i) / groups.length);
+        // Each aircraft is built on the main thread: let the bar paint first.
+        await nextPaint();
         const datasetId = groups.length === 1 ? id : crypto.randomUUID();
         addDataset(datasetId, g.raw, g.tail ?? (labelHint || file.name.replace(/\.[^.]+$/, '')));
-        return datasetId;
-      });
-      onProgress({ kind: 'done', fileName: file.name, aircraftId: ids[0] });
+        ids.push(datasetId);
+      }
+      emit({ kind: 'done', fileName: file.name, aircraftId: ids[0]! }, 100);
       stopWorker();
       resolve(ids);
     }
@@ -201,6 +259,12 @@ export function startImport(
       store.addAircraft(dataset);
     }
   });
+}
+
+/** Resolves after the browser has had a chance to paint (progress updates
+ * made before synchronous main-thread work would otherwise never show). */
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 }
 
 /**

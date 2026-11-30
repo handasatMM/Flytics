@@ -2,6 +2,7 @@ import L from 'leaflet';
 import { useEffect, useRef } from 'react';
 import { useAircraftStore, getAircraftWindowBounds } from '../../features/aircraft/store';
 import { findIndexAtOrBefore } from '../../lib/math/interpolate';
+import { gapBreaks } from '../../features/simulation/dataGaps';
 
 type Props = { map: L.Map; aircraftId: string };
 
@@ -43,12 +44,12 @@ export function TrajectoryLayer({ map, aircraftId }: Props) {
         past.setStyle({ color: a.color });
         future.setStyle({ color: a.color });
         const cutIdx = findIndexAtOrBefore(a.raw.timeSec, t0 + elapsed);
-        const latLngs = decimate(a.raw.lat, a.raw.lon, cutIdx < 0 ? 0 : cutIdx);
-        past.setLatLngs(latLngs);
+        const breaks = gapBreaks(a.raw.timeSec);
+        const n = a.raw.timeSec.length;
+        past.setLatLngs(decimate(a.raw.lat, a.raw.lon, breaks, 0, cutIdx < 0 ? 0 : cutIdx, n));
         // Future preview: downsample more aggressively (performance; PRD §11).
-        if (cutIdx >= 0 && cutIdx < a.raw.timeSec.length - 1) {
-          const f = decimate(a.raw.lat, a.raw.lon, cutIdx, a.raw.timeSec.length - 1, 4);
-          future.setLatLngs(f);
+        if (cutIdx >= 0 && cutIdx < n - 1) {
+          future.setLatLngs(decimate(a.raw.lat, a.raw.lon, breaks, cutIdx, n - 1, n, 4));
         } else {
           future.setLatLngs([]);
         }
@@ -68,26 +69,34 @@ export function TrajectoryLayer({ map, aircraftId }: Props) {
 }
 
 /**
- * Lightweight stride-based decimation. For a 400 MB file with ~4M rows at 1 Hz,
- * rendering every single vertex in Leaflet would be ~100 MB of DOM overhead.
- * Stride is chosen so we draw at most ~5000 points in the past trail.
+ * Lightweight stride-based decimation of rows `from`..`upto`. For a 400 MB
+ * file with ~4M rows at 1 Hz, rendering every single vertex in Leaflet would
+ * be ~100 MB of DOM overhead, so at most ~5000 points are drawn (`n` rows in
+ * all). The result is one line per stretch of data: nothing is drawn across
+ * a gap (see dataGaps.ts), and each stretch keeps its own first and last row.
  */
 function decimate(
-  lat: Float64Array, lon: Float64Array,
-  upto: number, end: number = upto, extraStride = 1,
-): L.LatLngExpression[] {
-  if (upto < 1) return [];
-  const target = 5000;
-  const span = Math.max(1, end - 0);
-  const stride = Math.max(1, Math.ceil(span / target)) * extraStride;
-  const out: [number, number][] = [];
-  for (let i = 0; i <= upto; i += stride) {
-    if (Number.isFinite(lat[i]) && Number.isFinite(lon[i])) out.push([lat[i], lon[i]]);
+  lat: Float64Array, lon: Float64Array, breaks: Int32Array,
+  from: number, upto: number, n: number, extraStride = 1,
+): L.LatLngExpression[][] {
+  if (upto - from < 1) return [];
+  const stride = Math.max(1, Math.ceil(n / 5000)) * extraStride;
+  const lines: [number, number][][] = [];
+  const add = (line: [number, number][], i: number) => {
+    if (Number.isFinite(lat[i]) && Number.isFinite(lon[i])) line.push([lat[i], lon[i]]);
+  };
+  // The stretch `from` sits in, then every later one up to `upto`.
+  let b = 0;
+  while (b < breaks.length && breaks[b] <= from) b++;
+  let start = from;
+  while (start <= upto) {
+    const end = Math.min(upto, (b < breaks.length ? breaks[b] : n) - 1);
+    const line: [number, number][] = [];
+    for (let i = start; i < end; i += stride) add(line, i);
+    add(line, end);
+    if (line.length >= 2) lines.push(line);
+    start = end + 1;
+    b++;
   }
-  // Always include the endpoint for visual continuity.
-  if (upto >= 0 && Number.isFinite(lat[upto]) && Number.isFinite(lon[upto])) {
-    const last = out[out.length - 1];
-    if (!last || last[0] !== lat[upto]) out.push([lat[upto], lon[upto]]);
-  }
-  return out as L.LatLngExpression[];
+  return lines as L.LatLngExpression[][];
 }

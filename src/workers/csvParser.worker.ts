@@ -4,7 +4,7 @@ import { parseDsvToObjects, type CsvObjectRow, type CsvTable } from '../lib/csv/
 import { parseTsToSeconds } from '../lib/geo/time';
 import { decodeCsvToString, type CsvTextEncoding } from '../lib/csv/encoding';
 import { parseNumericCell } from '../lib/csv/parseNumber';
-import { looksLikeTelemetryLog, parseTelemetryLog } from '../lib/csv/parseTelemetryLog';
+import { firstLineOf, hasTelemetryLines, looksLikeLogText, parseTelemetryLog } from '../lib/csv/parseTelemetryLog';
 
 /**
  * Two-phase CSV/Excel worker.
@@ -28,7 +28,10 @@ import { looksLikeTelemetryLog, parseTelemetryLog } from '../lib/csv/parseTeleme
  *   not per sheet) — see `parseExcelToTable`.
  *
  * Terminal logs (tcp_server.log and the like):
- *   Recognised by content, not by name, so a rotated `.log.1` works too.
+ *   A text file is a log when it is named like one, opens with a timestamped
+ *   line, or carries telemetry lines — see `readLogTable`. A log is never
+ *   handed to the CSV parser: one with no telemetry in it is an error naming
+ *   its first line, not a mapping dialog full of fragments of log lines.
  *   Only the telemetry lines become rows — see lib/csv/parseTelemetryLog.ts.
  *
  * Phase 1 — 'profile':
@@ -57,6 +60,14 @@ type InMsg = ProfileMsg | ParseMsg;
 const PROGRESS_INTERVAL = 10_000;
 /** First bytes read for column profiling (headers + ~sample rows) without loading entire file. */
 const PROFILE_HEAD_BYTES = 4 * 1024 * 1024;
+
+/**
+ * A log is read whole while profiling (its columns are whatever its lines
+ * carry), so the table is kept for the parse step of the same import instead
+ * of reading and decoding the file a second time. Keyed by import id; taken
+ * out when used.
+ */
+const logTables = new Map<string, CsvTable>();
 
 type Row = Record<string, string>;
 type DsvResult = CsvTable;
@@ -140,6 +151,40 @@ async function parseExcelToTable(file: File): Promise<CsvTable> {
   return out;
 }
 
+function isLogFileName(file: File): boolean {
+  // tcp_server.log, a rotated tcp_server.log.1, or a copy saved as .log.txt
+  return /\.log(\.\d+)?$/i.test(file.name) || /\.log\./i.test(file.name);
+}
+
+/**
+ * The table for a log file, or null when the file is not a log (then it is a
+ * CSV). `headText` is the decoded start of the file; `fullText` is called
+ * only when the whole file is needed and the head is not already all of it.
+ * Throws a message for the user when the file is a log but holds no rows.
+ */
+async function readLogTable(
+  file: File, headText: string, fullText: () => Promise<string>,
+  onProgress?: (fraction: number, rows: number) => void,
+): Promise<CsvTable | null> {
+  if (!isLogFileName(file) && !looksLikeLogText(headText) && !hasTelemetryLines(headText)) return null;
+  onProgress?.(0, 0);
+  // A log's first telemetry line can sit far into the file, and its columns
+  // are whatever its lines carry, so a log is read whole.
+  const text = file.size <= PROFILE_HEAD_BYTES ? headText : await fullText();
+  const table = parseTelemetryLog(text, onProgress);
+  if (table.length > 0) return table;
+  if (hasTelemetryLines(text)) {
+    throw new Error('בכל שורות הטלמטריה בקובץ המיקום הוא 0,0 (אין קליטת GPS) — אין מה להציג על המפה.');
+  }
+  throw new Error(
+    'הקובץ נראה כמו קובץ לוג, אבל לא נמצאו בו שורות טלמטריה '
+    + '(שורה שמתחילה בתאריך ושעה ואחריה שדות "שם: ערך" מופרדים ב-|). '
+    // The quoted line is left-to-right inside a Hebrew message: isolate it.
+    + '\nהשורה הראשונה בקובץ:\n'
+    + `\u2066${firstLineOf(text)}\u2069`,
+  );
+}
+
 function tryHeaderRowOnly(text: string): string[] {
   const rows = parseDsv(text);
   if (rows.columns && rows.columns.length) return rows.columns;
@@ -212,6 +257,9 @@ async function handleProfile(msg: ProfileMsg) {
   try {
     let headers: string[];
     let sampleData: CsvObjectRow[];
+    // A log's fields are fixed, so the importer maps them itself instead of
+    // asking the user in the column window.
+    let isLog = false;
 
     if (isExcelFile(file)) {
       // Binary/zip format — can't byte-slice a "head" the way CSV does, so
@@ -225,16 +273,13 @@ async function handleProfile(msg: ProfileMsg) {
       const headBuf = await file.slice(0, n).arrayBuffer();
       const { text } = decodeCsvToString(headBuf, encoding);
 
-      // A log's first telemetry line can sit far into the file, and its
-      // columns are whatever its lines carry, so a log is read whole.
-      const isLog = looksLikeTelemetryLog(text);
-      const records = isLog
-        ? parseTelemetryLog(decodeCsvToString(await file.arrayBuffer(), encoding).text)
-        : parseDsv(text);
-      if (isLog && records.length === 0) {
-        w.postMessage({ type: 'error', id, message: 'בקובץ הלוג לא נמצאו שורות טלמטריה עם מיקום.' });
-        return;
-      }
+      const logTable = await readLogTable(
+        file, text, async () => decodeCsvToString(await file.arrayBuffer(), encoding).text,
+        (fraction, rows) => w.postMessage({ type: 'log_progress', id, fraction, rows }),
+      );
+      isLog = logTable !== null;
+      if (logTable) logTables.set(id, logTable);
+      const records = logTable ?? parseDsv(text);
       headers = records.columns?.length
         ? records.columns
         : (records[0] ? Object.keys(records[0]!) : tryHeaderRowOnly(text));
@@ -250,7 +295,7 @@ async function handleProfile(msg: ProfileMsg) {
       return;
     }
     w.postMessage({
-      type: 'profile_done', id, headers, sampleRows: sampleData,
+      type: 'profile_done', id, headers, sampleRows: sampleData, isLog,
     });
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
@@ -276,14 +321,19 @@ async function handleParse(msg: ParseMsg) {
 
   try {
     let records: DsvResult;
-    if (isExcelFile(file)) {
+    const cachedLog = logTables.get(id);
+    logTables.delete(id);
+    if (cachedLog) {
+      records = cachedLog;
+      bytesRead = totalBytes;
+    } else if (isExcelFile(file)) {
       records = await parseExcelToTable(file);
       bytesRead = totalBytes;
     } else {
       const buf = await file.arrayBuffer();
       const { text } = decodeCsvToString(buf, encoding);
       bytesRead = totalBytes;
-      records = looksLikeTelemetryLog(text) ? parseTelemetryLog(text) : parseDsv(text);
+      records = await readLogTable(file, text, async () => text) ?? parseDsv(text);
     }
     if (records.length === 0) {
       const message = isExcelFile(file)
