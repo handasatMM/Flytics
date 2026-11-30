@@ -40,7 +40,17 @@ function isoTimestamp(date: string, time: string, frac: string | undefined): str
   return frac ? `${iso}.${frac}` : iso;
 }
 
-function telemetryPairs(line: string): { ts: string; pairs: [string, string][] } | null {
+/**
+ * Characters that are invisible on screen but break matching: control
+ * characters (NUL and friends, not tab), zero-width spaces and joiners,
+ * left-to-right / right-to-left marks and embeddings, word joiner, BOM. A log
+ * copied through a Hebrew editor or another tool can carry them; removed
+ * before a line is read.
+ */
+const INVISIBLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+
+function telemetryPairs(rawLine: string): { ts: string; pairs: [string, string][] } | null {
+  const line = rawLine.replace(INVISIBLE, '');
   const t = LINE_TS.exec(line);
   if (!t) return null;
   const rest = line.slice(t[0].length);
@@ -50,25 +60,29 @@ function telemetryPairs(line: string): { ts: string; pairs: [string, string][] }
   const pairs: [string, string][] = [];
   for (let i = 0; i < parts.length; i++) {
     const p = (i === 0 ? PAIR_AT_END : PAIR_WHOLE).exec(parts[i]!);
-    if (!p) {
-      // A trailing empty segment ("… | ") is not a malformed pair.
-      if (i === parts.length - 1 && parts[i]!.trim() === '') continue;
-      return null;
-    }
-    pairs.push([p[1]!.trim(), p[2]!]);
+    // A segment that is not `Name: value` (a trailing "| ", a status word, a
+    // field name with brackets) is skipped, not a reason to lose the line:
+    // the line still needs MIN_PAIRS good pairs.
+    if (p) pairs.push([p[1]!.trim(), p[2]!]);
   }
   return pairs.length >= MIN_PAIRS ? { ts: isoTimestamp(t[1]!, t[2]!, t[3]), pairs } : null;
 }
 
-/** Each line, with the offset just past it (for progress). */
+/**
+ * Each line, with the offset just past it (for progress). Any line ending
+ * counts: \n, \r\n, a bare \r (some copy tools write only that — then the
+ * whole log used to read as one line and nothing matched), and the Unicode
+ * separators U+0085, U+2028, U+2029.
+ */
 function* linesWithEnd(text: string): Generator<[string, number]> {
+  const END = /\r\n|[\n\r\u0085\u2028\u2029]/g;
   let start = 0;
-  while (start < text.length) {
-    let end = text.indexOf('\n', start);
-    if (end < 0) end = text.length;
-    yield [text.charCodeAt(end - 1) === 13 ? text.slice(start, end - 1) : text.slice(start, end), end];
-    start = end + 1;
+  let m: RegExpExecArray | null;
+  while ((m = END.exec(text)) !== null) {
+    yield [text.slice(start, m.index), m.index + m[0].length];
+    start = m.index + m[0].length;
   }
+  if (start < text.length) yield [text.slice(start), text.length];
 }
 
 function* lines(text: string): Generator<string> {
@@ -91,15 +105,27 @@ export function hasTelemetryLines(text: string): boolean {
  * falling back to CSV when a log has no telemetry lines.
  */
 export function looksLikeLogText(text: string): boolean {
-  return LINE_TS.test(firstLineOf(text));
+  for (const line of lines(text)) {
+    const t = line.replace(INVISIBLE, '').trim();
+    if (t) return LINE_TS.test(t);
+  }
+  return false;
 }
 
-/** The file's first non-empty line, shortened — quoted in error messages so
- * an unrecognised format can be seen and supported. */
+/**
+ * The file's first non-empty line, shortened — quoted in error messages so
+ * an unrecognised format can be seen and supported. Invisible characters are
+ * shown as ⟨U+XXXX⟩ and tabs as ⟨TAB⟩, so a photo of the message shows what
+ * the eye cannot; a line cut short says how long it really is.
+ */
 export function firstLineOf(text: string): string {
   for (const line of lines(text)) {
     const t = line.trim();
-    if (t) return t.length > 160 ? `${t.slice(0, 160)}…` : t;
+    if (!t) continue;
+    const shown = t.slice(0, 160)
+      .replace(/\t/g, '⟨TAB⟩')
+      .replace(INVISIBLE, (c) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`);
+    return t.length > 160 ? `${shown}… (${t.length.toLocaleString()} תווים בשורה)` : shown;
   }
   return '';
 }
