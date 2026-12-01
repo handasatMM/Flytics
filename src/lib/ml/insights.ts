@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 
 /**
  * Client side of the ML insights endpoints (backend/ml), shared by the
- * satcom and supernova modules. It does three things:
+ * satcom and supernova modules. It does four things:
  *   - builds the request, with block subsampling so large flights stay well
  *     under nginx's 200 MB body limit;
  *   - attaches a flight id per row, so the backend can evaluate across
  *     flights;
- *   - runs the fetch, with request-id supersession and abort.
+ *   - runs the fetch, with request-id supersession and abort;
+ *   - maps unexplained drops back to flights and original rows.
  */
 
 export type MlFeatureImportance = { feature: string; importanceMean: number; importanceStd: number };
@@ -33,7 +34,26 @@ export type MlInsightsResult = {
   groupImportances?: MlGroupImportance[];
   partialDependence: Record<string, MlPdpPoint[]>;
   droppedFeatures?: string[];
+  /** Present when the request asked for unexplained drops (`events`). */
+  events?: MlRawDropEvent[];
+  eventsScoredRows?: number;
 };
+
+/** One unexplained drop as the backend reports it: rows index the request arrays. */
+export type MlRawDropEvent = {
+  group: string;
+  startRow: number;
+  endRow: number;
+  peakRow: number;
+  rows: number;
+  expected: number;
+  actual: number;
+  shortfall: number;
+  meanShortfall: number;
+};
+
+/** Which flight and which original row each request row came from. */
+export type MlRowMap = { flight: Int32Array; index: Int32Array };
 
 export type MlSampling = { sentRows: number; totalRows: number };
 
@@ -57,15 +77,20 @@ export type MlInsightsPayload = {
   groups: number[];
   featureGroups?: Record<string, string[]>;
   circularFeatures?: Record<string, number>;
+  /** Ask for unexplained drops too. `higherIsBetter`: false for latency-like signals. */
+  events?: { higherIsBetter: boolean };
 };
 
+export type MlInsightsRequest = { payload: MlInsightsPayload; sampling: MlSampling; rows: MlRowMap };
+
 /**
- * Request size cap. The model trains each fold on ≤40k rows anyway, so 100k
- * rows is plenty for ranking a dozen predictors. At ~8 bytes per rounded
- * value, a 100k-row request is ~10 MB of JSON. Before this cap, every row was
- * sent, and anything past ~930k rows hit nginx's 200 MB limit (HTTP 413).
+ * Request size cap. Each fold trains on ≤40k rows, so the cap mostly decides
+ * how much of a flight gets scored for unexplained drops. 300k rows is about
+ * 8 hours at 10 Hz, or 3.5 days at 1 Hz. At ~8 bytes per rounded value that's
+ * ~30 MB of JSON, well under nginx's 200 MB limit. Before any cap, every row
+ * was sent, and anything past ~930k rows hit that limit (HTTP 413).
  */
-export const ML_MAX_ROWS = 100_000;
+export const ML_MAX_ROWS = 300_000;
 /** Rows per sampled block: contiguous, so the backend's time-blocked folds stay meaningful. */
 export const ML_BLOCK_ROWS = 64;
 
@@ -86,10 +111,11 @@ export function buildInsightsPayload(
   options: {
     featureGroups?: Record<string, string[]>;
     circularFeatures?: Record<string, number>;
+    events?: { higherIsBetter: boolean };
     maxRows?: number;
     blockRows?: number;
   } = {},
-): { payload: MlInsightsPayload; sampling: MlSampling } {
+): MlInsightsRequest {
   const maxRows = options.maxRows ?? ML_MAX_ROWS;
   const blockRows = Math.max(1, options.blockRows ?? ML_BLOCK_ROWS);
   const featureNames = flights.length > 0 ? Object.keys(flights[0].features) : [];
@@ -101,6 +127,7 @@ export function buildInsightsPayload(
   for (const name of featureNames) features[name] = [];
   const target: (number | null)[] = [];
   const groups: number[] = [];
+  const rowIndex: number[] = [];
 
   flights.forEach((flight, flightIndex) => {
     const n = flight.target.length;
@@ -115,6 +142,7 @@ export function buildInsightsPayload(
       for (let i = b * blockRows; i < end; i++) {
         target.push(round3(flight.target[i]));
         groups.push(flightIndex);
+        rowIndex.push(i);
         for (const name of featureNames) {
           const col = flight.features[name];
           features[name].push(round3(col && i < col.length ? col[i] : NaN));
@@ -126,7 +154,43 @@ export function buildInsightsPayload(
   const payload: MlInsightsPayload = { features, target, groups };
   if (options.featureGroups) payload.featureGroups = options.featureGroups;
   if (options.circularFeatures) payload.circularFeatures = options.circularFeatures;
-  return { payload, sampling: { sentRows: target.length, totalRows } };
+  if (options.events) payload.events = options.events;
+  return {
+    payload,
+    sampling: { sentRows: target.length, totalRows },
+    rows: { flight: Int32Array.from(groups), index: Int32Array.from(rowIndex) },
+  };
+}
+
+/** A drop resolved back to its flight and original row indices. */
+export type MlDropRef = {
+  flightIndex: number;
+  startIdx: number;
+  endIdx: number;
+  peakIdx: number;
+  expected: number;
+  actual: number;
+  shortfall: number;
+  meanShortfall: number;
+};
+
+export function resolveDropEvents(result: MlInsightsResult, rows: MlRowMap): MlDropRef[] {
+  const out: MlDropRef[] = [];
+  for (const ev of result.events ?? []) {
+    const ok = [ev.startRow, ev.endRow, ev.peakRow].every((r) => r >= 0 && r < rows.index.length);
+    if (!ok) continue;
+    out.push({
+      flightIndex: rows.flight[ev.peakRow],
+      startIdx: rows.index[ev.startRow],
+      endIdx: rows.index[ev.endRow],
+      peakIdx: rows.index[ev.peakRow],
+      expected: ev.expected,
+      actual: ev.actual,
+      shortfall: ev.shortfall,
+      meanShortfall: ev.meanShortfall,
+    });
+  }
+  return out;
 }
 
 /**

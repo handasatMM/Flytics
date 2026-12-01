@@ -2,17 +2,19 @@ import { useMemo } from 'react';
 import type { AircraftDataset } from '../../lib/types';
 import { binnedAggregate, concatFinite, findPeak, pearson, summary } from '../../lib/analysis/stats';
 import { useAnalysisStore } from '../../features/analysis/store';
+import { MlInsightsBlock } from './MlInsightsBlock';
 
-type Props = { aircraftList: AircraftDataset[] };
+type Props = { aircraftList: AircraftDataset[]; onOpenDisconnections?: () => void };
 
 type Insight = { title: string; value: string; detail: string; tone: 'good' | 'warn' | 'bad' | 'neutral' };
 
 /**
- * Plain-language derived insights at the top of the analysis panel.
- *
- * Heuristics are intentionally simple so the reasoning is traceable.
+ * The Insights section at the top of the analysis panel. The model-based
+ * ranking leads (MlInsightsBlock). Under it are plain-language rule-based
+ * checks, kept intentionally simple so the reasoning is traceable; they
+ * also cover for the model when the ML service is unavailable.
  */
-export function InsightsCards({ aircraftList }: Props) {
+export function InsightsCards({ aircraftList, onOpenDisconnections }: Props) {
   const signal = useAnalysisStore((s) => s.signal);
 
   const insights = useMemo<Insight[]>(() => {
@@ -112,17 +114,23 @@ export function InsightsCards({ aircraftList }: Props) {
     return out;
   }, [aircraftList, signal]);
 
-  if (insights.length === 0) return null;
-
   return (
-    <div className="insights-grid">
-      {insights.map((ins) => (
-        <div key={ins.title} className={`insight-card tone-${ins.tone}`}>
-          <div className="insight-title">{ins.title}</div>
-          <div className="insight-value">{ins.value}</div>
-          <div className="insight-detail">{ins.detail}</div>
-        </div>
-      ))}
-    </div>
+    <>
+      <MlInsightsBlock onOpenDisconnections={onOpenDisconnections} />
+      {insights.length > 0 && (
+        <>
+          <div className="insights-subhead">Rule-based checks</div>
+          <div className="insights-grid">
+            {insights.map((ins) => (
+              <div key={ins.title} className={`insight-card tone-${ins.tone}`}>
+                <div className="insight-title">{ins.title}</div>
+                <div className="insight-value">{ins.value}</div>
+                <div className="insight-detail">{ins.detail}</div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </>
   );
 }

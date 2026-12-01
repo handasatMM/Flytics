@@ -4,6 +4,7 @@ import { EntityHoverDialog } from './components/dialog/EntityHoverDialog';
 import { PlaybackToolbar } from './features/simulation/PlaybackToolbar';
 import { TopStrip } from './features/upload/TopStrip';
 import { AnalysisPanel } from './components/analysis/AnalysisPanel';
+import { SupernovaMlRunner } from './features/analysis/useMlInsights';
 import { startSupernovaPlaybackLoop } from './features/aircraft/store';
 
 type Props = {
@@ -25,6 +26,7 @@ export default function SupernovaApp({ onBack }: Props) {
       </div>
       <PlaybackToolbar />
       <AnalysisPanel />
+      <SupernovaMlRunner />
     </div>
   );
 }

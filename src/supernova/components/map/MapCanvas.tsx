@@ -14,6 +14,7 @@ import { TrajectoryLayer } from './TrajectoryLayer';
 import { DisconnectionLayer } from './DisconnectionLayer';
 import { ObstructionClusterLayer } from './ObstructionClusterLayer';
 import { BadLinkAreasLayer } from './BadLinkAreasLayer';
+import { SupernovaUnexplainedDropLayer } from './UnexplainedDropLayer';
 import { attachConfiguredMapLayers } from '../../../lib/mapWmsLayer';
 
 /** Full-screen 2D map — same tile strategy as the satellite-comms app's MapCanvas. */
@@ -127,6 +128,7 @@ export function MapCanvas() {
           ))}
           <ObstructionClusterLayer map={mapRef.current} />
           <BadLinkAreasLayer map={mapRef.current} />
+          <SupernovaUnexplainedDropLayer map={mapRef.current} />
         </>
       )}
     </div>

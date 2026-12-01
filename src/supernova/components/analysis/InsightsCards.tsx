@@ -2,17 +2,19 @@ import { useMemo } from 'react';
 import type { SupernovaDataset } from '../../lib/types';
 import { binnedAggregate, concatFinite, findPeak, pearson, summary } from '../../../lib/analysis/stats';
 import { useSupernovaAnalysisStore } from '../../features/analysis/store';
+import { MlInsightsBlock } from './MlInsightsBlock';
 
-type Props = { aircraftList: SupernovaDataset[] };
+type Props = { aircraftList: SupernovaDataset[]; onOpenDisconnections?: () => void };
 
 type Insight = { title: string; value: string; detail: string; tone: 'good' | 'warn' | 'bad' | 'neutral' };
 
 /**
- * Plain-language derived insights for supernova's terminal telemetry —
- * counterpart to satcom's InsightsCards.tsx, but built around altitude vs.
- * link-quality bands and obstruction correlation instead of roll.
+ * Supernova's Insights section. The model-based ranking leads
+ * (MlInsightsBlock). Under it are plain-language rule-based checks: the
+ * counterpart to satcom's, built around altitude vs. link-quality bands and
+ * obstruction correlation instead of roll.
  */
-export function InsightsCards({ aircraftList }: Props) {
+export function InsightsCards({ aircraftList, onOpenDisconnections }: Props) {
   const signal = useSupernovaAnalysisStore((s) => s.signal);
 
   const insights = useMemo<Insight[]>(() => {
@@ -116,17 +118,23 @@ export function InsightsCards({ aircraftList }: Props) {
     return out;
   }, [aircraftList, signal]);
 
-  if (insights.length === 0) return null;
-
   return (
-    <div className="insights-grid">
-      {insights.map((ins) => (
-        <div key={ins.title} className={`insight-card tone-${ins.tone}`}>
-          <div className="insight-title">{ins.title}</div>
-          <div className="insight-value">{ins.value}</div>
-          <div className="insight-detail">{ins.detail}</div>
-        </div>
-      ))}
-    </div>
+    <>
+      <MlInsightsBlock onOpenDisconnections={onOpenDisconnections} />
+      {insights.length > 0 && (
+        <>
+          <div className="insights-subhead">Rule-based checks</div>
+          <div className="insights-grid">
+            {insights.map((ins) => (
+              <div key={ins.title} className={`insight-card tone-${ins.tone}`}>
+                <div className="insight-title">{ins.title}</div>
+                <div className="insight-value">{ins.value}</div>
+                <div className="insight-detail">{ins.detail}</div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </>
   );
 }

@@ -29,9 +29,10 @@ type State = {
   disconnectComparison: DisconnectComparison;
   disconnectThreshold: number;
   showDisconnections: boolean;
+  /** Amber map markers for the model's unexplained drops (src/lib/ml/store.ts). */
+  showUnexplainedDrops: boolean;
   /** Geospatial obstruction clustering (backend/ml DBSCAN) — off by default,
-   * same "opt in, zero network dependency otherwise" pattern as satcom's ML
-   * insights toggle. */
+   * so the map makes no ML request for it unless asked. */
   showObstructionClusters: boolean;
   obstructionClusterEpsMeters: number;
   obstructionClusterMinSamples: number;
@@ -68,6 +69,7 @@ type Actions = {
   setDisconnectComparison: (c: DisconnectComparison) => void;
   setDisconnectThreshold: (v: number) => void;
   setShowDisconnections: (v: boolean) => void;
+  setShowUnexplainedDrops: (v: boolean) => void;
   setShowObstructionClusters: (v: boolean) => void;
   setObstructionClusterEpsMeters: (v: number) => void;
   setObstructionClusterMinSamples: (v: number) => void;
@@ -92,6 +94,7 @@ export const useSupernovaStore = create<State & Actions>((set, get) => ({
   disconnectComparison: 'below',
   disconnectThreshold: 70,
   showDisconnections: true,
+  showUnexplainedDrops: true,
   showObstructionClusters: false,
   obstructionClusterEpsMeters: 500,
   obstructionClusterMinSamples: 5,
@@ -157,6 +160,7 @@ export const useSupernovaStore = create<State & Actions>((set, get) => ({
   setDisconnectComparison: (c) => set({ disconnectComparison: c }),
   setDisconnectThreshold: (v) => set({ disconnectThreshold: v }),
   setShowDisconnections: (v) => set({ showDisconnections: v }),
+  setShowUnexplainedDrops: (v) => set({ showUnexplainedDrops: v }),
   setShowObstructionClusters: (v) => set({ showObstructionClusters: v }),
   setObstructionClusterEpsMeters: (v) => set({ obstructionClusterEpsMeters: v }),
   setObstructionClusterMinSamples: (v) => set({ obstructionClusterMinSamples: v }),

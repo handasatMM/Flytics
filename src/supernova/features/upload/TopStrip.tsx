@@ -6,6 +6,7 @@ import { SUPERNOVA_ANALYSIS_FIELDS } from '../../lib/analysis/fields';
 import { DISCONNECT_COMPARISONS, type DisconnectComparison } from '../../../lib/analysis/disconnections';
 import { DraftNumberInput } from '../../../lib/ui/DraftNumberInput';
 import { useSupernovaAnalysisStore } from '../analysis/store';
+import { useSupernovaMlStore } from '../analysis/useMlInsights';
 
 type Props = {
   onBack?: () => void;
@@ -19,6 +20,10 @@ export function TopStrip({ onBack }: Props) {
   const disconnectThreshold = useSupernovaStore((s) => s.disconnectThreshold);
   const setDisconnectThreshold = useSupernovaStore((s) => s.setDisconnectThreshold);
   const showDisconnections = useSupernovaStore((s) => s.showDisconnections);
+  const showUnexplainedDrops = useSupernovaStore((s) => s.showUnexplainedDrops);
+  const setShowUnexplainedDrops = useSupernovaStore((s) => s.setShowUnexplainedDrops);
+  const unexplainedCount = useSupernovaMlStore((s) => s.events.length);
+  const mlStatus = useSupernovaMlStore((s) => s.state.status);
   const setShowDisconnections = useSupernovaStore((s) => s.setShowDisconnections);
   const showObstructionClusters = useSupernovaStore((s) => s.showObstructionClusters);
   const setShowObstructionClusters = useSupernovaStore((s) => s.setShowObstructionClusters);
@@ -86,6 +91,21 @@ export function TopStrip({ onBack }: Props) {
           onChange={(e) => setShowDisconnections(e.target.checked)}
         />
         <span>Show disconnections</span>
+      </label>
+
+      <label
+        className="config-group disconnect-toggle unexplained-toggle"
+        title="Amber rings: drops the model can't explain from altitude, speed and climb, course and GNSS quality. Details in Analysis → Disconnections."
+      >
+        <input
+          type="checkbox"
+          checked={showUnexplainedDrops}
+          onChange={(e) => setShowUnexplainedDrops(e.target.checked)}
+        />
+        <span>
+          Unexplained drops
+          {mlStatus === 'loading' ? ' …' : mlStatus === 'ready' ? ` (${unexplainedCount})` : ''}
+        </span>
       </label>
 
       <div

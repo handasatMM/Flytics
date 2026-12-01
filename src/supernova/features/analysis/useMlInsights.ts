@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
+import { useSupernovaStore } from '../aircraft/store';
+import { useSupernovaAnalysisStore } from './store';
 import type { SupernovaDataset } from '../../lib/types';
-import { isAbsoluteEpochSeconds } from '../../../lib/geo/time';
-import { buildInsightsPayload, useMlInsightsQuery, type MlInsightsState } from '../../../lib/ml/insights';
+import { buildInsightsPayload } from '../../../lib/ml/insights';
+import { createMlStore, useMlRunner } from '../../../lib/ml/store';
 
 export type SupernovaMlSignal = 'signalQuality' | 'downloadMbps' | 'latencyMs';
 
@@ -11,6 +13,13 @@ export type SupernovaMlSignal = 'signalQuality' | 'downloadMbps' | 'latencyMs';
  * ping drop, …) are outcomes of the same link, not causes, so they stay out.
  * The schema has no attitude, so course and climb angle are the derived
  * course-over-ground and climb angle.
+ *
+ * Time of day is deliberately not a predictor. Tails flying the same mission
+ * timeline cross the same places at the same clock times, so time of day
+ * stands in for location. That makes the ranking misleading, and it
+ * "explains away" exactly the drops this model is meant to flag. On the demo
+ * fleet it hid all six obstructed passes. The cost: real hour-of-day
+ * congestion effects on download and latency aren't modelled.
  */
 export const SUPERNOVA_ML_FEATURES: Record<string, { label: string; unit: string }> = {
   altitude: { label: 'Altitude', unit: '' },
@@ -20,7 +29,6 @@ export const SUPERNOVA_ML_FEATURES: Record<string, { label: string; unit: string
   course: { label: 'Course', unit: 'deg' },
   gpsSatellitesCount: { label: 'GPS satellites', unit: '' },
   sigmaM: { label: 'Sigma', unit: 'm' },
-  hourOfDay: { label: 'Time of day', unit: 'h' },
   obstructions: { label: 'Obstructions', unit: '' },
 };
 
@@ -30,36 +38,16 @@ export const SUPERNOVA_FEATURE_GROUPS: Record<string, string[]> = {
   'Speed & climb': ['horizontalSpeedKmh', 'verticalSpeedKmh', 'climbAngle'],
   Course: ['course'],
   'GNSS quality': ['gpsSatellitesCount', 'sigmaM'],
-  'Time of day': ['hourOfDay'],
   Obstructions: ['obstructions'],
 };
 
-export const SUPERNOVA_CIRCULAR_FEATURES: Record<string, number> = { course: 360, hourOfDay: 24 };
+export const SUPERNOVA_CIRCULAR_FEATURES: Record<string, number> = { course: 360 };
 
-/**
- * Local clock hour (0–24) per row. Absolute timestamps are parsed as local
- * wall-clock time (src/lib/geo/time.ts), so one UTC offset taken at the
- * first absolute sample recovers the logged clock. A DST change inside a
- * recording shifts the rest of that recording by an hour, which this
- * feature tolerates. Files with only elapsed time come back all-NaN, and the
- * backend drops the column.
- */
-function localHourOfDay(timeSec: Float64Array): Float32Array {
-  const out = new Float32Array(timeSec.length).fill(NaN);
-  let ref = NaN;
-  for (let i = 0; i < timeSec.length; i++) {
-    if (isAbsoluteEpochSeconds(timeSec[i])) { ref = timeSec[i]; break; }
-  }
-  if (!Number.isFinite(ref)) return out;
-  const offsetSec = -new Date(ref * 1000).getTimezoneOffset() * 60;
-  for (let i = 0; i < timeSec.length; i++) {
-    const t = timeSec[i];
-    if (!isAbsoluteEpochSeconds(t)) continue;
-    const secOfDay = (((t + offsetSec) % 86400) + 86400) % 86400;
-    out[i] = secOfDay / 3600;
-  }
-  return out;
-}
+export const SUPERNOVA_SIGNALS: Record<SupernovaMlSignal, { label: string; unit: string; higherIsBetter: boolean }> = {
+  signalQuality: { label: 'Signal quality', unit: '%', higherIsBetter: true },
+  downloadMbps: { label: 'Download', unit: 'Mbps', higherIsBetter: true },
+  latencyMs: { label: 'Latency', unit: 'ms', higherIsBetter: false },
+};
 
 function signalColumn(a: SupernovaDataset, signal: SupernovaMlSignal): Float32Array {
   if (signal === 'downloadMbps') return a.raw.downloadMbps;
@@ -67,22 +55,32 @@ function signalColumn(a: SupernovaDataset, signal: SupernovaMlSignal): Float32Ar
   return a.raw.signalQuality;
 }
 
+/** The supernova module's one shared model result (see src/lib/ml/store.ts). */
+export const useSupernovaMlStore = createMlStore();
+
 /**
- * Supernova's "ML insights (beta)": the same backend model as satcom's
- * (POST /mlapi/supernova/insights), explaining the selected link metric
- * from altitude, speed and climb, course, GNSS quality and time of day.
- * Rows are block-sampled and tagged per tail, so with two or more tails
- * loaded the fit is scored across tails.
+ * Mounted once in SupernovaApp. The same backend model as satcom's
+ * (POST /mlapi/supernova/insights) explains the selected link metric from
+ * altitude, speed and climb, course and GNSS quality, plus obstructions if
+ * the user includes them. It also flags unexplained drops: stretches where
+ * the metric is well worse than those inputs predict. Rows are tagged per
+ * tail, so with two or more tails loaded everything is scored across tails.
  */
-export function useSupernovaMlInsights(
-  aircraftList: SupernovaDataset[],
-  signal: SupernovaMlSignal,
-  enabled: boolean,
-  includeObstructions: boolean,
-): MlInsightsState {
+export function SupernovaMlRunner(): null {
+  const aircraft = useSupernovaStore((s) => s.aircraft);
+  const order = useSupernovaStore((s) => s.order);
+  const visible = useSupernovaStore((s) => s.visible);
+  const signal = useSupernovaAnalysisStore((s) => s.signal);
+  const includeObstructions = useSupernovaAnalysisStore((s) => s.mlIncludeObstructions);
+
+  const list = useMemo(
+    () => order.map((id) => aircraft[id]).filter((a) => !!a && visible[a.id] !== false),
+    [order, aircraft, visible],
+  );
+
   const request = useMemo(() => {
-    if (!enabled || aircraftList.length === 0) return null;
-    const flights = aircraftList.map((a) => {
+    if (list.length === 0) return null;
+    const flights = list.map((a) => {
       const features: Record<string, ArrayLike<number>> = {
         altitude: a.raw.altitude,
         horizontalSpeedKmh: a.raw.horizontalSpeedKmh,
@@ -91,7 +89,6 @@ export function useSupernovaMlInsights(
         course: a.derived.headingDeg,
         gpsSatellitesCount: a.raw.gpsSatellitesCount,
         sigmaM: a.raw.sigmaM,
-        hourOfDay: localHourOfDay(a.raw.timeSec),
       };
       if (includeObstructions) features.obstructions = a.raw.obstructions;
       return { features, target: signalColumn(a, signal) };
@@ -99,8 +96,17 @@ export function useSupernovaMlInsights(
     return buildInsightsPayload(flights, {
       featureGroups: SUPERNOVA_FEATURE_GROUPS,
       circularFeatures: SUPERNOVA_CIRCULAR_FEATURES,
+      events: { higherIsBetter: SUPERNOVA_SIGNALS[signal].higherIsBetter },
     });
-  }, [aircraftList, signal, enabled, includeObstructions]);
+  }, [list, signal, includeObstructions]);
 
-  return useMlInsightsQuery('/mlapi/supernova/insights', request);
+  const tracks = useMemo(
+    () => list.map((a) => ({
+      id: a.id, label: a.label, timeSec: a.raw.timeSec, lat: a.raw.lat, lon: a.raw.lon, altitude: a.raw.altitude,
+    })),
+    [list],
+  );
+
+  useMlRunner('/mlapi/supernova/insights', useSupernovaMlStore, request, tracks, signal);
+  return null;
 }

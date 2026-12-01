@@ -18,13 +18,17 @@ just click Import.
 
 - Roll oscillates through several banking turns; UAV Es/No is built mostly
   from `-0.018 * roll²`, so it peaks near roll = 0 and drops off on both
-  sides — this is what the "Optimal roll window" heuristic card and the new
-  **ML insights (beta)** panel (Analysis → Overview) are meant to recover.
-  Antenna RX/TX elevation carries a weaker secondary roll-correlated effect,
-  so the ranked feature list has more than one real entry to show.
+  sides — this is what the "Optimal roll window" rule-based card and the
+  model's **What drives UAV Es/No** ranking (Analysis → Overview, runs
+  automatically after import) are meant to recover. Antenna RX/TX elevation
+  carries a weaker secondary roll-correlated effect, so the ranked feature
+  list has more than one real entry to show.
 - 5 short signal dropouts (2–6s each) are seeded through the flight — these
   show up as red dots on the map and in the Disconnections tab (default
-  rule: UAV Es/No below 5).
+  rule: UAV Es/No below 5). The model flags all 5 as **unexplained drops**
+  (amber rings on the map, a table under Disconnections) and nothing else:
+  the deep dips in steep banks are what the model expects from roll, so
+  they are not flagged.
 
 ## supernova-demo-fleet.csv
 
@@ -42,11 +46,14 @@ left as an extra column, since it isn't part of the app's schema).
   multiple tails — the point of the feature (recurring problem zones, not
   just per-flight dots). One isolated noise blip per tail is scattered well
   away from every hotspot and should *not* join a cluster.
-- **ML insights (beta)** (Analysis → Overview) shows on this file why the
-  ranking is *predictive, not causal*. All three tails fly the same 12
-  minutes (00:00–00:12) over the same hotspots. So without obstructions,
-  **Time of day** ranks first (cross-tail R² ≈ 0.6): in this file it is a
-  stand-in for location, not a cause. The same confound can appear in real
-  data whenever tails share a mission timeline. Tick **Include
-  obstructions** and obstructions dominate (R² ≈ 0.8). They are a symptom of
-  the same link, which is why that toggle is off by default.
+- The model's ranking (Analysis → Overview) shows on this file what
+  "no signal" looks like. Altitude, speed, course and GNSS quality don't
+  predict signal quality across tails here (cross-tail R² ≈ −0.3), so the
+  panel says so and greys the bars out instead of naming a top driver. The
+  hotspot passes are then left unexplained, and the model flags 6 of them as
+  **unexplained drops** (amber rings on the map). Time of day is
+  deliberately not a model input: all three tails fly the same 12 minutes,
+  so it would stand in for location and absorb those drops. Tick **Include
+  obstructions** and obstructions dominate (R² ≈ 0.8) and explain the drops,
+  so none remain. They are a symptom of the same link, which is why that
+  box is unticked by default.

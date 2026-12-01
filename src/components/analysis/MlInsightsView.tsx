@@ -8,26 +8,26 @@ type FeatureInfo = { label: string; unit: string };
 
 type Props = {
   state: MlInsightsState;
-  enabled: boolean;
-  onToggle: (v: boolean) => void;
   /** Label of the signal being explained, e.g. "UAV Es/No". */
   signalLabel: string;
   describeFeature: (key: string) => FeatureInfo;
-  /** Shown while the toggle is off. */
-  intro: ReactNode;
-  /** Extra controls next to the toggle (e.g. supernova's "include obstructions"). */
+  /** Extra controls in the header (e.g. supernova's "include obstructions"). */
   controls?: ReactNode;
+  /** Shown under the ranking, e.g. the unexplained-drops summary. */
+  summary?: ReactNode;
 };
 
 const MAX_GROUPS_SHOWN = 6;
 const LOW_FIT_R2 = 0.2;
 
 /**
- * Presentational half of "ML insights (beta)", shared by the satcom and
- * supernova analysis panels. The module wrappers (MlInsightsCards.tsx) own
- * the store, the field registry and the request.
+ * The model-based part of each module's Insights section: what drives the
+ * signal, how well the model fits, and the response curve of the selected
+ * group. Shared by satcom and supernova. The module wrappers
+ * (MlInsightsBlock.tsx) read the module's shared model result
+ * (src/lib/ml/store.ts).
  */
-export function MlInsightsView({ state, enabled, onToggle, signalLabel, describeFeature, intro, controls }: Props) {
+export function MlInsightsView({ state, signalLabel, describeFeature, controls, summary }: Props) {
   const groups = state.status === 'ready' ? groupRows(state.result).slice(0, MAX_GROUPS_SHOWN) : [];
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
 
@@ -54,9 +54,13 @@ export function MlInsightsView({ state, enabled, onToggle, signalLabel, describe
         nameLocation: 'middle',
         nameGap: 28,
         nameTextStyle: { color: '#94a3b8' },
-        // The axis ends sit on raw grid values (e.g. a 5th percentile), so
-        // round labels rather than print float noise like -28.451999999999998.
-        axisLabel: { color: '#94a3b8', formatter: (v: number) => String(Math.round(v * 100) / 100) },
+        // The axis ends sit on raw grid values (e.g. a 5th percentile) and
+        // collide with the nearest tick, so only regular ticks are labelled,
+        // rounded so no float noise like -28.451999999999998 shows.
+        axisLabel: {
+          color: '#94a3b8', showMinLabel: false, showMaxLabel: false,
+          formatter: (v: number) => String(Math.round(v * 100) / 100),
+        },
         splitLine: { lineStyle: { color: '#1f2937' } },
         min: 'dataMin',
         max: 'dataMax',
@@ -83,40 +87,49 @@ export function MlInsightsView({ state, enabled, onToggle, signalLabel, describe
 
   const maxImportance = Math.max(1e-9, ...groups.map((g) => g.importanceMean));
 
+  if (state.status === 'idle') return null;
+
+  // Below zero the model predicts worse than the plain average on unseen
+  // data, so its ranking and curves describe noise. Say so instead of
+  // narrating them.
+  const noSignal = state.status === 'ready' && state.result.rSquared != null && state.result.rSquared < 0;
+
   return (
     <div className="ml-insights-section">
       <div className="ml-insights-header">
-        <label className="ml-insights-toggle">
-          <input type="checkbox" checked={enabled} onChange={(e) => onToggle(e.target.checked)} />
-          <span>ML insights (beta)</span>
-        </label>
+        <span className="ml-insights-title">What drives {signalLabel}</span>
         {controls}
         {state.status === 'ready' && <FitBadge result={state.result} />}
       </div>
 
-      {!enabled && <p className="analysis-note">{intro}</p>}
-
-      {enabled && state.status === 'loading' && (
+      {state.status === 'loading' && (
         <div className="ml-insights-status">
-          <LogoLoaderInline label={`Training model on ${state.sampling.sentRows.toLocaleString()} rows…`} />
+          <LogoLoaderInline label={`Training the model on ${state.sampling.sentRows.toLocaleString()} rows…`} />
         </div>
       )}
 
-      {enabled && state.status === 'error' && (
+      {state.status === 'error' && (
         <div className="ml-insights-status ml-insights-status-error">
-          ML insights unavailable ({state.message}). The heuristic cards above are unaffected.
+          The model-based ranking is unavailable ({state.message}). The rule-based checks below are unaffected.
         </div>
       )}
 
-      {enabled && state.status === 'ready' && groups.length === 0 && (
+      {state.status === 'ready' && groups.length === 0 && (
         <div className="ml-insights-status">
           Not enough usable rows ({state.result.sampleCount.toLocaleString()}) to train a model.
         </div>
       )}
 
-      {enabled && state.status === 'ready' && groups.length > 0 && (
+      {state.status === 'ready' && groups.length > 0 && (
         <>
-          <div className="ml-importance-bars">
+          {noSignal && (
+            <p className="ml-insights-nosignal">
+              These inputs don't predict {signalLabel}: on data the model never saw it does worse than the plain
+              average (R² {state.status === 'ready' ? state.result.rSquared?.toFixed(2) : ''}), so the ranking and
+              curve below carry no signal. Whatever drives {signalLabel} here isn't among these inputs.
+            </p>
+          )}
+          <div className={`ml-importance-bars${noSignal ? ' ml-importance-bars-weak' : ''}`}>
             {groups.map((g) => {
               const isActive = g.group === activeGroup;
               const memberLabels = g.features.map((f) => describeFeature(f).label);
@@ -158,7 +171,9 @@ export function MlInsightsView({ state, enabled, onToggle, signalLabel, describe
             )}
           </p>
 
-          {activeFeature && activePdp.length > 0 ? (
+          {summary}
+
+          {noSignal ? null : activeFeature && activePdp.length > 0 ? (
             <>
               <StaticChart option={pdpOption} height={200} />
               <p className="ml-insights-narrative">

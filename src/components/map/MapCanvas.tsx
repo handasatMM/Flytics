@@ -17,6 +17,7 @@ import { AircraftLayer } from './AircraftLayer';
 import { TrajectoryLayer } from './TrajectoryLayer';
 import { SatelliteLineLayer } from './SatelliteLineLayer';
 import { DisconnectionLayer } from './DisconnectionLayer';
+import { SatcomUnexplainedDropLayer } from './SatcomUnexplainedDropLayer';
 import { attachConfiguredMapLayers } from '../../lib/mapWmsLayer';
 
 /**
@@ -143,6 +144,7 @@ export function MapCanvas() {
           {order.map((id) => (
             <DisconnectionLayer key={`disc-${id}`} map={mapRef.current!} aircraftId={id} />
           ))}
+          <SatcomUnexplainedDropLayer map={mapRef.current!} />
           <SatelliteLineLayer map={mapRef.current!} />
         </>
       )}

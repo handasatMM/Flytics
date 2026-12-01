@@ -58,6 +58,8 @@ type State = {
   disconnectComparison: DisconnectComparison;
   disconnectThreshold: number;
   showDisconnections: boolean;
+  /** Amber map markers for the model's unexplained drops (src/lib/ml/store.ts). */
+  showUnexplainedDrops: boolean;
 };
 
 type Actions = {
@@ -93,6 +95,7 @@ type Actions = {
   setDisconnectComparison: (c: DisconnectComparison) => void;
   setDisconnectThreshold: (v: number) => void;
   setShowDisconnections: (v: boolean) => void;
+  setShowUnexplainedDrops: (v: boolean) => void;
 };
 
 export const useAircraftStore = create<State & Actions>((set, get) => ({
@@ -128,6 +131,7 @@ export const useAircraftStore = create<State & Actions>((set, get) => ({
   disconnectComparison: 'below',
   disconnectThreshold: 5,
   showDisconnections: true,
+  showUnexplainedDrops: true,
 
   addAircraft: (d) => set((s) => {
     const aircraft = { ...s.aircraft, [d.id]: d };
@@ -204,6 +208,7 @@ export const useAircraftStore = create<State & Actions>((set, get) => ({
   setDisconnectComparison: (c) => set({ disconnectComparison: c }),
   setDisconnectThreshold: (v) => set({ disconnectThreshold: v }),
   setShowDisconnections: (v) => set({ showDisconnections: v }),
+  setShowUnexplainedDrops: (v) => set({ showUnexplainedDrops: v }),
 
   // The per-flight actions take a flight's own elapsed seconds (what its
   // charts work in) and move the ONE shared timeline.

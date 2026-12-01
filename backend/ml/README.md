@@ -56,6 +56,21 @@ The route trains a `HistGradientBoostingRegressor` and returns:
   per feature.
 - `partialDependence`: curves for the lead feature of each of the top 4
   groups.
+- `events` (only when the request has `"events": {"higherIsBetter": true}`;
+  use `false` for latency-like signals): unexplained drops. Every row gets an
+  out-of-fold expected value, from a model that never saw that row (another
+  flight, or another stretch of the recording). A stretch is flagged when the
+  EWMA-smoothed shortfall is both unusual and material:
+  - unusual: at least 4 robust standard deviations of that flight's residual,
+    after Telemanom's pruning;
+  - material: a peak at least a quarter of the flight's 5th-95th percentile
+    signal range.
+
+  Each event gives `group`, `startRow`, `endRow` and `peakRow` (indices into
+  the request arrays), plus `expected`, `actual` and `shortfall` at the peak.
+  On the demo flights it finds all 5 injected dropouts on the single flight
+  and 10 of 12 across three flights, flags nothing on a clean flight, and
+  leaves roll-driven dips alone.
 - `droppedFeatures`: columns present in fewer than 5% of rows. Missing
   values are otherwise left to the model, which handles NaN natively. Only
   rows with a missing target are dropped, so one unmapped column no longer

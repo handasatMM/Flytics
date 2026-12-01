@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { AircraftDataset } from '../../lib/types';
 import { useAircraftStore } from '../../features/aircraft/store';
 import { useAnalysisStore } from '../../features/analysis/store';
@@ -6,7 +6,9 @@ import { CorrelationMatrixChart } from './CorrelationMatrixChart';
 import { RelationshipExplorerChart } from './RelationshipExplorerChart';
 import { FleetSummaryTable, type FleetTableColDef } from './FleetSummaryTable';
 import { InsightsCards } from './InsightsCards';
-import { MlInsightsCards } from './MlInsightsCards';
+import { UNEXPLAINED_DROPS_SECTION_ID, UnexplainedDropsSection, ruleSpansFor } from './UnexplainedDrops';
+import { useSatcomMlStore } from '../../features/analysis/useMlInsights';
+import type { MlDropEvent } from '../../lib/ml/store';
 import { DisconnectionsDashboard } from './DisconnectionsDashboard';
 import { allSeriesDefs } from '../../lib/analysis/series';
 import { DEFAULT_CORRELATION_MATRIX_KEYS, fieldByKey } from '../../lib/analysis/fields';
@@ -75,7 +77,41 @@ export function AnalysisPanel() {
   const disconnectField = fieldByKey(disconnectFieldKey);
   const altitudeField = fieldByKey('altitude')!;
 
+  // The module's shared model result (SatcomMlRunner): unexplained drops for
+  // the Disconnections tab, limited to the aircraft this panel is showing.
+  const mlState = useSatcomMlStore((s) => s.state);
+  const mlEventsAll = useSatcomMlStore((s) => s.events);
+  const selectAircraft = useAircraftStore((s) => s.select);
+  const setClock = useAircraftStore((s) => s.setClock);
+  const mlEvents = useMemo(() => {
+    const ids = new Set(aircraftList.map((a) => a.id));
+    return mlEventsAll.filter((e) => ids.has(e.aircraftId));
+  }, [mlEventsAll, aircraftList]);
+  // The cross-check against the rule only makes sense when the rule watches
+  // the same signal the model explains.
+  const ruleSpans = useMemo(
+    () => (disconnectField && disconnectFieldKey === signal
+      ? ruleSpansFor(aircraftList, disconnectField.get, disconnectComparison, disconnectThreshold)
+      : undefined),
+    [aircraftList, disconnectField, disconnectFieldKey, signal, disconnectComparison, disconnectThreshold],
+  );
+  const showOnMap = (ev: MlDropEvent) => {
+    setOpen(false);
+    selectAircraft(ev.aircraftId);
+    setClock(ev.startSec);
+  };
+  const signalField = fieldByKey(signal);
+
   const [tab, setTab] = useState<'overview' | 'disconnections'>('overview');
+  // "View in Disconnections" opens the tab scrolled to the model's drop list,
+  // which sits below the rule-based dashboard.
+  const [scrollToDrops, setScrollToDrops] = useState(false);
+  useEffect(() => {
+    if (tab !== 'disconnections' || !scrollToDrops) return;
+    setScrollToDrops(false);
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(UNEXPLAINED_DROPS_SECTION_ID)?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }, [tab, scrollToDrops]);
 
   if (!open) return null;
 
@@ -127,19 +163,28 @@ export function AnalysisPanel() {
               <div className="analysis-empty-sub">Upload one or more flight files to see statistical analysis.</div>
             </div>
           ) : tab === 'disconnections' ? (
-            <DisconnectionsDashboard
-              aircraftList={aircraftList}
-              valueGetter={disconnectField?.get ?? (() => new Float64Array(0))}
-              altitudeGetter={altitudeField.get}
-              comparison={disconnectComparison}
-              threshold={disconnectThreshold}
-              fieldLabel={disconnectField?.label ?? disconnectFieldKey}
-              fieldUnit={disconnectField?.unit ?? ''}
-            />
+            <>
+              <DisconnectionsDashboard
+                aircraftList={aircraftList}
+                valueGetter={disconnectField?.get ?? (() => new Float64Array(0))}
+                altitudeGetter={altitudeField.get}
+                comparison={disconnectComparison}
+                threshold={disconnectThreshold}
+                fieldLabel={disconnectField?.label ?? disconnectFieldKey}
+                fieldUnit={disconnectField?.unit ?? ''}
+              />
+              <UnexplainedDropsSection
+                state={mlState}
+                events={mlEvents}
+                signal={{ label: signalField?.label ?? signal, unit: signalField?.unit ?? '', higherIsBetter: true }}
+                inputsText="attitude, satellite geometry, altitude and antenna pointing"
+                ruleSpans={ruleSpans}
+                onShowOnMap={showOnMap}
+              />
+            </>
           ) : (
             <>
-              <InsightsCards aircraftList={aircraftList} />
-              <MlInsightsCards aircraftList={aircraftList} />
+              <InsightsCards aircraftList={aircraftList} onOpenDisconnections={() => { setTab('disconnections'); setScrollToDrops(true); }} />
 
               <Section title="Fleet summary">
                 <FleetSummaryTable

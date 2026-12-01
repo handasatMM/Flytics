@@ -2628,6 +2628,97 @@ select {
   margin: 0 0 0.5rem
 }
 
+/* Insights section: model block first, rule-based checks under it. */
+.ml-insights-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  margin-right: auto
+}
+
+.ml-insights-nosignal {
+  font-size: 0.75rem;
+  color: #fbbf24;
+  line-height: 1.45;
+  margin: 0 0 0.5rem
+}
+
+.ml-importance-bars-weak {
+  opacity: 0.45
+}
+
+.insights-subhead {
+  font-size: 0.75rem;
+  color: #94a3b8;
+  margin: 0.75rem 0 0.375rem
+}
+
+/* Unexplained drops: amber, to match the map rings. */
+.ml-drops-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.625rem;
+  font-size: 0.75rem;
+  color: #cbd5e1;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 6px;
+  padding: 0.5rem 0.625rem;
+  margin: 0 0 0.75rem
+}
+
+.ml-drops-summary b {
+  color: #fbbf24
+}
+
+.ml-drops-summary.ml-drops-none {
+  background: rgba(74, 222, 128, 0.06);
+  border-color: rgba(74, 222, 128, 0.3)
+}
+
+.ml-drops-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2.5px solid #f59e0b;
+  background: #111827;
+  flex: none
+}
+
+.ml-drops-link {
+  background: none;
+  border: 1px solid rgba(96, 165, 250, 0.5);
+  color: #93c5fd;
+  border-radius: 5px;
+  padding: 0.25rem 0.5rem;
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  white-space: nowrap
+}
+
+.ml-drops-link:hover {
+  background: rgba(96, 165, 250, 0.12)
+}
+
+.ml-drops-section {
+  margin-top: 1rem
+}
+
+.ml-drops-table td {
+  font-variant-numeric: tabular-nums
+}
+
+.ml-drops-short {
+  color: #fbbf24;
+  font-weight: 600
+}
+
+.unexplained-toggle span {
+  color: #fbbf24
+}
+
 .fleet-table-wrap {
   overflow-x: auto;
   border: 1px solid #1f2937;

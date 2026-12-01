@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
-import type { AircraftDataset } from '../../lib/types';
-import { ANALYSIS_FIELDS } from '../../lib/analysis/fields';
-import { buildInsightsPayload, useMlInsightsQuery, type MlInsightsState } from '../../lib/ml/insights';
+import { useAircraftStore } from '../aircraft/store';
+import { useAnalysisStore } from './store';
+import { ANALYSIS_FIELDS, fieldByKey } from '../../lib/analysis/fields';
+import { buildInsightsPayload } from '../../lib/ml/insights';
+import { createMlStore, useMlRunner } from '../../lib/ml/store';
 
 export type {
   MlFeatureImportance,
@@ -31,39 +33,54 @@ export const SATCOM_FEATURE_GROUPS: Record<string, string[]> = {
 /** Angles in degrees: 359° and 0° are neighbours (expanded to sin/cos server-side). */
 export const SATCOM_CIRCULAR_FEATURES: Record<string, number> = { heading: 360, antMechAzimuth: 360 };
 
+/** The satcom module's one shared model result (see src/lib/ml/store.ts). */
+export const useSatcomMlStore = createMlStore();
+
 /**
- * Sends the flight-dynamics columns and the selected signal to the ML
- * backend's insights endpoint (backend/ml). It returns a ranked, model-backed
- * explanation of what drives that signal: the multivariate counterpart to
- * InsightsCards.tsx's single hard-coded "roll vs. signal" heuristic.
- *
+ * Mounted once in SatelliteCommsApp. Whenever the visible flights or the
+ * analysis signal change, it sends the flight-dynamics columns to the ML
+ * service (backend/ml) and publishes two things:
+ *  - the model's ranking of what drives the signal (Insights section);
+ *  - unexplained drops, i.e. stretches where the signal fell well short of
+ *    what attitude, geometry and altitude predict (map layer and the
+ *    Disconnections tab).
  * Rows are block-sampled and tagged with their flight (src/lib/ml/insights.ts),
  * so large files stay under the proxy's body limit and the fit is scored
  * across flights.
- *
- * Fetches only while `enabled` (the "ML insights (beta)" toggle) is on, so
- * by default the classical heuristic cards work with no network dependency.
  */
-export function useMlInsights(
-  aircraftList: AircraftDataset[],
-  signalKey: 'uavEsNo' | 'gdtEsNo' | 'gdtRssi',
-  enabled: boolean,
-): MlInsightsState {
+export function SatcomMlRunner(): null {
+  const aircraft = useAircraftStore((s) => s.aircraft);
+  const order = useAircraftStore((s) => s.order);
+  const visible = useAircraftStore((s) => s.visible);
+  const signal = useAnalysisStore((s) => s.signal);
+
+  const list = useMemo(
+    () => order.map((id) => aircraft[id]).filter((a) => !!a && visible[a.id] !== false),
+    [order, aircraft, visible],
+  );
+
   const request = useMemo(() => {
-    if (!enabled || aircraftList.length === 0) return null;
-    const signalField = ANALYSIS_FIELDS.find((f) => f.key === signalKey)!;
-    const flights = aircraftList.map((a) => {
+    if (list.length === 0) return null;
+    const signalField = fieldByKey(signal)!;
+    const flights = list.map((a) => {
       const features: Record<string, Float32Array | Float64Array> = {};
-      for (const key of PREDICTOR_KEYS) {
-        features[key] = ANALYSIS_FIELDS.find((f) => f.key === key)!.get(a);
-      }
+      for (const key of PREDICTOR_KEYS) features[key] = fieldByKey(key)!.get(a);
       return { features, target: signalField.get(a) };
     });
     return buildInsightsPayload(flights, {
       featureGroups: SATCOM_FEATURE_GROUPS,
       circularFeatures: SATCOM_CIRCULAR_FEATURES,
+      events: { higherIsBetter: true }, // Es/No and RSSI: higher is better
     });
-  }, [aircraftList, signalKey, enabled]);
+  }, [list, signal]);
 
-  return useMlInsightsQuery('/mlapi/satcom/insights', request);
+  const tracks = useMemo(() => {
+    const altitude = fieldByKey('altitude')!;
+    return list.map((a) => ({
+      id: a.id, label: a.label, timeSec: a.raw.timeSec, lat: a.raw.lat, lon: a.raw.lon, altitude: altitude.get(a),
+    }));
+  }, [list]);
+
+  useMlRunner('/mlapi/satcom/insights', useSatcomMlStore, request, tracks, signal);
+  return null;
 }

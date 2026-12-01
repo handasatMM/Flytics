@@ -1,6 +1,7 @@
 import { useAircraftStore } from '../aircraft/store';
 import { ManagerButton } from '../../access/ManagerButton';
 import { useAnalysisStore } from '../analysis/store';
+import { useSatcomMlStore } from '../analysis/useMlInsights';
 import { UploadPanel } from './UploadPanel';
 import { AircraftLegend } from '../aircraft/AircraftLegend';
 import { ANALYSIS_FIELDS } from '../../lib/analysis/fields';
@@ -25,6 +26,10 @@ export function TopStrip({ onBack, platform, initialFiles }: Props) {
   const disconnectThreshold = useAircraftStore((s) => s.disconnectThreshold);
   const setDisconnectThreshold = useAircraftStore((s) => s.setDisconnectThreshold);
   const showDisconnections = useAircraftStore((s) => s.showDisconnections);
+  const showUnexplainedDrops = useAircraftStore((s) => s.showUnexplainedDrops);
+  const setShowUnexplainedDrops = useAircraftStore((s) => s.setShowUnexplainedDrops);
+  const unexplainedCount = useSatcomMlStore((s) => s.events.length);
+  const mlStatus = useSatcomMlStore((s) => s.state.status);
   const setShowDisconnections = useAircraftStore((s) => s.setShowDisconnections);
 
   return (
@@ -81,6 +86,21 @@ export function TopStrip({ onBack, platform, initialFiles }: Props) {
           onChange={(e) => setShowDisconnections(e.target.checked)}
         />
         <span>Show disconnections</span>
+      </label>
+
+      <label
+        className="config-group disconnect-toggle unexplained-toggle"
+        title="Amber rings: drops the model can't explain from attitude, geometry, altitude and antenna pointing. Details in Analysis → Disconnections."
+      >
+        <input
+          type="checkbox"
+          checked={showUnexplainedDrops}
+          onChange={(e) => setShowUnexplainedDrops(e.target.checked)}
+        />
+        <span>
+          Unexplained drops
+          {mlStatus === 'loading' ? ' …' : mlStatus === 'ready' ? ` (${unexplainedCount})` : ''}
+        </span>
       </label>
 
       <button

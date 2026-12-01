@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { SupernovaDataset } from '../../lib/types';
 import { useSupernovaStore } from '../../features/aircraft/store';
 import { useSupernovaAnalysisStore, DEFAULT_CORRELATION_MATRIX_KEYS } from '../../features/analysis/store';
@@ -7,7 +7,9 @@ import { RelationshipExplorerChart } from '../../../components/analysis/Relation
 import { FleetSummaryTable, type FleetTableColDef } from '../../../components/analysis/FleetSummaryTable';
 import { DisconnectionsDashboard } from '../../../components/analysis/DisconnectionsDashboard';
 import { InsightsCards } from './InsightsCards';
-import { MlInsightsCards } from './MlInsightsCards';
+import { UNEXPLAINED_DROPS_SECTION_ID, UnexplainedDropsSection, ruleSpansFor } from '../../../components/analysis/UnexplainedDrops';
+import { SUPERNOVA_SIGNALS, useSupernovaMlStore } from '../../features/analysis/useMlInsights';
+import type { MlDropEvent } from '../../../lib/ml/store';
 import { RegressionChart } from './RegressionChart';
 import { SignalQualityBinsChart } from './SignalQualityBinsChart';
 import { allSeriesDefs } from '../../lib/analysis/series';
@@ -58,7 +60,41 @@ export function AnalysisPanel() {
   const disconnectField = supernovaFieldByKey(disconnectFieldKey);
   const altitudeField = supernovaFieldByKey('altitude')!;
 
+  // The module's shared model result (SupernovaMlRunner): unexplained drops
+  // for the Disconnections tab, limited to the tails this panel shows.
+  const mlState = useSupernovaMlStore((s) => s.state);
+  const mlEventsAll = useSupernovaMlStore((s) => s.events);
+  const mlIncludeObstructions = useSupernovaAnalysisStore((s) => s.mlIncludeObstructions);
+  const selectAircraft = useSupernovaStore((s) => s.select);
+  const setAircraftPlayback = useSupernovaStore((s) => s.setAircraftPlayback);
+  const mlEvents = useMemo(() => {
+    const ids = new Set(aircraftList.map((a) => a.id));
+    return mlEventsAll.filter((e) => ids.has(e.aircraftId));
+  }, [mlEventsAll, aircraftList]);
+  const ruleSpans = useMemo(
+    () => (disconnectField && disconnectFieldKey === signal
+      ? ruleSpansFor(aircraftList, disconnectField.get, disconnectComparison, disconnectThreshold)
+      : undefined),
+    [aircraftList, disconnectField, disconnectFieldKey, signal, disconnectComparison, disconnectThreshold],
+  );
+  const showOnMap = (ev: MlDropEvent) => {
+    const a = aircraft[ev.aircraftId];
+    setOpen(false);
+    selectAircraft(ev.aircraftId);
+    // Supernova keeps one playback position per tail, in seconds since its first sample.
+    if (a) setAircraftPlayback(ev.aircraftId, Math.max(0, ev.startSec - a.raw.timeSec[0]));
+  };
+
   const [tab, setTab] = useState<'overview' | 'disconnections'>('overview');
+  // "View in Disconnections" opens the tab scrolled to the model's drop list,
+  // which sits below the rule-based dashboard.
+  const [scrollToDrops, setScrollToDrops] = useState(false);
+  useEffect(() => {
+    if (tab !== 'disconnections' || !scrollToDrops) return;
+    setScrollToDrops(false);
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(UNEXPLAINED_DROPS_SECTION_ID)?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }, [tab, scrollToDrops]);
 
   if (!open) return null;
 
@@ -99,19 +135,28 @@ export function AnalysisPanel() {
               <div className="analysis-empty-sub">Upload one or more terminal telemetry files to see statistical analysis.</div>
             </div>
           ) : tab === 'disconnections' ? (
-            <DisconnectionsDashboard
-              aircraftList={aircraftList}
-              valueGetter={disconnectField?.get ?? (() => new Float64Array(0))}
-              altitudeGetter={altitudeField.get}
-              comparison={disconnectComparison}
-              threshold={disconnectThreshold}
-              fieldLabel={disconnectField?.label ?? disconnectFieldKey}
-              fieldUnit={disconnectField?.unit ?? ''}
-            />
+            <>
+              <DisconnectionsDashboard
+                aircraftList={aircraftList}
+                valueGetter={disconnectField?.get ?? (() => new Float64Array(0))}
+                altitudeGetter={altitudeField.get}
+                comparison={disconnectComparison}
+                threshold={disconnectThreshold}
+                fieldLabel={disconnectField?.label ?? disconnectFieldKey}
+                fieldUnit={disconnectField?.unit ?? ''}
+              />
+              <UnexplainedDropsSection
+                state={mlState}
+                events={mlEvents}
+                signal={{ ...SUPERNOVA_SIGNALS[signal], label: SUPERNOVA_SIGNALS[signal].label.toLowerCase() }}
+                inputsText={`altitude, speed and climb, course and GNSS quality${mlIncludeObstructions ? ', plus obstructions' : ''}`}
+                ruleSpans={ruleSpans}
+                onShowOnMap={showOnMap}
+              />
+            </>
           ) : (
             <>
-              <InsightsCards aircraftList={aircraftList} />
-              <MlInsightsCards aircraftList={aircraftList} />
+              <InsightsCards aircraftList={aircraftList} onOpenDisconnections={() => { setTab('disconnections'); setScrollToDrops(true); }} />
 
               <Section title="Fleet summary">
                 <FleetSummaryTable

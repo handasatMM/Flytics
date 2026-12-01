@@ -29,6 +29,22 @@ heuristic can, so it has to report its own confidence:
 * Circular features (heading, azimuth, time of day) are expanded to sin/cos,
   so 359 degrees and 0 degrees are neighbours. They are reported, permuted,
   and given partial dependence as one feature on the original angle scale.
+* Unexplained drops (optional, `events`): every row also gets an
+  out-of-fold expected value from the evaluation folds, i.e. a prediction
+  from a model that never saw that row (another flight, or another stretch
+  of the same recording). In-sample predictions would partly memorize the
+  very drops being flagged. Rows where the signal falls well short of what
+  attitude, geometry and altitude predict are flagged along the lines of
+  Telemanom (Hundman et al., KDD 2018): EWMA smoothing of the shortfall, a
+  threshold, and Telemanom's pruning. A flagged drop must also be material
+  (peak shortfall at least a quarter of the flight's normal signal range).
+  The threshold is a robust z-score
+  (median absolute deviation) rather than Telemanom's nonparametric search.
+  That search rewards flagging *few* sequences, and on a sortie with several
+  similar dropouts it chose a threshold only one point cleared, which
+  pruning then removed (0 of 5 found on the demo flight). The robust
+  threshold found 10 of 12 injected dropouts across the three demo flights,
+  with no false events (tests/test_insights.py).
 * Missing values: HistGradientBoosting handles NaN natively. Rows are
   dropped only when the *target* is missing, and features that are almost
   never present are dropped and reported. This means one unmapped column no
@@ -40,6 +56,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.signal import lfilter, lfilter_zi
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.metrics import r2_score
 from sklearn.model_selection import GroupKFold
@@ -59,6 +76,18 @@ MAX_FOLDS = 4
 FIT_MAX_ROWS = 40_000
 MIN_FEATURE_COVERAGE = 0.05  # drop a feature present in < 5% of usable rows
 _SEED = 0
+
+# Unexplained-drop detection. A stretch is flagged when the smoothed
+# shortfall exceeds EVENT_ROBUST_Z robust standard deviations
+# (1.4826 x MAD) of that flight's own smoothed residual. EVENT_PRUNE_P is
+# Telemanom's minimum percent decrease used in pruning (the paper's default).
+EVENT_ROBUST_Z = 4.0
+EVENT_PRUNE_P = 0.13
+# ...and its peak shortfall must be material: at least this share of the
+# flight's normal signal range (5th-95th percentile). This stops a 2 dB miss
+# in a steep bank from being flagged on a flight whose residuals are
+# otherwise tiny.
+EVENT_MIN_RANGE_SHARE = 0.25
 
 
 @dataclass
@@ -201,15 +230,20 @@ def _evaluate(
     splits: list[tuple[np.ndarray, np.ndarray]],
     col_sets: dict[str, list[int]] | None,
     rng: np.random.Generator,
+    oof: np.ndarray | None = None,
 ) -> tuple[list[float], dict[str, list[float]]]:
-    """Fit/score each fold; optionally collect permutation drops on the
-    held-out part of every fold."""
+    """Fit/score each fold. Optionally collect permutation drops on the
+    held-out part of every fold, and write each fold's held-out predictions
+    into `oof` (out-of-fold expected values)."""
     scores: list[float] = []
     drops: dict[str, list[float]] = {}
     for train, test in splits:
         train = _cap_rows(train, FIT_MAX_ROWS, rng)
         model = _new_model().fit(design.x[train], y[train])
-        score = _safe_r2(y[test], model.predict(design.x[test]))
+        predicted = model.predict(design.x[test])
+        if oof is not None:
+            oof[test] = predicted
+        score = _safe_r2(y[test], predicted)
         if score is None:
             continue
         scores.append(score)
@@ -299,12 +333,103 @@ def _partial_dependence(
     return curve
 
 
+def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
+    """Inclusive (start, end) index pairs of the True stretches of `mask`."""
+    if not mask.any():
+        return []
+    padded = np.concatenate([[False], mask, [False]]).astype(np.int8)
+    edges = np.flatnonzero(np.diff(padded))
+    return [(int(a), int(b) - 1) for a, b in zip(edges[::2], edges[1::2])]
+
+
+def _ewma(x: np.ndarray, span: int) -> np.ndarray:
+    alpha = 2.0 / (span + 1.0)
+    b, a = [alpha], [1.0, alpha - 1.0]
+    out, _ = lfilter(b, a, x, zi=lfilter_zi(b, a) * x[0])
+    return out
+
+
+def _prune(d: np.ndarray, runs: list[tuple[int, int]], eps: float) -> list[tuple[int, int]]:
+    """Telemanom pruning. Sort sequence maxima (plus the largest value below
+    epsilon) in descending order. A trailing chain of steps that each drop by
+    less than EVENT_PRUNE_P marks sequences that barely stand above the rest,
+    and those are removed."""
+    if not runs:
+        return runs
+    maxes = np.array([d[a:b + 1].max() for a, b in runs])
+    normal = d[d < eps]
+    order = np.argsort(-maxes)
+    chain = list(maxes[order]) + [float(normal.max()) if len(normal) else 0.0]
+    remove: list[int] = []
+    for i in range(len(chain) - 1):
+        drop = (chain[i] - chain[i + 1]) / chain[i] if chain[i] > 0 else 0.0
+        if drop < EVENT_PRUNE_P:
+            remove.append(i)
+        else:
+            remove = []
+    removed = {int(order[i]) for i in remove if i < len(order)}
+    return [r for k, r in enumerate(runs) if k not in removed]
+
+
+def _detect_unexplained_drops(
+    y: np.ndarray,
+    expected: np.ndarray,
+    group_ids: np.ndarray,
+    payload_rows: np.ndarray,
+    higher_is_better: bool,
+) -> tuple[list[dict[str, object]], int]:
+    """Per flight, in row order. Returns the events, with rows as indices into
+    the request's arrays, and the number of rows that were scored."""
+    shortfall = (expected - y) if higher_is_better else (y - expected)
+    events: list[dict[str, object]] = []
+    scored = 0
+    _, first_seen = np.unique(group_ids, return_index=True)
+    for g in group_ids[np.sort(first_seen)]:
+        idx = np.flatnonzero((group_ids == g) & np.isfinite(shortfall))
+        if len(idx) < MIN_SAMPLES:
+            continue
+        scored += len(idx)
+        raw = shortfall[idx]
+        span = int(np.clip(round(len(idx) * 0.01), 3, 30))
+        smooth = _ewma(raw, span)
+        d = np.maximum(smooth, 0.0)
+        mad = float(np.median(np.abs(smooth - np.median(smooth))))
+        eps = EVENT_ROBUST_Z * 1.4826 * mad
+        if eps <= 0:
+            continue
+        runs = _prune(d, _runs(d >= eps), eps)
+        p5, p95 = np.percentile(y[idx], [5, 95])
+        material = EVENT_MIN_RANGE_SHARE * float(p95 - p5)
+        runs = [(a, b) for a, b in runs if raw[a:b + 1].max() >= material]
+        merged: list[tuple[int, int]] = []
+        for a, b in runs:  # join stretches separated by less than one smoothing span
+            if merged and a - merged[-1][1] <= span:
+                merged[-1] = (merged[-1][0], b)
+            else:
+                merged.append((a, b))
+        for a, b in merged:
+            peak = a + int(np.argmax(raw[a:b + 1]))
+            events.append({
+                "group": str(g),
+                "startRow": int(payload_rows[idx[a]]),
+                "endRow": int(payload_rows[idx[b]]),
+                "peakRow": int(payload_rows[idx[peak]]),
+                "rows": int(b - a + 1),
+                "expected": float(expected[idx[peak]]),
+                "actual": float(y[idx[peak]]),
+                "shortfall": float(raw[peak]),
+                "meanShortfall": float(raw[a:b + 1].mean()),
+            })
+    return events, scored
+
+
 def compute_flight_dynamics_insights(
     features: dict[str, np.ndarray],
     target: np.ndarray,
     groups: np.ndarray | None = None,
     feature_groups: dict[str, list[str]] | None = None,
     circular: dict[str, float] | None = None,
+    events: dict[str, object] | None = None,
 ) -> dict[str, object]:
     if not features:
         raise ValueError("At least one feature column is required.")
@@ -346,6 +471,11 @@ def compute_flight_dynamics_insights(
     feature_cols = dict(design.source_cols)
     col_sets = {**{f"g:{k}": v for k, v in group_cols.items()}, **{f"f:{k}": v for k, v in feature_cols.items()}}
 
+    # Out-of-fold expected values for unexplained-drop detection come from
+    # whichever evaluation is primary: cross-flight, or blocked for a single
+    # flight. Either way every row is predicted by a model that didn't train on it.
+    oof = np.full(n_usable, np.nan) if events is not None else None
+
     # With several flights the blocked score is secondary (R² only, 3 folds);
     # with one flight it is the primary evaluation and also yields importance.
     blocked_scores, blocked_drops = _evaluate(
@@ -354,10 +484,11 @@ def compute_flight_dynamics_insights(
         _blocked_splits(n_usable, MAX_FOLDS if flight_count < 2 else 3),
         col_sets if flight_count < 2 else None,
         rng,
+        oof if flight_count < 2 else None,
     )
     if flight_count >= 2:
         evaluation = "crossFlight"
-        cross_scores, drops = _evaluate(design, y, _group_splits(group_ids), col_sets, rng)
+        cross_scores, drops = _evaluate(design, y, _group_splits(group_ids), col_sets, rng, oof)
         fold_count = len(cross_scores)
     else:
         evaluation = "blocked"
@@ -383,7 +514,7 @@ def compute_flight_dynamics_insights(
         lead = max(members, key=lambda m: feature_rank.get(m, 0.0))
         pdp[lead] = _partial_dependence(final_model, design, lead, rng)
 
-    return {
+    result: dict[str, object] = {
         "sampleCount": n_usable,
         "rSquared": r2_primary,
         "evaluation": evaluation,
@@ -408,3 +539,12 @@ def compute_flight_dynamics_insights(
         "partialDependence": pdp,
         "droppedFeatures": dropped,
     }
+    if events is not None and oof is not None:
+        rows_g = group_ids if group_ids is not None else np.zeros(n_usable, dtype=str)
+        found, scored = _detect_unexplained_drops(
+            y, oof, rows_g, np.flatnonzero(mask), bool(events.get("higherIsBetter", True)),
+        )
+        result["events"] = found
+        result["eventsScoredRows"] = scored
+        result["eventMethod"] = "robust-z"
+    return result

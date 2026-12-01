@@ -6,6 +6,7 @@ import { TopStrip } from '../features/upload/TopStrip';
 import { startAircraftPlaybackLoop, useAircraftStore } from '../features/aircraft/store';
 import { AnalysisPanel } from '../components/analysis/AnalysisPanel';
 import { useAnalysisStore } from '../features/analysis/store';
+import { SatcomMlRunner } from '../features/analysis/useMlInsights';
 import { SatcomPlatformScreen } from '../features/platform/SatcomPlatformScreen';
 import type { SatcomPlatform } from '../lib/satcomPlatforms';
 
@@ -66,6 +67,7 @@ export default function SatelliteCommsApp({ onBack }: Props) {
       </div>
       <PlaybackToolbar />
       <AnalysisPanel />
+      <SatcomMlRunner />
     </div>
   );
 }

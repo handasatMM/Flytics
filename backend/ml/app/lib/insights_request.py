@@ -6,7 +6,8 @@ modules send the same shape: already-resolved numeric columns, never raw CSVs.
   "target":   [number | null, ...],
   "groups":   [int | string, ...],                  # optional: flight id per row
   "featureGroups":    { "<group>": ["<name>", ...] },  # optional
-  "circularFeatures": { "<name>": <period> }          # optional, e.g. 360 or 24
+  "circularFeatures": { "<name>": <period> },         # optional, e.g. 360 or 24
+  "events": { "higherIsBetter": true }                # optional: also flag unexplained drops
 }
 """
 
@@ -61,10 +62,17 @@ def handle_insights_body(body: dict[str, Any]) -> dict[str, object]:
     ):
         raise HttpError(400, "INVALID_BODY", '"circularFeatures" must map feature name -> positive period.')
 
+    events_raw = body.get("events")
+    if events_raw is not None and not (
+        isinstance(events_raw, dict) and isinstance(events_raw.get("higherIsBetter", True), bool)
+    ):
+        raise HttpError(400, "INVALID_BODY", '"events" must be an object like {"higherIsBetter": true}.')
+
     return compute_flight_dynamics_insights(
         features,
         target,
         groups=groups,
         feature_groups=feature_groups_raw,
         circular={k: float(v) for k, v in circular_raw.items()},
+        events=events_raw,
     )

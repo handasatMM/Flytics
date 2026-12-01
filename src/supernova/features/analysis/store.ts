@@ -22,9 +22,6 @@ type State = {
   /** X/Y for RegressionChart's user-configurable OLS fit. */
   regressionX: string;
   regressionY: string;
-  /** "ML insights (beta)" toggle. Off by default, like satcom's, so the panel
-   * has no network dependency until a user opts in. */
-  mlInsightsEnabled: boolean;
   /** Whether `obstructions` is offered to the model as a predictor. Off by
    * default: it is largely a symptom of the link rather than an external
    * cause, and it tends to dominate the ranking when included. */
@@ -41,7 +38,6 @@ type Actions = {
   setSignal: (s: State['signal']) => void;
   setRegressionX: (k: string) => void;
   setRegressionY: (k: string) => void;
-  setMlInsightsEnabled: (v: boolean) => void;
   setMlIncludeObstructions: (v: boolean) => void;
 };
 
@@ -54,7 +50,6 @@ export const useSupernovaAnalysisStore = create<State & Actions>((set) => ({
   signal: 'signalQuality',
   regressionX: 'obstructions',
   regressionY: 'signalQuality',
-  mlInsightsEnabled: false,
   mlIncludeObstructions: false,
   setOpen: (v) => set({ open: v }),
   setRelationshipX: (relationshipX) => set({ relationshipX }),
@@ -71,7 +66,6 @@ export const useSupernovaAnalysisStore = create<State & Actions>((set) => ({
   setSignal: (signal) => set({ signal }),
   setRegressionX: (regressionX) => set({ regressionX }),
   setRegressionY: (regressionY) => set({ regressionY }),
-  setMlInsightsEnabled: (mlInsightsEnabled) => set({ mlInsightsEnabled }),
   setMlIncludeObstructions: (mlIncludeObstructions) => set({ mlIncludeObstructions }),
 }));
 
