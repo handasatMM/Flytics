@@ -57,3 +57,52 @@ left as an extra column, since it isn't part of the app's schema).
   obstructions** and obstructions dominate (R² ≈ 0.8) and explain the drops,
   so none remain. They are a symptom of the same link, which is why that
   box is unticked by default.
+
+## Realistic test data (`generate_realistic_data.py`)
+
+The two files above are small, hand-shaped demos. For testing against
+something closer to real logs, generate the realistic set (needs numpy;
+deterministic, about 15 s, about 13 MB, git-ignored):
+
+```
+python sample-data/generate_realistic_data.py     # writes sample-data/realistic/
+```
+
+The files come from a physical simulation rather than formulas tied to the
+target, and every planted anomaly is listed with its time span in a
+ground-truth file, so detection can be scored:
+
+| File | What it is |
+|---|---|
+| `satcom-uav-{a,b,c}.csv` | Three UAV sorties on 24 Nov 2026, 1 Hz, 4.5-6 h each: taxi, takeoff, racetracks, orbits, a low-level survey, approach, landing |
+| `satcom-ground-truth.csv` | Hub outage (all three at once), modem reset, rain fade, RF interference in a fixed area, rain at the hub (return link only), a terminal running 1.8 dB low all flight, airframe blockage in turns (negative control), TX start-up, and logging artefacts |
+| `supernova-fleet.csv` | Four business jets, two days of regional legs from TLV, gate to gate, one row per 5 s |
+| `supernova-ground-truth.csv` | No-service area, firmware regression on one tail, an in-flight reboot, rain at TLV, GNSS jamming and one spoofing episode, gate and turn obstructions (negative controls) |
+
+The `expected` column says what a good detector should do with each row:
+`flag`, `explained` (flight dynamics accounts for it), `whole-flight`
+(a per-flight offset rather than a drop) or `data-quality`.
+
+Things in these files that real logs do too, and that the demos don't have:
+
+- GEO geometry at 0 deg E (the app's default slot), rotated into the
+  airframe with standard aerospace angles. The antenna columns are an az-el
+  antenna tracking that direction, so they carry the blockage geometry.
+- Orbit bank angles swing with the wind (about 7-22 deg) as ground speed
+  changes around the circle.
+- Uplink power control holds GDT Es/No near 9.5 dB until it runs out of
+  headroom, and the inbound rate follows ACM on DVB-S2 thresholds.
+- TX is inhibited on the ground, so **GDT Es/No and GDT RSSI are blank for
+  the first ~12 minutes**. The importer only samples the first 500 rows, so
+  it types these columns as text and doesn't map them: map them by hand in
+  the import dialog, or the GDT signals have no data.
+- Baro and GPS altitude differ through QNH and temperature, and QNH falls
+  through the day. Logs have gaps, duplicate rows, GPS glitches and blank
+  fields. Under GNSS jamming the Supernova position freezes, and while
+  spoofed it reports a false fixed location with GPS ready.
+- Supernova RTT grows with distance to the nearest (assumed) ground station
+  and steps at Starlink's 15 s reconfiguration boundaries. Uplink capacity is
+  higher above 17,000 ft.
+
+Places such as the base, the op areas, the ground stations and the
+no-service area are synthetic.
