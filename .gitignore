@@ -5,6 +5,7 @@ tools/tiles.mbtiles
 public/tiles
 deploy/
 wms-map-test/
+.serena
 
 # Flight Debrief admin runtime state — per-deployment configuration written
 # the first time an admin sets it up (column mapping, translations, value
