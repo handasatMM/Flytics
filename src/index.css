@@ -4183,6 +4183,152 @@ select {
   bottom: 1.25rem
 }
 
+/* Dragging the dashboard panel wider (see useDashboardPanelWidth). */
+.debrief-tab-panel.resizing {
+  transition: none;
+  user-select: none
+}
+
+.debrief-panel-resizer {
+  position: absolute;
+  top: 1.25rem;
+  bottom: 1.25rem;
+  inset-inline-start: calc(1.25rem + 50vw - 5px);
+  width: 10px;
+  z-index: 501;
+  cursor: ew-resize;
+  touch-action: none
+}
+
+.debrief-panel-resizer::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 4px;
+  height: 3rem;
+  margin-top: -1.5rem;
+  border-radius: 2px;
+  background: #334155;
+  transition: background .15s
+}
+
+.debrief-panel-resizer:hover::after,
+.debrief-panel-resizer.dragging::after {
+  background: #3b82f6
+}
+
+/* Personal dashboard graphs: drag pans time across every graph. */
+.dashboard-chart {
+  cursor: grab
+}
+
+.dashboard-chart.dragging {
+  cursor: grabbing;
+  user-select: none
+}
+
+/* The "i" shortcuts note in the dashboard toolbar. */
+.dashboard-info {
+  position: relative
+}
+
+.dashboard-info-btn {
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  border: 1px solid #475569;
+  background: transparent;
+  color: #cbd5e1;
+  font: italic 700 0.8rem/1 Georgia, serif;
+  cursor: pointer
+}
+
+.dashboard-info-btn:hover,
+.dashboard-info-btn.active {
+  border-color: #3b82f6;
+  color: #e2e8f0;
+  background: #1e293b
+}
+
+.dashboard-info-popover {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  /* The button sits at the panel's far (map-side) end; opening toward the
+     panel's inside keeps the box from being clipped by the panel's edge. */
+  inset-inline-end: 0;
+  z-index: 700;
+  width: 22rem;
+  max-width: 80vw;
+  padding: 0.7rem 0.9rem;
+  background: #17212e;
+  border: 1px solid #334155;
+  border-radius: 0.55rem;
+  box-shadow: 0 0.5rem 1.5rem rgba(0,0,0,.5);
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  line-height: 1.5
+}
+
+.dashboard-info-title {
+  color: #e2e8f0;
+  font-weight: 600;
+  margin-bottom: 0.25rem
+}
+
+.dashboard-info-popover ul {
+  margin: 0 0 0.6rem;
+  padding-inline-start: 1rem
+}
+
+.dashboard-info-popover ul:last-child {
+  margin-bottom: 0
+}
+
+.dashboard-info-popover b {
+  color: #e2e8f0;
+  font-weight: 600
+}
+
+/* Map distance ruler (mapRuler.ts). */
+.map-ruler-control .map-ruler-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  color: #1f2937;
+  font-size: 14px;
+  cursor: pointer
+}
+
+.map-ruler-control .map-ruler-btn.active {
+  background: #facc15
+}
+
+.map-ruler-measuring,
+.map-ruler-measuring .leaflet-interactive {
+  cursor: crosshair !important
+}
+
+.leaflet-tooltip.map-ruler-leg,
+.leaflet-tooltip.map-ruler-total {
+  background: #111827e6;
+  color: #facc15;
+  border: 1px solid #facc15;
+  border-radius: 0.3rem;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: none;
+  white-space: nowrap
+}
+
+.leaflet-tooltip.map-ruler-leg::before,
+.leaflet-tooltip.map-ruler-total::before {
+  display: none
+}
+
 .debrief-tab-placeholder {
   padding: 2rem 0.5rem;
   text-align: center;

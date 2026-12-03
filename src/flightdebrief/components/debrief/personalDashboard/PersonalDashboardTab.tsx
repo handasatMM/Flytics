@@ -17,6 +17,11 @@ type Props = {
   selectedTimeSec: number | null;
   onSelectTime: (t: number) => void;
   onClearSelectedTime: () => void;
+  /** The dashboard's one time window (toolbar slider, every graph's x axis,
+   * and the map, which greys the route outside it) — owned by
+   * FlightDebriefView because the map uses it too. null = whole flight. */
+  rangeSec: readonly [number, number] | null;
+  onRangeChange: (range: readonly [number, number] | null) => void;
 };
 
 function isDirty(preset: DashboardPreset | null, cards: DashboardCard[], layout: DashboardLayoutItem[]): boolean {
@@ -44,7 +49,9 @@ function loadInitialState() {
   };
 }
 
-export function PersonalDashboardTab({ flight, selectedTimeSec, onSelectTime, onClearSelectedTime }: Props) {
+export function PersonalDashboardTab({
+  flight, selectedTimeSec, onSelectTime, onClearSelectedTime, rangeSec, onRangeChange: setRangeSec,
+}: Props) {
   const [initial] = useState(loadInitialState);
   const [presets, setPresets] = useState<DashboardPreset[]>(initial.presets);
   const [activePresetId, setActivePresetId] = useState<string | null>(initial.activePresetId);
@@ -53,12 +60,6 @@ export function PersonalDashboardTab({ flight, selectedTimeSec, onSelectTime, on
   const [editingId, setEditingId] = useState<string | null>(null);
   const [displayNames, setDisplayNames] = useState<ColumnDisplayNames>({});
   const [codebook, setCodebook] = useState<Codebook>({});
-  // The toolbar's time-range slider. Ephemeral like selectedTimeSec (the
-  // click-to-filter instant) below — a live view filter, not part of the
-  // saved dashboard configuration, so it resets on leaving the tab rather
-  // than being written into a preset.
-  const [rangeSec, setRangeSec] = useState<readonly [number, number] | null>(null);
-  useEffect(() => { setRangeSec(null); }, [flight]);
   useEffect(() => {
     const platform = normalizePlatformId(flight.meta.platformType) ?? DEFAULT_PLATFORM;
     fetchColumnDisplayNames(platform).then(setDisplayNames);
@@ -184,6 +185,7 @@ export function PersonalDashboardTab({ flight, selectedTimeSec, onSelectTime, on
         selectedTimeSec={selectedTimeSec}
         rangeSec={rangeSec}
         onSelectTime={onSelectTime}
+        onRangeChange={setRangeSec}
       />
     </div>
   );

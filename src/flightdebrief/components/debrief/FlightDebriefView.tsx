@@ -14,6 +14,7 @@ import { EventLogTab } from './EventLogTab';
 import { CommsTab } from './CommsTab';
 import type { CommsSubTab } from './CommsTab';
 import { PersonalDashboardTab } from './personalDashboard/PersonalDashboardTab';
+import { useDashboardPanelWidth } from './personalDashboard/useDashboardPanelWidth';
 import { isSahronFlight } from '../../../sahron/lib/types';
 import { EngineTab } from '../../../sahron/components/EngineTab';
 import { FuelSystemTab } from '../../../sahron/components/FuelSystemTab';
@@ -119,6 +120,14 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
   // the always-visible map AND the dashboard's own graph cards can set it,
   // and the map should only react to clicks while that tab is actually open.
   const [selectedTimeSec, setSelectedTimeSec] = useState<number | null>(null);
+  // The personal dashboard's time window — a live view filter, not part of a
+  // saved dashboard. Owned here because the map greys the route outside it.
+  const [dashboardRangeSec, setDashboardRangeSec] = useState<readonly [number, number] | null>(null);
+  useEffect(() => { setDashboardRangeSec(null); }, [flight]);
+  const mapAreaRef = useRef<HTMLDivElement>(null);
+  const tabPanelRef = useRef<HTMLDivElement>(null);
+  const dashboardPanel = useDashboardPanelWidth(mapAreaRef, tabPanelRef);
+  const dashboardOpen = tab === 'personaldashboard';
   // 0..1. Only covers the client-side capture phase (map + charts) — that is
   // where nearly all the wall-clock time actually goes (see pdfExport.ts);
   // the one network request afterward is comparatively quick and has no
@@ -327,7 +336,7 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
         </div>
       </div>
 
-      <div className="debrief-map-area">
+      <div className="debrief-map-area" ref={mapAreaRef}>
         <div ref={mapWrapperRef} style={{ width: '100%', height: '100%' }}>
           <StaticMapCanvas
             flight={flight}
@@ -339,6 +348,7 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
             selectedTimeSec={tab === 'personaldashboard' ? selectedTimeSec : null}
             onSelectTime={tab === 'personaldashboard' ? setSelectedTimeSec : undefined}
             highlightedMode={highlightedMode}
+            timeRangeSec={tab === 'personaldashboard' ? dashboardRangeSec : null}
           />
         </div>
 
@@ -358,7 +368,21 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
           />
         )}
 
-        <div className={`debrief-tab-panel${tab === 'personaldashboard' ? ' wide' : ''}`}>
+        {dashboardOpen && (
+          <div
+            className={`debrief-panel-resizer${dashboardPanel.dragging ? ' dragging' : ''}`}
+            style={dashboardPanel.width !== null
+              ? { insetInlineStart: `calc(1.25rem + ${dashboardPanel.width}px - 5px)` }
+              : undefined}
+            title="גרירה להרחבת הדאשבורד · לחיצה כפולה: מסך כמעט מלא / רגיל"
+            {...dashboardPanel.handleProps}
+          />
+        )}
+        <div
+          ref={tabPanelRef}
+          className={`debrief-tab-panel${dashboardOpen ? ' wide' : ''}${dashboardPanel.dragging ? ' resizing' : ''}`}
+          style={dashboardOpen && dashboardPanel.width !== null ? { width: dashboardPanel.width } : undefined}
+        >
           <div className="dialog-tabs">
             {tabs.map((t) => (
               <button
@@ -571,6 +595,8 @@ export function FlightDebriefView({ flight, onBack, onOpenDictionary,
               selectedTimeSec={selectedTimeSec}
               onSelectTime={setSelectedTimeSec}
               onClearSelectedTime={() => setSelectedTimeSec(null)}
+              rangeSec={dashboardRangeSec}
+              onRangeChange={setDashboardRangeSec}
             />
           ) : sahron && tab === 'engine' ? (
             <EngineTab flight={sahron} />

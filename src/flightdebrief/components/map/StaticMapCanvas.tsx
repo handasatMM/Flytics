@@ -14,6 +14,17 @@ import { columnForRole } from '../../lib/columnLookup';
 import type { CommsSubTab } from '../debrief/CommsTab';
 import type { EventLogRow } from '../../lib/eventLog';
 import { attachConfiguredMapLayers, type MapLayerHandle } from '../../../lib/mapWmsLayer';
+import { attachMapRuler, isRulerActive } from './mapRuler';
+
+/** The personal dashboard's time window greys the route outside it: drawn
+ * over the coloured route, in its own pane so it never takes the mouse. */
+const RANGE_MASK_PANE = 'debriefRangeMask';
+/** Above the mask: the part inside the window, redrawn in its own colours so
+ * a route that passes the same place twice is not hidden by the grey of the
+ * other pass. */
+const RANGE_ON_PANE = 'debriefRangeOn';
+const RANGE_MASK_COLOR = '#3b4350';
+const RANGE_MASK_WEIGHT = 6;
 
 /**
  * Non-animated map for the Flight Debrief section: unlike the satcom/Supernova
@@ -397,17 +408,21 @@ type Props = {
    * personal dashboard's click-to-filter. Undefined leaves the map exactly as
    * inert to clicks as it always was (used on every tab but the dashboard). */
   onSelectTime?: (timeSec: number) => void;
+  /** The personal dashboard's time window [startSec, endSec], or null. The
+   * route outside it is drawn grey; null leaves the route as it is. */
+  timeRangeSec?: readonly [number, number] | null;
 };
 
 export function StaticMapCanvas({
   flight, commsMode = null, selectedEvent = null, onMapReady, selectedTimeSec = null, onSelectTime,
-  highlightedMode = null,
+  highlightedMode = null, timeRangeSec = null,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const routeLayerRef = useRef<LayerGroup | null>(null);
   const eventLayerRef = useRef<LayerGroup | null>(null);
   const selectionLayerRef = useRef<LayerGroup | null>(null);
+  const rangeMaskLayerRef = useRef<LayerGroup | null>(null);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -442,6 +457,13 @@ export function StaticMapCanvas({
     // never stale for longer than it has to be.
     let cancelled = false;
     mapRef.current = map;
+    const maskPane = map.createPane(RANGE_MASK_PANE);
+    maskPane.style.zIndex = '450';
+    maskPane.style.pointerEvents = 'none';
+    const onPane = map.createPane(RANGE_ON_PANE);
+    onPane.style.zIndex = '460';
+    onPane.style.pointerEvents = 'none';
+    const detachRuler = attachMapRuler(map);
     onMapReady?.(map, null);
     attachConfiguredMapLayers(map, offlineLayer, 'מפה פשוטה').then((layers) => {
       if (!cancelled) onMapReady?.(map, layers);
@@ -449,6 +471,7 @@ export function StaticMapCanvas({
 
     return () => {
       cancelled = true;
+      detachRuler();
       onMapReady?.(null, null);
       map.remove();
       mapRef.current = null;
@@ -732,6 +755,8 @@ export function StaticMapCanvas({
     const { lat, lon, timeSec } = flight.raw;
 
     const handleClick = (e: { latlng: { distanceTo: (p: [number, number]) => number } }) => {
+      // While the ruler is measuring, clicks are its points, not a time pick.
+      if (isRulerActive(map)) return;
       let bestIdx = -1;
       let bestDist = Infinity;
       for (let i = 0; i < lat.length; i++) {
@@ -773,6 +798,76 @@ export function StaticMapCanvas({
     }).addTo(group);
     selectionLayerRef.current = group;
   }, [flight, selectedTimeSec]);
+
+  // The dashboard's time window: every stretch of route outside it is
+  // overdrawn in grey. Its own layer, so moving the window (which happens on
+  // every frame of a graph drag) never rebuilds the route itself.
+  useEffect(() => {
+    const map = mapRef.current;
+    rangeMaskLayerRef.current?.remove();
+    rangeMaskLayerRef.current = null;
+    if (!map || !flight || !timeRangeSec) return;
+    const { lat, lon, timeSec } = flight.raw;
+    const [lo, hi] = timeRangeSec;
+    const group = new LayerGroup().addTo(map);
+    let run: [number, number][] = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        new Polyline(run, {
+          pane: RANGE_MASK_PANE, color: RANGE_MASK_COLOR, weight: RANGE_MASK_WEIGHT,
+          opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false,
+        }).addTo(group);
+      } else if (run.length === 1) {
+        new CircleMarker(run[0], {
+          pane: RANGE_MASK_PANE, radius: RANGE_MASK_WEIGHT / 2, weight: 0,
+          fillColor: RANGE_MASK_COLOR, fillOpacity: 1, interactive: false,
+        }).addTo(group);
+      }
+      run = [];
+    };
+    for (let i = 0; i < lat.length; i++) {
+      const outside = timeSec[i] < lo || timeSec[i] > hi;
+      if (outside && Number.isFinite(lat[i]) && Number.isFinite(lon[i])) run.push([lat[i], lon[i]]);
+      else flush();
+    }
+    flush();
+
+    // The window's own stretch, in the route's colours, over the grey. Cut
+    // at data gaps and at colour changes, like the route itself.
+    const colorAt = new Array<string>(lat.length);
+    for (const seg of buildRouteSegments(flight)) {
+      for (let i = seg.startIdx; i <= seg.endIdx && i < lat.length; i++) colorAt[i] = seg.color;
+    }
+    let on: [number, number][] = [];
+    let onColor = '';
+    let prevT = NaN;
+    const flushOn = () => {
+      if (on.length >= 2) {
+        new Polyline(on, {
+          pane: RANGE_ON_PANE, color: onColor || PHASE_COLORS[1], weight: 3,
+          opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false,
+        }).addTo(group);
+      }
+      on = [];
+    };
+    for (let i = 0; i < lat.length; i++) {
+      const inside = timeSec[i] >= lo && timeSec[i] <= hi && Number.isFinite(lat[i]) && Number.isFinite(lon[i]);
+      if (!inside) { flushOn(); prevT = NaN; continue; }
+      const c = colorAt[i] ?? '';
+      if (on.length > 0 && (c !== onColor || timeSec[i] - prevT > TIME_GAP_THRESHOLD_SEC)) {
+        const last = on[on.length - 1];
+        const gap = timeSec[i] - prevT > TIME_GAP_THRESHOLD_SEC;
+        flushOn();
+        // A colour change continues from the same point; a gap does not.
+        if (!gap) on.push(last);
+      }
+      onColor = c;
+      on.push([lat[i], lon[i]]);
+      prevT = timeSec[i];
+    }
+    flushOn();
+    rangeMaskLayerRef.current = group;
+  }, [flight, timeRangeSec]);
 
   return (
     <div className="map-root">

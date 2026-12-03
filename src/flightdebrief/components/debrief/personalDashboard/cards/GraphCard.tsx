@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { StaticChart, downsamplePairs } from '../../../../../components/charts/base';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { downsamplePairs } from '../../../../../components/charts/base';
+import { DashboardChart } from './DashboardChart';
 import {
   avgMarkLine, chartGrid, lineSeries, meanOf, multiSeriesTooltip, relativeAxis,
   selectionMarkLine, seriesColor, timeAxis, TIME_SCALE, toRelativePairs, valueAxis,
@@ -10,7 +11,7 @@ import type { GraphCardConfig } from '../dashboardTypes';
 import { MissingColumn } from './MissingColumn';
 import { displayName, type ColumnDisplayNames } from '../../../../lib/columnDisplayNames';
 import { translateValue, type Codebook } from '../../../../lib/columnCodebook';
-import type { XAxisMode } from '../../../../lib/xAxisMode';
+import { formatXValue, type XAxisMode } from '../../../../lib/xAxisMode';
 
 const MIN_HEIGHT = 140;
 
@@ -35,7 +36,7 @@ function useMeasuredHeight() {
 function buildOption(
   config: GraphCardConfig, timeSec: NumericSeries, columnsByName: Record<string, FlightDebriefColumnEntry>,
   displayNames: ColumnDisplayNames, codebook: Codebook,
-  selectedTimeSec: number | null, rangeSec: readonly [number, number] | null,
+  selectedTimeSec: number | null,
   relative: boolean, xMode: XAxisMode,
 ) {
   const isSingle = config.columns.length === 1;
@@ -92,14 +93,25 @@ function buildOption(
     : (relative ? relativeAxis() : valueAxis());
 
   return {
+    backgroundColor: 'transparent',
+    textStyle: { color: '#cbd5e1' },
+    animation: false,
     grid: chartGrid(isSingle ? 0 : 1),
-    // Cropping the visible window (rather than slicing the series data) keeps
-    // this a plain zoom: the same downsampled series is reused, ECharts just
-    // clips to [start, end] — no separate resampling path to keep in sync
-    // with the un-cropped one.
-    xAxis: rangeSec
-      ? { ...timeAxis(xMode), min: rangeSec[0] * TIME_SCALE, max: rangeSec[1] * TIME_SCALE }
-      : timeAxis(xMode),
+    // No min/max here: the visible window is the dashboard's shared one and
+    // is applied by DashboardChart on top of this option. The label under the
+    // cursor on the axis itself shows the time being pointed at.
+    xAxis: {
+      ...timeAxis(xMode),
+      axisPointer: {
+        label: {
+          show: true,
+          formatter: (p: { value: unknown }) => formatXValue(xMode, Number(p.value) / TIME_SCALE),
+          backgroundColor: '#1e293b',
+          color: '#e2e8f0',
+          fontSize: 11,
+        },
+      },
+    },
     yAxis,
     tooltip: multiSeriesTooltip({}, xMode),
     ...(isSingle
@@ -117,7 +129,7 @@ function buildOption(
 
 export function GraphCard({
   config, timeSec, columnsByName, displayNames, codebook = {},
-  selectedTimeSec = null, rangeSec = null, onSelectTime, xMode = 'time',
+  selectedTimeSec = null, rangeSec = null, onSelectTime, xMode = 'time', onRangeChange,
 }: {
   config: GraphCardConfig;
   timeSec: NumericSeries;
@@ -138,6 +150,8 @@ export function GraphCard({
   onSelectTime?: (timeSec: number) => void;
   /** Whether samples are keyed by clock or by row position. */
   xMode?: XAxisMode;
+  /** Moves the dashboard's shared time window (drag / Shift+wheel / + -). */
+  onRangeChange?: (range: readonly [number, number] | null) => void;
 }) {
   // One wrapper stays mounted across every state (empty/missing/chart) so
   // ResizeObserver attaches once and keeps tracking - if the ref'd element
@@ -147,22 +161,34 @@ export function GraphCard({
   const [ref, height] = useMeasuredHeight();
 
   const missing = config.columns.filter((c) => !columnsByName[c]);
+  const ready = config.columns.length > 0 && missing.length === 0;
+  const relative = config.relative ?? false;
+  const option = useMemo(
+    () => (ready
+      ? buildOption(config, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, relative, xMode)
+      : null),
+    [ready, config, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, relative, xMode],
+  );
+  const bounds = useMemo(
+    () => [timeSec[0] ?? 0, timeSec[timeSec.length - 1] ?? 0] as const,
+    [timeSec],
+  );
 
   let content: React.ReactNode;
   if (config.columns.length === 0) {
     content = <div className="dashboard-card-empty">בחר עמודות להצגה</div>;
   } else if (missing.length > 0) {
     content = <MissingColumn columns={missing} displayNames={displayNames} />;
-  } else if (height > 0) {
+  } else if (height > 0 && option) {
     content = (
-      <StaticChart
+      <DashboardChart
         height={height}
-        option={buildOption(
-          config, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, rangeSec,
-          config.relative ?? false, xMode,
-        )}
-        notMerge
-        onPointClick={onSelectTime ? (xMs) => onSelectTime(xMs / TIME_SCALE) : undefined}
+        option={option}
+        scale={TIME_SCALE}
+        bounds={bounds}
+        xWindow={rangeSec}
+        onXWindowChange={(r) => onRangeChange?.(r)}
+        onPointClick={onSelectTime}
       />
     );
   }

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { DashboardCardType, DashboardPreset } from './dashboardTypes';
 import { formatXValue, type XAxisMode } from '../../../lib/xAxisMode';
 import { DashboardTimeRangeSlider } from './DashboardTimeRangeSlider';
+import { DashboardShortcutsInfo } from './DashboardShortcutsInfo';
 
 function GraphIcon() {
   return (
@@ -97,6 +98,8 @@ export function DashboardToolbar({
           xMode={xMode}
         />
       )}
+
+      <DashboardShortcutsInfo />
 
       <div className="dashboard-preset-bar">
         <select

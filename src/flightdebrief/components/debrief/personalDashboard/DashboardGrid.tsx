@@ -46,7 +46,7 @@ function RelativeIcon() {
 }
 
 function CardBody({
-  card, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, rangeSec, onSelectTime, xMode,
+  card, timeSec, columnsByName, displayNames, codebook, selectedTimeSec, rangeSec, onSelectTime, xMode, onRangeChange,
 }: {
   card: DashboardCard;
   timeSec: NumericSeries;
@@ -57,6 +57,7 @@ function CardBody({
   rangeSec: readonly [number, number] | null;
   onSelectTime: (t: number) => void;
   xMode: XAxisMode;
+  onRangeChange: (range: readonly [number, number] | null) => void;
 }) {
   switch (card.type) {
     case 'graph':
@@ -65,7 +66,7 @@ function CardBody({
           config={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames}
           codebook={codebook}
           selectedTimeSec={selectedTimeSec} rangeSec={rangeSec} onSelectTime={onSelectTime}
-          xMode={xMode}
+          xMode={xMode} onRangeChange={onRangeChange}
         />
       );
     case 'table':
@@ -90,7 +91,7 @@ function CardBody({
 export function DashboardGrid({
   cards, layout, timeSec, columnsByName, displayNames, codebook,
   editingId, onToggleEdit, onCardChange, onRemoveCard, onLayoutChange, xMode,
-  selectedTimeSec, rangeSec, onSelectTime,
+  selectedTimeSec, rangeSec, onSelectTime, onRangeChange,
 }: {
   cards: DashboardCard[];
   /** Whether samples are keyed by clock or by row position (xAxisMode.ts). */
@@ -112,6 +113,8 @@ export function DashboardGrid({
   /** The toolbar's time-range slider — null means the whole flight. */
   rangeSec: readonly [number, number] | null;
   onSelectTime: (t: number) => void;
+  /** Moves that shared window — every graph card drives it. */
+  onRangeChange: (range: readonly [number, number] | null) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -172,6 +175,7 @@ export function DashboardGrid({
                   card={card} timeSec={timeSec} columnsByName={columnsByName} displayNames={displayNames}
                   codebook={codebook} xMode={xMode}
                   selectedTimeSec={selectedTimeSec} rangeSec={rangeSec} onSelectTime={onSelectTime}
+                  onRangeChange={onRangeChange}
                 />
               </div>
               {editingId === card.id && (
