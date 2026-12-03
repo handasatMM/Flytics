@@ -8,8 +8,20 @@ type Props = {
   profiles: ColumnProfile[];
   proposals: AutoMapProposal[];
   sampleRows: Record<string, string>[];
-  onConfirm: (mapping: ConfirmedMapping) => void;
+  /** Also hands back the raw per-column choices (role | 'extra' | 'ignore'),
+   * which is what a saved connection keeps. */
+  onConfirm: (mapping: ConfirmedMapping, choices: Record<string, string>) => void;
   onCancel: () => void;
+  /** Start from these choices instead of the auto-proposal (a saved connection). */
+  initialChoices?: Record<string, string>;
+  /** Overrides for the window's title and confirm button (e.g. editing a
+   * saved connection, where confirming saves rather than imports). */
+  title?: string;
+  confirmLabel?: string;
+  /** A line under the title, e.g. that the choice will be remembered. */
+  note?: string;
+  /** Roles the confirm button also requires (satcom multi-aircraft: tailId). */
+  requireRoles?: string[];
   // Defaults to the satellite-comms role registry; pass a different one (e.g.
   // Supernova's) to reuse this same dialog against another app's schema.
   roles?: RoleSpec[];
@@ -28,15 +40,17 @@ type Props = {
  */
 export function SchemaMappingDialog({
   fileName, headers, profiles, proposals, sampleRows, onConfirm, onCancel, roles = ROLES,
+  initialChoices, title, confirmLabel, note, requireRoles,
 }: Props) {
   // State: per column, its choice — role id | 'extra' | 'ignore'
   const initial = useMemo(() => {
+    if (initialChoices) return { ...initialChoices };
     const m: Record<string, string> = {};
     for (const p of proposals) {
       m[p.column] = p.roleId ?? 'extra';
     }
     return m;
-  }, [proposals]);
+  }, [proposals, initialChoices]);
 
   const [choices, setChoices] = useState(initial);
 
@@ -59,7 +73,15 @@ export function SchemaMappingDialog({
     return { roleByColumn, extras };
   }, [choices, headers, profiles]);
 
-  const validation = useMemo(() => validateMapping(mapping, roles), [mapping, roles]);
+  const validation = useMemo(() => {
+    const base = validateMapping(mapping, roles);
+    const mapped = new Set(Object.values(mapping.roleByColumn));
+    const extra = (requireRoles ?? [])
+      .filter((r) => !mapped.has(r))
+      .map((r) => `Required role "${roles.find((x) => x.id === r)?.label ?? r}" (${r}) is not mapped.`);
+    if (extra.length === 0) return base;
+    return { ok: false as const, errors: [...(base.ok ? [] : base.errors), ...extra] };
+  }, [mapping, roles, requireRoles]);
   const missing = useMemo(() => missingRequired(
     headers.map(col => ({
       column: col,
@@ -111,8 +133,9 @@ export function SchemaMappingDialog({
       <div className="schema-dialog">
         <div className="sd-header">
           <div>
-            <div className="sd-title">Map columns to roles</div>
+            <div className="sd-title">{title ?? 'Map columns to roles'}</div>
             <div className="sd-subtitle">{fileName} · {headers.length} columns · sampled {sampleRows.length} rows</div>
+            {note && <div className="sd-subtitle sd-note" dir="rtl">{note}</div>}
           </div>
           <button className="sd-close" onClick={onCancel}>×</button>
         </div>
@@ -128,6 +151,9 @@ export function SchemaMappingDialog({
             <div className="sd-warning">
               ⚠ Missing required roles: {missing.map(r => r.label).join(', ')}
             </div>
+          )}
+          {!validation.ok && missing.length === 0 && (
+            <div className="sd-warning">⚠ {validation.errors.join(' ')}</div>
           )}
 
           <table className="sd-table">
@@ -206,10 +232,10 @@ export function SchemaMappingDialog({
             <button
               className="sd-btn sd-btn-primary"
               disabled={!validation.ok}
-              onClick={() => onConfirm(mapping)}
-              title={validation.ok ? 'Import with this mapping' : validation.errors.join('\n')}
+              onClick={() => onConfirm(mapping, choices)}
+              title={validation.ok ? (confirmLabel ?? 'Import with this mapping') : validation.errors.join('\n')}
             >
-              Import
+              {confirmLabel ?? 'Import'}
             </button>
           </div>
         </div>

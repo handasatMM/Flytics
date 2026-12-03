@@ -3,7 +3,12 @@ import { antennaElevationColor, esNoColor, rollColor, COLORS } from '../../lib/c
 import { formatTimestamp } from '../../lib/geo/time';
 import { MAX_INTERP_GAP_SEC } from '../../features/simulation/dataGaps';
 
-type Props = { sample: LiveSample | null };
+type Props = {
+  sample: LiveSample | null;
+  /** role id -> this file's own column name: rows of file columns are
+   * labelled with it. Absent, the built-in names are used. */
+  columnNames?: Record<string, string>;
+};
 
 function fmt(n: number, dp = 2): string {
   if (!Number.isFinite(n)) return '—';
@@ -27,8 +32,9 @@ function readableText(bg: string): string {
   return lum > 0.6 ? '#111' : '#fff';
 }
 
-export function TelemetryGrid({ sample }: Props) {
+export function TelemetryGrid({ sample, columnNames }: Props) {
   if (!sample) return <div className="telemetry-empty">No data at cursor.</div>;
+  const name = (role: string, fallback: string) => columnNames?.[role] ?? fallback;
 
   const rollC = rollColor(sample.roll);
   const rxC = antennaElevationColor(sample.antRxElevation);
@@ -70,45 +76,45 @@ export function TelemetryGrid({ sample }: Props) {
         ) : (
           <Row label="Timestamp" value={formatTimestamp(sample.t)} />
         )}
-        <Row label="Latitude" value={`${fmt(sample.lat, 5)}°`} />
-        <Row label="Longitude" value={`${fmt(sample.lon, 5)}°`} />
-        {hasGps && <Row label="GPS altitude" value={`${fmt(sample.gpsAlt, 0)} ft`} />}
-        {hasBaro && <Row label="Baro altitude" value={`${fmt(sample.baroAlt, 0)} ft`} />}
+        <Row label={name('lat', 'Latitude')} value={`${fmt(sample.lat, 5)}°`} />
+        <Row label={name('lon', 'Longitude')} value={`${fmt(sample.lon, 5)}°`} />
+        {hasGps && <Row label={name('gpsAlt', 'GPS altitude')} value={`${fmt(sample.gpsAlt, 0)} ft`} />}
+        {hasBaro && <Row label={name('baroAlt', 'Baro altitude')} value={`${fmt(sample.baroAlt, 0)} ft`} />}
         <Row label="Selected altitude" value={`${fmt(sample.selectedAltFt, 0)} ft`} />
 
-        <Row label="Heading" value={`${fmt(sample.heading, 1)}°`} />
-        {hasPitch && <Row label="Pitch" value={`${fmt(sample.pitch, 1)}°`} />}
+        <Row label={name('heading', 'Heading')} value={`${fmt(sample.heading, 1)}°`} />
+        {hasPitch && <Row label={name('pitch', 'Pitch')} value={`${fmt(sample.pitch, 1)}°`} />}
         {hasRoll && (
-          <Row label="Roll">
+          <Row label={name('roll', 'Roll')}>
             <Badge color={rollC.hex}>{fmt(sample.roll, 1)}°</Badge>
           </Row>
         )}
 
-        {hasAzimuth && <Row label="Antenna Az (mech)" value={`${fmt(sample.antMechAzimuth, 1)}°`} />}
+        {hasAzimuth && <Row label={name('antMechAzimuth', 'Antenna Az (mech)')} value={`${fmt(sample.antMechAzimuth, 1)}°`} />}
         {hasRx && (
-          <Row label="Antenna RX elev">
+          <Row label={name('antRxElevation', 'Antenna RX elev')}>
             <Badge color={rxC.hex}>{fmt(sample.antRxElevation, 1)}°</Badge>
           </Row>
         )}
         {hasTx && (
-          <Row label="Antenna TX elev">
+          <Row label={name('antTxElevation', 'Antenna TX elev')}>
             <Badge color={txC.hex}>{fmt(sample.antTxElevation, 1)}°</Badge>
           </Row>
         )}
 
         {hasUav && (
-          <Row label="UAV Es/No">
+          <Row label={name('uavEsNo', 'UAV Es/No')}>
             <Badge color={uavC.hex}>{fmt(sample.uavEsNo, 2)} dB</Badge>
           </Row>
         )}
         {hasGdt && (
-          <Row label="GDT Es/No">
+          <Row label={name('gdtEsNo', 'GDT Es/No')}>
             <Badge color={gdtC.hex}>{fmt(sample.gdtEsNo, 2)} dB</Badge>
           </Row>
         )}
-        {hasRssi && <Row label="GDT RSSI" value={`${fmt(sample.gdtRssi, 1)} dBm`} />}
+        {hasRssi && <Row label={name('gdtRssi', 'GDT RSSI')} value={`${fmt(sample.gdtRssi, 1)} dBm`} />}
 
-        {sample.inboundDataRate && <Row label="Inbound rate" value={sample.inboundDataRate} />}
+        {sample.inboundDataRate && <Row label={name('inboundDataRate', 'Inbound rate')} value={sample.inboundDataRate} />}
 
         <Row label="Sat angle (roll-adj)">
           <Badge color={COLORS.gray}>{fmt(sample.satAngleDeg, 2)}°</Badge>

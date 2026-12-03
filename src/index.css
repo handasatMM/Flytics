@@ -974,6 +974,75 @@ select {
   background: #1976d2
 }
 
+/* Satcom: the upload button with a menu arrow (managers only) — "ערוך חיבור". */
+.upload-split {
+  position: relative;
+  display: inline-flex
+}
+
+.upload-split.with-menu > .upload-btn:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0
+}
+
+.upload-btn.upload-menu-toggle {
+  border: none;
+  border-inline-start: 1px solid rgba(255,255,255,.35);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  padding: 0.375rem 0.45rem;
+  cursor: pointer;
+  font-size: 0.7rem
+}
+
+.upload-menu {
+  position: fixed;
+  z-index: 1200;
+  min-width: 9rem;
+  padding: 0.25rem;
+  background: #17212e;
+  border: 1px solid #334155;
+  border-radius: 0.375rem;
+  box-shadow: 0 0.5rem 1.25rem rgba(0,0,0,.45)
+}
+
+.upload-menu-item {
+  display: block;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  background: transparent;
+  border: none;
+  border-radius: 0.25rem;
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  text-align: start;
+  cursor: pointer
+}
+
+.upload-menu-item:hover {
+  background: #1e293b
+}
+
+.upload-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  color: #a7f3d0;
+  padding: 0.25rem 0.5rem;
+  background: #10241c;
+  border-radius: 0.25rem
+}
+
+.upload-notice.error {
+  color: #fecaca;
+  background: #2a1414
+}
+
+.sd-note {
+  color: #93c5fd
+}
+
 .progress {
   font-size: 0.75rem;
   color: #94a3b8;

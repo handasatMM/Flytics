@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { AircraftDataset, SatelliteConfig, AltitudeSource } from '../../lib/types';
 import type { DisconnectComparison } from '../../lib/analysis/disconnections';
+import { roleColumnNamesOf, setRoleColumnNames } from '../../lib/analysis/fields';
 
 // Distinct, map-readable palette (PRD §5.4 — each aircraft gets a distinct color).
 const PALETTE = [
@@ -346,3 +347,11 @@ export function startAircraftPlaybackLoop(): () => void {
   raf = requestAnimationFrame(step);
   return () => cancelAnimationFrame(raf);
 }
+
+// The analysis fields are named after the loaded files' own columns
+// (lib/analysis/fields.ts): refreshed whenever the set of files changes,
+// before any component re-renders with the new set.
+useAircraftStore.subscribe((s, prev) => {
+  if (s.order === prev.order && s.aircraft === prev.aircraft) return;
+  setRoleColumnNames(roleColumnNamesOf(s.order.map((id) => s.aircraft[id]).filter(Boolean)));
+});

@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAircraftStore } from '../../features/aircraft/store';
+import { roleColumnNamesOf } from '../../lib/analysis/fields';
 import { useLiveSample } from '../../features/simulation/useLiveSample';
 import { TelemetryGrid } from './TelemetryGrid';
 import { Aircraft3DPreview } from '../three/Aircraft3DPreview';
@@ -26,6 +27,8 @@ export function AircraftHoverDialog() {
   // once pinned (via click), it stays on the selected aircraft.
   const focusId = pinned ? selectedId : (hoveredId ?? selectedId);
   const focused = focusId ? aircraft[focusId] : null;
+  // Telemetry rows are labelled with this file's own column names.
+  const columnNames = useMemo(() => (focused ? roleColumnNamesOf([focused]) : undefined), [focused]);
 
   const [tab, setTab] = useState<Tab>('telemetry');
   const sample = useLiveSample(focusId);
@@ -74,12 +77,12 @@ export function AircraftHoverDialog() {
             {tab === 'pose' && (
               <div className="tab-pose">
                 <Aircraft3DPreview aircraftId={focusId} />
-                <TelemetryGrid sample={sample} />
+                <TelemetryGrid sample={sample} columnNames={columnNames} />
               </div>
             )}
 
             {tab === 'telemetry' && (
-              <TelemetryGrid sample={sample} />
+              <TelemetryGrid sample={sample} columnNames={columnNames} />
             )}
 
             {tab === 'charts' && (

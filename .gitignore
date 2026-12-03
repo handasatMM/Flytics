@@ -22,6 +22,7 @@ backend/flightdebrief/data/report_map_source.json
 backend/flightdebrief/data/splash.json
 backend/flightdebrief/data/support_link.json
 backend/flightdebrief/data/entry_log.jsonl
+backend/flightdebrief/data/satcom_mappings.json
 
 # Concept and source video kept locally, not versioned. Both are superseded by
 # public/logo-mark.svg - the splash and the loading indicator are vector now -

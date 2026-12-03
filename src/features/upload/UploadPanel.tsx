@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LogoLoader } from '../../components/LogoLoader';
-import { startImport } from './importer';
+import { startImport, type MappingResolver } from './importer';
 import type { ImportProgress } from '../../lib/types';
 import { SchemaMappingDialog } from './SchemaMappingDialog';
 import type { ColumnProfile, AutoMapProposal, ConfirmedMapping } from '../../lib/schema';
 import type { SatcomPlatform } from '../../lib/satcomPlatforms';
+import { useAdminScopes } from '../../lib/auth';
+import {
+  applySavedMapping, columnsFromProfiles, fetchSatcomMapping, initialChoicesFor,
+  profilesFromColumns, saveSatcomMapping, type MappingChoices,
+} from '../../lib/satcomMapping';
 
 type MappingRequest = {
   fileName: string;
@@ -13,13 +18,87 @@ type MappingRequest = {
   profiles: ColumnProfile[];
   proposals: AutoMapProposal[];
   sampleRows: Record<string, string>[];
+  /** Start from a saved connection's choices rather than the auto-proposal. */
+  initialChoices?: MappingChoices;
+  /** 'import' reads the file (and, for a manager, saves the choice);
+   * 'edit' only saves the connection — opened from "ערוך חיבור". */
+  mode: 'import' | 'edit';
+  /** A manager's choice is saved as the platform's connection. */
+  save: boolean;
   resolve: (mapping: ConfirmedMapping | null) => void;
 };
+
+/** Example values laid out as rows, for the window's sample column. */
+function rowsFromExamples(profiles: ColumnProfile[]): Record<string, string>[] {
+  const n = Math.max(0, ...profiles.map((p) => p.examples.length));
+  return Array.from({ length: n }, (_, i) =>
+    Object.fromEntries(profiles.map((p) => [p.name, p.examples[i] ?? ''])));
+}
 
 export function UploadPanel({ platform, initialFiles }: { platform: SatcomPlatform; initialFiles: File[] }) {
   const [progress, setProgress] = useState<ImportProgress>({ kind: 'idle' });
   const [dragOver, setDragOver] = useState(false);
   const [mappingReq, setMappingReq] = useState<MappingRequest | null>(null);
+  // Only the module's managers ("מנהל") set or edit the saved connection.
+  const isManager = useAdminScopes('satcom').length > 0;
+  const multiTail = platform.format === 'multiTail';
+  // Where the menu opens, in viewport pixels: it is fixed-positioned because
+  // the top strip scrolls sideways (overflow-x) and would clip a dropdown.
+  const [menuAt, setMenuAt] = useState<{ top: number; right: number } | null>(null);
+  const menuOpen = menuAt !== null;
+  const setMenuOpen = (open: boolean) => { if (!open) setMenuAt(null); };
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!notice || notice.error) return;
+    const t = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  /**
+   * Which mapping a file is read with:
+   *  1. the platform's saved connection, when it fits the file - for everyone,
+   *     without asking;
+   *  2. otherwise, for a manager: the column window (starting from the saved
+   *     choices, if any), and the answer is saved as the connection;
+   *  3. otherwise, as before connections existed: a log maps itself, a table
+   *     opens the column window.
+   */
+  const resolveMapping = useCallback<MappingResolver>(async (info) => {
+    const saved = await fetchSatcomMapping(platform.id);
+    if (saved) {
+      const applied = applySavedMapping(saved, info.headers, info.profiles, multiTail);
+      if (applied) return applied;
+    }
+    const ask = (save: boolean, initialChoices?: MappingChoices) =>
+      new Promise<ConfirmedMapping | null>((resolve) => {
+        // Drops the loading card, which would otherwise sit over the window
+        // (a log is still mid-import here; a table already said so).
+        setProgress({ kind: 'awaiting_mapping', fileName: info.fileName });
+        setMappingReq({ ...info, initialChoices, mode: 'import', save, resolve });
+      });
+    if (isManager) {
+      const proposed = Object.fromEntries(info.proposals.map((p) => [p.column, p.roleId ?? 'extra']));
+      return ask(true, initialChoicesFor(info.headers, saved, proposed));
+    }
+    if (info.isLog) {
+      const auto = info.logAuto;
+      if (!auto) return null;
+      return typeof auto === 'string' ? { error: auto } : auto;
+    }
+    return ask(false);
+  }, [platform.id, multiTail, isManager]);
 
   const handleFiles = useCallback(async (files: FileList | File[]) => {
     const arr = Array.from(files);
@@ -29,10 +108,8 @@ export function UploadPanel({ platform, initialFiles }: { platform: SatcomPlatfo
           f,
           f.name.replace(/\.[^.]+$/, ''),
           setProgress,
-          (info) => new Promise<ConfirmedMapping | null>((resolve) => {
-            setMappingReq({ ...info, resolve });
-          }),
-          { multiTail: platform.format === 'multiTail' },
+          resolveMapping,
+          { multiTail },
         );
       } catch {
         // progress already emitted the error
@@ -40,7 +117,45 @@ export function UploadPanel({ platform, initialFiles }: { platform: SatcomPlatfo
     }
     // A success clears itself; an error stays until it is read and closed.
     setTimeout(() => setProgress((p) => (p.kind === 'error' ? p : { kind: 'idle' })), 1500);
-  }, [platform.format]);
+  }, [multiTail, resolveMapping]);
+
+  // "ערוך חיבור": the saved connection in the column window, saved on confirm.
+  // With nothing saved yet, a file is picked instead - a manager's upload
+  // opens the window and saves what is chosen there.
+  const editConnection = async () => {
+    setMenuOpen(false);
+    const saved = await fetchSatcomMapping(platform.id);
+    if (!saved) {
+      setNotice({ text: 'עדיין אין חיבור שמור לפלטפורמה זו - בחרו קובץ, והחיבור שתגדירו יישמר.' });
+      fileInputRef.current?.click();
+      return;
+    }
+    const profiles = profilesFromColumns(saved.columns);
+    setMappingReq({
+      fileName: platform.name,
+      headers: saved.columns.map((c) => c.name),
+      profiles,
+      proposals: [],
+      sampleRows: rowsFromExamples(profiles),
+      initialChoices: saved.choices,
+      mode: 'edit',
+      save: true,
+      resolve: () => {},
+    });
+  };
+
+  const confirmMapping = async (req: MappingRequest, mapping: ConfirmedMapping, choices: MappingChoices) => {
+    setMappingReq(null);
+    if (req.save) {
+      try {
+        await saveSatcomMapping(platform.id, { columns: columnsFromProfiles(req.profiles), choices });
+        setNotice({ text: `החיבור של ${platform.name} נשמר - העלאות הבאות ישתמשו בו.` });
+      } catch (e) {
+        setNotice({ text: e instanceof Error ? e.message : String(e), error: true });
+      }
+    }
+    req.resolve(mapping);
+  };
 
   // Files dropped on the platform screen are imported as soon as this mounts —
   // once, even under StrictMode's double effect run.
@@ -69,10 +184,43 @@ export function UploadPanel({ platform, initialFiles }: { platform: SatcomPlatfo
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
       >
-        <label className="upload-btn">
-          <input type="file" accept=".csv,.xlsx,.xls,.xlsm,.log,.txt" multiple onChange={onInput} style={{ display: 'none' }} />
-          Upload CSV/Excel/Log
-        </label>
+        <div className={`upload-split${isManager ? ' with-menu' : ''}`} ref={menuRef}>
+          <label className="upload-btn">
+            <input ref={fileInputRef} type="file" accept=".csv,.xlsx,.xls,.xlsm,.log,.txt" multiple onChange={onInput} style={{ display: 'none' }} />
+            Upload CSV/Excel/Log
+          </label>
+          {isManager && (
+            <button
+              type="button"
+              className="upload-btn upload-menu-toggle"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              title="אפשרויות"
+              onClick={(e) => {
+                if (menuOpen) { setMenuAt(null); return; }
+                const r = e.currentTarget.getBoundingClientRect();
+                setMenuAt({ top: r.bottom + 4, right: window.innerWidth - r.right });
+              }}
+            >
+              ▾
+            </button>
+          )}
+          {menuOpen && (
+            <div className="upload-menu" role="menu" dir="rtl" style={{ top: menuAt.top, right: menuAt.right }}>
+              <button type="button" role="menuitem" className="upload-menu-item" onClick={() => void editConnection()}>
+                ערוך חיבור
+              </button>
+            </div>
+          )}
+        </div>
+        {notice && (
+          <span className={`upload-notice${notice.error ? ' error' : ''}`} dir="rtl">
+            {notice.text}
+            {notice.error && (
+              <button type="button" className="upload-error-close" onClick={() => setNotice(null)} aria-label="סגירה">✕</button>
+            )}
+          </span>
+        )}
         <ProgressView progress={progress} onDismiss={() => setProgress({ kind: 'idle' })} />
       </div>
 
@@ -83,10 +231,14 @@ export function UploadPanel({ platform, initialFiles }: { platform: SatcomPlatfo
           profiles={mappingReq.profiles}
           proposals={mappingReq.proposals}
           sampleRows={mappingReq.sampleRows}
-          onConfirm={(m) => {
-            mappingReq.resolve(m);
-            setMappingReq(null);
-          }}
+          initialChoices={mappingReq.initialChoices}
+          requireRoles={multiTail ? ['tailId'] : undefined}
+          title={mappingReq.mode === 'edit' ? `ערוך חיבור - ${platform.name}` : undefined}
+          confirmLabel={mappingReq.mode === 'edit' ? 'שמור' : undefined}
+          note={mappingReq.save
+            ? `החיבור יישמר עבור ${platform.name}: בהעלאות הבאות הקבצים ייקראו לפיו, בלי לשאול שוב.`
+            : undefined}
+          onConfirm={(m, choices) => void confirmMapping(mappingReq, m, choices)}
           onCancel={() => {
             mappingReq.resolve(null);
             setMappingReq(null);

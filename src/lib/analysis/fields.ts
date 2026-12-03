@@ -6,6 +6,13 @@ import type { AircraftDataset } from '../types';
  * Each entry knows how to extract a typed-array column from an aircraft
  * dataset. Used by the correlation matrix and the regression picker so they
  * always offer the same vocabulary.
+ *
+ * A field read from a file column is NAMED after that column — whatever the
+ * loaded files call it (Terminal_Rx_EbNo, Roll_Angle, …) — and falls back to
+ * the built-in name only when no loaded file has it. The names follow the
+ * files on screen: the aircraft store updates them on every add/remove (see
+ * setRoleColumnNames), so every picker, axis and caption reading `label`
+ * shows the files' own words without each of them being changed.
  */
 
 export type AnalysisField = {
@@ -13,23 +20,62 @@ export type AnalysisField = {
   label: string;
   unit: string;
   get: (a: AircraftDataset) => Float32Array | Float64Array;
+  /** The import role this field is read from, when it is a file column
+   * (derived fields — turn rate, satellite angle, selected altitude — have none). */
+  role?: string;
 };
 
+/** role id → the column name the loaded files use for it. */
+let roleColumnNames: Record<string, string> = {};
+
+export function setRoleColumnNames(names: Record<string, string>): void {
+  roleColumnNames = names;
+}
+
+/** The column this aircraft's file mapped to a role, or undefined. */
+export function columnForRole(a: AircraftDataset, role: string): string | undefined {
+  const byColumn = a.meta.mapping?.roleByColumn;
+  if (!byColumn) return undefined;
+  for (const [col, r] of Object.entries(byColumn)) if (r === role) return col;
+  return undefined;
+}
+
+/** role id → column name, from the first loaded aircraft that has the role. */
+export function roleColumnNamesOf(aircraft: AircraftDataset[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const a of aircraft) {
+    for (const [col, role] of Object.entries(a.meta.mapping?.roleByColumn ?? {})) {
+      if (!(role in out)) out[role] = col;
+    }
+  }
+  return out;
+}
+
+function field(
+  key: string, fallback: string, unit: string,
+  get: AnalysisField['get'], role?: string,
+): AnalysisField {
+  return {
+    key, unit, get, role,
+    get label() { return (role && roleColumnNames[role]) || fallback; },
+  };
+}
+
 export const ANALYSIS_FIELDS: AnalysisField[] = [
-  { key: 'roll',            label: 'Roll',            unit: 'deg',  get: (a) => a.raw.roll },
-  { key: 'pitch',           label: 'Pitch',           unit: 'deg',  get: (a) => a.raw.pitch },
-  { key: 'heading',         label: 'Heading',         unit: 'deg',  get: (a) => a.raw.heading },
-  { key: 'turnRate',        label: 'Turn rate',       unit: '°/s',  get: (a) => a.derived.headingRateDegPerSec },
-  { key: 'satAngle',        label: 'Sat angle',       unit: 'deg',  get: (a) => a.derived.satAngleDeg },
-  { key: 'antRxElev',       label: 'Ant RX elev',     unit: 'deg',  get: (a) => a.raw.antRxElevation },
-  { key: 'antTxElev',       label: 'Ant TX elev',     unit: 'deg',  get: (a) => a.raw.antTxElevation },
-  { key: 'antMechAzimuth',  label: 'Ant azimuth',     unit: 'deg',  get: (a) => a.raw.antMechAzimuth },
-  { key: 'baroAlt',         label: 'Baro altitude',   unit: 'ft',   get: (a) => a.raw.baroAlt },
-  { key: 'gpsAlt',          label: 'GPS altitude',    unit: 'ft',   get: (a) => a.raw.gpsAlt },
-  { key: 'altitude',        label: 'Selected alt',    unit: 'ft',   get: (a) => a.derived.selectedAltFt },
-  { key: 'uavEsNo',         label: 'UAV Es/No',       unit: 'dB',   get: (a) => a.raw.uavEsNo },
-  { key: 'gdtEsNo',         label: 'GDT Es/No',       unit: 'dB',   get: (a) => a.raw.gdtEsNo },
-  { key: 'gdtRssi',         label: 'GDT RSSI',        unit: 'dBm',  get: (a) => a.raw.gdtRssi },
+  field('roll',           'Roll',          'deg', (a) => a.raw.roll, 'roll'),
+  field('pitch',          'Pitch',         'deg', (a) => a.raw.pitch, 'pitch'),
+  field('heading',        'Heading',       'deg', (a) => a.raw.heading, 'heading'),
+  field('turnRate',       'Turn rate',     '°/s', (a) => a.derived.headingRateDegPerSec),
+  field('satAngle',       'Sat angle',     'deg', (a) => a.derived.satAngleDeg),
+  field('antRxElev',      'Ant RX elev',   'deg', (a) => a.raw.antRxElevation, 'antRxElevation'),
+  field('antTxElev',      'Ant TX elev',   'deg', (a) => a.raw.antTxElevation, 'antTxElevation'),
+  field('antMechAzimuth', 'Ant azimuth',   'deg', (a) => a.raw.antMechAzimuth, 'antMechAzimuth'),
+  field('baroAlt',        'Baro altitude', 'ft',  (a) => a.raw.baroAlt, 'baroAlt'),
+  field('gpsAlt',         'GPS altitude',  'ft',  (a) => a.raw.gpsAlt, 'gpsAlt'),
+  field('altitude',       'Selected alt',  'ft',  (a) => a.derived.selectedAltFt),
+  field('uavEsNo',        'UAV Es/No',     'dB',  (a) => a.raw.uavEsNo, 'uavEsNo'),
+  field('gdtEsNo',        'GDT Es/No',     'dB',  (a) => a.raw.gdtEsNo, 'gdtEsNo'),
+  field('gdtRssi',        'GDT RSSI',      'dBm', (a) => a.raw.gdtRssi, 'gdtRssi'),
 ];
 
 export function fieldByKey(key: string): AnalysisField | undefined {

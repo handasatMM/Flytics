@@ -23,7 +23,12 @@ export type MappingResolver = (info: {
   profiles: ColumnProfile[];
   proposals: AutoMapProposal[];
   sampleRows: Record<string, string>[];
-}) => Promise<ConfirmedMapping | null>;
+  /** The file is a terminal log (NMS telemetry), not a table. */
+  isLog: boolean;
+  /** For a log: the mapping made without asking (every field to the role
+   * auto-mapping found, the rest as extras), or why it could not be made. */
+  logAuto?: ConfirmedMapping | string;
+}) => Promise<ConfirmedMapping | null | { error: string }>;
 
 const SAMPLE_ROWS = 500;
 
@@ -116,28 +121,26 @@ export function startImport(
         const profiles = profileDataset(msg.sampleRows, msg.headers);
         const proposals = proposeMapping(profiles);
 
-        let confirmed: ConfirmedMapping | null;
-        if (msg.isLog) {
-          // A terminal log always carries the same named fields: map them
-          // here. The column window is for tables whose headers vary.
-          const auto = logMapping(msg.headers, profiles, proposals, !!options?.multiTail);
-          if (typeof auto === 'string') {
-            onProgress({ kind: 'error', fileName: file.name, message: auto });
-            stopWorker();
-            reject(new Error(auto));
-            return;
-          }
-          confirmed = auto;
-        } else {
-          onProgress({ kind: 'awaiting_mapping', fileName: file.name });
-          confirmed = await resolveMapping({
-            fileName: file.name,
-            headers: msg.headers,
-            profiles,
-            proposals,
-            sampleRows: msg.sampleRows,
-          });
+        // Which mapping to read with — the platform's saved connection, the
+        // column window, or (for a log) the automatic one — is the UI's
+        // decision (UploadPanel); a log's automatic mapping is offered to it.
+        if (!msg.isLog) onProgress({ kind: 'awaiting_mapping', fileName: file.name });
+        const answer = await resolveMapping({
+          fileName: file.name,
+          headers: msg.headers,
+          profiles,
+          proposals,
+          sampleRows: msg.sampleRows,
+          isLog: !!msg.isLog,
+          logAuto: msg.isLog ? logMapping(msg.headers, profiles, proposals, !!options?.multiTail) : undefined,
+        });
+        if (answer && 'error' in answer) {
+          onProgress({ kind: 'error', fileName: file.name, message: answer.error });
+          stopWorker();
+          reject(new Error(answer.error));
+          return;
         }
+        const confirmed: ConfirmedMapping | null = answer;
 
         if (!confirmed) {
           onProgress({ kind: 'cancelled', fileName: file.name });
