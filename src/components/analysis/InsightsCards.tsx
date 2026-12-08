@@ -3,6 +3,7 @@ import type { AircraftDataset } from '../../lib/types';
 import { binnedAggregate, concatFinite, findPeak, pearson, summary } from '../../lib/analysis/stats';
 import { useAnalysisStore } from '../../features/analysis/store';
 import { MlInsightsBlock } from './MlInsightsBlock';
+import { roleLabel } from '../../lib/analysis/fields';
 
 type Props = { aircraftList: AircraftDataset[]; onOpenDisconnections?: () => void };
 
@@ -21,6 +22,8 @@ export function InsightsCards({ aircraftList, onOpenDisconnections }: Props) {
     if (aircraftList.length === 0) return [];
 
     const out: Insight[] = [];
+    const rollName = roleLabel('roll', 'roll');
+    const RollName = roleLabel('roll', 'Roll');
     const roll = concatFinite(aircraftList.map((a) => a.raw.roll));
     const absRoll = new Float64Array(roll.length);
     for (let i = 0; i < roll.length; i++) absRoll[i] = Math.abs(roll[i]);
@@ -31,7 +34,7 @@ export function InsightsCards({ aircraftList, onOpenDisconnections }: Props) {
     const { peak, leftEdge, rightEdge } = findPeak(bins);
     if (peak && leftEdge !== null && rightEdge !== null) {
       out.push({
-        title: 'Optimal roll window',
+        title: `Optimal ${rollName} window`,
         value: `${leftEdge.toFixed(1)}° → ${rightEdge.toFixed(1)}°`,
         detail: `Peak at ${peak.binCenter.toFixed(1)}° · mean ${peak.mean.toFixed(2)} dB · stays within 3 dB across ${(rightEdge - leftEdge).toFixed(0)}° span`,
         tone: 'good',
@@ -54,7 +57,7 @@ export function InsightsCards({ aircraftList, onOpenDisconnections }: Props) {
       out.push({
         title: 'Bank-angle penalty',
         value: `${delta >= 0 ? '+' : ''}${delta.toFixed(2)} dB`,
-        detail: `|roll| ≥ 25° (${hiRoll.length.toLocaleString()} samples) vs |roll| < 10° (${lowRoll.length.toLocaleString()}). Negative = steep banks cost signal.`,
+        detail: `|${rollName}| ≥ 25° (${hiRoll.length.toLocaleString()} samples) vs |${rollName}| < 10° (${lowRoll.length.toLocaleString()}). Negative = steep banks cost signal.`,
         tone: delta < -1 ? 'bad' : delta < -0.25 ? 'warn' : 'good',
       });
     }
@@ -63,13 +66,13 @@ export function InsightsCards({ aircraftList, onOpenDisconnections }: Props) {
     const r = pearson(absRoll, sig);
     if (Number.isFinite(r)) {
       out.push({
-        title: '|Roll| ↔ signal correlation',
+        title: `|${RollName}| ↔ signal correlation`,
         value: r.toFixed(3),
         detail: Math.abs(r) < 0.1
-          ? 'No linear relationship — roll is not a major driver.'
+          ? `No linear relationship — ${rollName} is not a major driver.`
           : r < 0
             ? 'Negative: steeper bank → lower signal.'
-            : 'Positive: roll and signal trend together (check for pointing bias).',
+            : `Positive: ${rollName} and signal trend together (check for pointing bias).`,
         tone: r < -0.3 ? 'bad' : r < -0.1 ? 'warn' : 'neutral',
       });
     }
@@ -85,7 +88,7 @@ export function InsightsCards({ aircraftList, onOpenDisconnections }: Props) {
       }
       const pct = total > 0 ? (inBand / total) * 100 : NaN;
       out.push({
-        title: 'Time in optimal roll band',
+        title: `Time in optimal ${rollName} band`,
         value: `${pct.toFixed(1)}%`,
         detail: `${inBand.toLocaleString()} of ${total.toLocaleString()} samples were inside the 3 dB peak envelope.`,
         tone: pct > 70 ? 'good' : pct > 40 ? 'warn' : 'bad',

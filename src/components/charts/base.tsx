@@ -291,12 +291,79 @@ function mergeDefaults(opt: EChartsOption): EChartsOption {
  */
 const GAP_FACTOR = 4;
 
+/**
+ * A smooth curve through sparse samples, as points: monotone cubic (PCHIP)
+ * interpolation inside each unbroken run (a NaN y breaks the line, as
+ * downsamplePairs marks gaps). The curve passes through every sample and
+ * never overshoots them — between two readings it stays between their
+ * values, and a peak or dip is a real reading, not an artifact.
+ * `maxOut` caps the number of points returned.
+ */
+export function monotoneSmoothPairs(pts: [number, number][], maxOut = 12000): [number, number][] {
+  const finite = pts.filter(([, y]) => Number.isFinite(y)).length;
+  const sub = Math.min(8, Math.floor(maxOut / Math.max(1, finite)) - 1);
+  if (sub < 1) return pts;
+  const out: [number, number][] = [];
+  let run: [number, number][] = [];
+  const flush = () => {
+    const n = run.length;
+    if (n < 3) { out.push(...run); run = []; return; }
+    const h: number[] = [], d: number[] = [];
+    for (let k = 0; k < n - 1; k++) {
+      h.push(run[k + 1][0] - run[k][0]);
+      d.push(h[k] > 0 ? (run[k + 1][1] - run[k][1]) / h[k] : 0);
+    }
+    const m: number[] = new Array(n);
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for (let k = 1; k < n - 1; k++) {
+      if (d[k - 1] * d[k] <= 0 || h[k - 1] <= 0 || h[k] <= 0) { m[k] = 0; continue; }
+      const w1 = 2 * h[k] + h[k - 1], w2 = h[k] + 2 * h[k - 1];
+      m[k] = (w1 + w2) / (w1 / d[k - 1] + w2 / d[k]);
+    }
+    for (let k = 0; k < n - 1; k++) {
+      const [x0, y0] = run[k], [, y1] = run[k + 1];
+      out.push(run[k]);
+      if (!(h[k] > 0)) continue;
+      for (let j = 1; j <= sub; j++) {
+        const t = j / (sub + 1), t2 = t * t, t3 = t2 * t;
+        const y = (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h[k] * m[k]
+          + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h[k] * m[k + 1];
+        out.push([x0 + t * h[k], y]);
+      }
+    }
+    out.push(run[n - 1]);
+    run = [];
+  };
+  for (const p of pts) {
+    if (Number.isFinite(p[0]) && Number.isFinite(p[1])) { run.push(p); continue; }
+    flush();
+    out.push(p);
+  }
+  flush();
+  return out;
+}
+
 export function downsamplePairs(
   x: Float64Array | Float32Array | number[],
   y: Float64Array | Float32Array | number[],
   target = 4000,
+  /** Also break the line where consecutive real samples are further apart
+   * than this on the x axis (a gap in time). Default: no such break. */
+  maxGapX = Infinity,
 ): [number, number][] {
   const n = Math.min(x.length, y.length);
+  if (n <= target && Number.isFinite(maxGapX)) {
+    const out: [number, number][] = [];
+    let prevX = NaN;
+    for (let i = 0; i < n; i++) {
+      if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) { out.push([x[i], y[i]]); continue; }
+      if (Number.isFinite(prevX) && x[i] - prevX > maxGapX) out.push([(prevX + x[i]) / 2, NaN]);
+      out.push([x[i], y[i]]);
+      prevX = x[i];
+    }
+    return out;
+  }
   if (n <= target) {
     const out: [number, number][] = new Array(n);
     for (let i = 0; i < n; i++) out[i] = [x[i], y[i]];
@@ -330,8 +397,10 @@ export function downsamplePairs(
   let sinceKept = 0;
   let prevFiniteIdx = -1;
   let pendingGapIdx = -1;
+  let pendingGapX = NaN;
   for (let i = 0; i < n; i++) {
     if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) continue;
+    if (prevFiniteIdx >= 0 && x[i] - x[prevFiniteIdx] > maxGapX) pendingGapX = (x[prevFiniteIdx] + x[i]) / 2;
     // Detected across consecutive RAW samples, so a hole is still found when
     // the points on either side of it are the ones thinning drops.
     if (prevFiniteIdx >= 0 && i - prevFiniteIdx > gapThreshold) {
@@ -344,7 +413,9 @@ export function downsamplePairs(
     if (sinceKept > 0 && sinceKept < stride) { sinceKept++; continue; }
     sinceKept = 1;
     if (pendingGapIdx >= 0 && out.length > 0) out.push([x[pendingGapIdx], NaN]);
+    else if (Number.isFinite(pendingGapX) && out.length > 0) out.push([pendingGapX, NaN]);
     pendingGapIdx = -1;
+    pendingGapX = NaN;
     out.push([x[i], y[i]]);
   }
   return out;

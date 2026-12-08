@@ -1,4 +1,5 @@
 import type { AircraftDataset } from '../types';
+import { platformColumnName, platformHasOwnNames } from '../satcomColumnNames';
 
 /**
  * Shared registry of numeric fields available to cross-file analysis.
@@ -23,6 +24,8 @@ export type AnalysisField = {
   /** The import role this field is read from, when it is a file column
    * (derived fields — turn rate, satellite angle, selected altitude — have none). */
   role?: string;
+  /** A derived field read from these roles: offered only when one of them is. */
+  needs?: string[];
 };
 
 /** role id → the column name the loaded files use for it. */
@@ -53,12 +56,40 @@ export function roleColumnNamesOf(aircraft: AircraftDataset[]): Record<string, s
 
 function field(
   key: string, fallback: string, unit: string,
-  get: AnalysisField['get'], role?: string,
+  get: AnalysisField['get'], role?: string, needs?: string[],
 ): AnalysisField {
   return {
-    key, unit, get, role,
-    get label() { return (role && roleColumnNames[role]) || fallback; },
+    key, unit, get, role, needs,
+    get label() { return (role && (roleColumnNames[role] || platformColumnName(role))) || fallback; },
   };
+}
+
+/**
+ * A role's name for display. On a platform with its own column names
+ * (platform2, see satcomColumnNames.ts) it is the loaded files' column, else
+ * the platform's; on any other platform the given (built-in) name, unchanged.
+ */
+export function roleLabel(role: string, fallback: string): string {
+  if (!platformHasOwnNames()) return fallback;
+  return roleColumnNames[role] || platformColumnName(role) || fallback;
+}
+
+/**
+ * Whether a role is offered in pickers and tables. On a platform with its
+ * own column names, only the roles its files have: those the loaded files
+ * map, or (nothing loaded yet) those the platform lists. Elsewhere, all.
+ */
+export function roleShown(role: string): boolean {
+  if (!platformHasOwnNames()) return true;
+  if (Object.keys(roleColumnNames).length > 0) return role in roleColumnNames;
+  return platformColumnName(role) !== undefined;
+}
+
+/** A field read from a file column is shown when its role is; a derived one when
+ * a column it is read from is (or always, when it needs none in particular). */
+export function fieldShown(f: AnalysisField): boolean {
+  if (f.needs) return f.needs.some(roleShown);
+  return !f.role || roleShown(f.role);
 }
 
 export const ANALYSIS_FIELDS: AnalysisField[] = [
@@ -72,7 +103,7 @@ export const ANALYSIS_FIELDS: AnalysisField[] = [
   field('antMechAzimuth', 'Ant azimuth',   'deg', (a) => a.raw.antMechAzimuth, 'antMechAzimuth'),
   field('baroAlt',        'Baro altitude', 'ft',  (a) => a.raw.baroAlt, 'baroAlt'),
   field('gpsAlt',         'GPS altitude',  'ft',  (a) => a.raw.gpsAlt, 'gpsAlt'),
-  field('altitude',       'Selected alt',  'ft',  (a) => a.derived.selectedAltFt),
+  field('altitude',       'Selected alt',  'ft',  (a) => a.derived.selectedAltFt, undefined, ['gpsAlt', 'baroAlt']),
   field('uavEsNo',        'UAV Es/No',     'dB',  (a) => a.raw.uavEsNo, 'uavEsNo'),
   field('gdtEsNo',        'GDT Es/No',     'dB',  (a) => a.raw.gdtEsNo, 'gdtEsNo'),
   field('gdtRssi',        'GDT RSSI',      'dBm', (a) => a.raw.gdtRssi, 'gdtRssi'),

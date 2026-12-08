@@ -4,7 +4,7 @@ import { useAnalysisStore } from '../analysis/store';
 import { useSatcomMlStore } from '../analysis/useMlInsights';
 import { UploadPanel } from './UploadPanel';
 import { AircraftLegend } from '../aircraft/AircraftLegend';
-import { ANALYSIS_FIELDS } from '../../lib/analysis/fields';
+import { ANALYSIS_FIELDS, fieldShown } from '../../lib/analysis/fields';
 import { DISCONNECT_COMPARISONS, type DisconnectComparison } from '../../lib/analysis/disconnections';
 import { DraftNumberInput } from '../../lib/ui/DraftNumberInput';
 import type { SatcomPlatform } from '../../lib/satcomPlatforms';
@@ -59,7 +59,7 @@ export function TopStrip({ onBack, platform, initialFiles }: Props) {
           value={disconnectFieldKey}
           onChange={(e) => setDisconnectFieldKey(e.target.value)}
         >
-          {ANALYSIS_FIELDS.map((f) => (
+          {ANALYSIS_FIELDS.filter((f) => fieldShown(f) || f.key === disconnectFieldKey).map((f) => (
             <option key={f.key} value={f.key}>{f.label}</option>
           ))}
         </select>

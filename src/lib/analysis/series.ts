@@ -1,5 +1,5 @@
 import type { AircraftDataset } from '../types';
-import { ANALYSIS_FIELDS, fieldByKey } from './fields';
+import { ANALYSIS_FIELDS, fieldByKey, fieldShown } from './fields';
 
 /** Prefix for numeric extra-column keys in analysis pickers (`extra:<header>`). */
 export const EXTRA_SERIES_PREFIX = 'extra:';
@@ -55,7 +55,7 @@ export function getSeriesValues(a: AircraftDataset, key: string): Float32Array |
 }
 
 export function coreSeriesDefs(): AnalysisSeriesDef[] {
-  return ANALYSIS_FIELDS.map((f) => ({
+  return ANALYSIS_FIELDS.filter(fieldShown).map((f) => ({
     key: f.key,
     label: f.label,
     unit: f.unit,

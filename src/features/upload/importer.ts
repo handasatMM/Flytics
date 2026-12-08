@@ -6,6 +6,7 @@ import { computeBbox } from '../../lib/geo/distance';
 import { sanitizeMonotonicTimeSec } from '../../lib/geo/time';
 import { profileDataset, proposeMapping, missingRequired, type ColumnProfile, type AutoMapProposal } from '../../lib/schema';
 import type { ConfirmedMapping } from '../../lib/schema';
+import { platformColumnName } from '../../lib/satcomColumnNames';
 import type { CsvTextEncoding } from '../../lib/csv/encoding';
 
 import CsvWorker from '../../workers/csvParser.worker?worker';
@@ -62,7 +63,7 @@ const CORE_ROLE_STORAGE: Record<string, 'Float64' | 'Float32' | 'string' | 'Time
 function logMapping(
   headers: string[], profiles: ColumnProfile[], proposals: AutoMapProposal[], multiTail: boolean,
 ): ConfirmedMapping | string {
-  const missing = missingRequired(proposals).map((r) => r.label);
+  const missing = missingRequired(proposals).map((r) => platformColumnName(r.id) ?? r.label);
   if (multiTail && !proposals.some((p) => p.roleId === 'tailId')) missing.push('Terminal_Long_ID');
   if (missing.length > 0) {
     // The field list is left-to-right inside a Hebrew message: isolate it.

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useAircraftStore } from '../aircraft/store';
 import { useAnalysisStore } from './store';
-import { ANALYSIS_FIELDS, fieldByKey } from '../../lib/analysis/fields';
+import { ANALYSIS_FIELDS, fieldByKey, fieldShown } from '../../lib/analysis/fields';
 import { buildInsightsPayload } from '../../lib/ml/insights';
 import { createMlStore, useMlRunner } from '../../lib/ml/store';
 
@@ -64,7 +64,12 @@ export function SatcomMlRunner(): null {
     const signalField = fieldByKey(signal)!;
     const flights = list.map((a) => {
       const features: Record<string, Float32Array | Float64Array> = {};
-      for (const key of PREDICTOR_KEYS) features[key] = fieldByKey(key)!.get(a);
+      // Only the fields this platform has (platform2: not the built-in
+      // columns its files lack); on platform1, all of them as before.
+      for (const key of PREDICTOR_KEYS) {
+        const f = fieldByKey(key)!;
+        if (fieldShown(f)) features[key] = f.get(a);
+      }
       return { features, target: signalField.get(a) };
     });
     return buildInsightsPayload(flights, {

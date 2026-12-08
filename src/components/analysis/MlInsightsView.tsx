@@ -266,6 +266,12 @@ function importanceTooltip(
  * copy in InsightsCards.tsx, generalized to whichever feature the model
  * ranks highest instead of being hard-coded to roll.
  */
+/** A label inside a sentence: lower-cased, except a file's own column name
+ * (Pitch_Angle, Terminal_Rx_Ebno), which is shown exactly as written. */
+function inSentence(label: string): string {
+  return label.includes('_') ? label : label.toLowerCase();
+}
+
 export function describeFeatureRelationship(label: string, unit: string, pdp: MlPdpPoint[]): string {
   if (pdp.length < 3) return `${label} is a top-ranked driver, but there weren't enough points to characterize its shape.`;
 
@@ -289,10 +295,10 @@ export function describeFeatureRelationship(label: string, unit: string, pdp: Ml
   const firstY = ys[0];
   const lastY = ys[ys.length - 1];
   if (lastY - firstY > range * 0.5) {
-    return `Higher ${label.toLowerCase()} is associated with higher predicted signal, a fairly steady upward trend across its range.`;
+    return `Higher ${inSentence(label)} is associated with higher predicted signal, a fairly steady upward trend across its range.`;
   }
   if (firstY - lastY > range * 0.5) {
-    return `Higher ${label.toLowerCase()} is associated with lower predicted signal, a fairly steady downward trend across its range.`;
+    return `Higher ${inSentence(label)} is associated with lower predicted signal, a fairly steady downward trend across its range.`;
   }
   return `${label} has a measurable but irregular effect on the signal, with no simple monotonic or peaked trend.`;
 }

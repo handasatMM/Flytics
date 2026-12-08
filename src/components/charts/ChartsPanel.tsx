@@ -1,7 +1,10 @@
 import type { AircraftDataset } from '../../lib/types';
 import { SingleParamChart } from './SingleParamChart';
 import { bandsForAntennaElevation, bandsForEsNo } from '../../lib/colors';
-import { columnForRole } from '../../lib/analysis/fields';
+import { columnForRole, roleLabel } from '../../lib/analysis/fields';
+import { platformHasOwnNames, platformMainChartColumns } from '../../lib/satcomColumnNames';
+import { useFlightSegment } from '../../features/simulation/flightSegments';
+import { formatTimestamp } from '../../lib/geo/time';
 
 type Props = { aircraft: AircraftDataset };
 
@@ -34,13 +37,27 @@ export function ChartsPanel({ aircraft }: Props) {
   // altitude) are computed for every file and always shown.
   const col = (role: string) => columnForRole(aircraft, role);
   const P = (role: string, fallback: string, props: Omit<React.ComponentProps<typeof SingleParamChart>, 'aircraft' | 'field' | 'label'>) => {
-    const name = aircraft.meta.mapping ? col(role) : fallback;
+    const name = aircraft.meta.mapping ? col(role) : roleLabel(role, fallback);
     if (!name) return null;
     return <SingleParamChart aircraft={aircraft} field={role} label={name} {...props} />;
   };
 
+  // Several flights of one terminal in the file (platform2): which one the
+  // graphs show — the one the timeline is in.
+  const seg = useFlightSegment(aircraft);
+  const t0 = aircraft.raw.timeSec[0];
+
   return (
     <div className="charts-panel">
+      {seg && (
+        <div className="charts-flight-note" dir="rtl">
+          טיסה {seg.index + 1} מתוך {seg.segments.length} · 
+          <span dir="ltr">
+            {formatTimestamp(t0 + seg.segments[seg.index].startSec)} – {formatTimestamp(t0 + seg.segments[seg.index].endSec)}
+          </span>
+          <span className="charts-flight-hint"> · הגרפים מציגים את הטיסה שבה נמצא ציר הזמן</span>
+        </div>
+      )}
       <Section title="Signal quality">
         {P('uavEsNo', 'UAV Es/No', { unit: 'dB', color: '#3498db', thresholdBands: esnoBands })}
         {P('gdtEsNo', 'GDT Es/No', { unit: 'dB', color: '#2ecc71', thresholdBands: esnoBands })}
@@ -54,6 +71,12 @@ export function ChartsPanel({ aircraft }: Props) {
         {P('antRxElevation', 'Antenna RX elevation', { unit: 'deg', color: '#3498db', yDomain: [0, 90], thresholdBands: elevBands })}
         {P('antTxElevation', 'Antenna TX elevation', { unit: 'deg', color: '#9b59b6', yDomain: [0, 90], thresholdBands: elevBands })}
         {P('antMechAzimuth', 'Antenna mech azimuth', { unit: 'deg', color: '#1abc9c', yDomain: [0, 360] })}
+        {/* platform2: antenna pointing columns kept as extras, drawn here (not in Extras). */}
+        {platformMainChartColumns()
+          .filter((c) => aircraft.raw.extras[c.column]?.kind === 'numeric')
+          .map((c) => (
+            <SingleParamChart key={c.column} aircraft={aircraft} field={c.column} label={c.column} unit={c.unit} color={c.color} />
+          ))}
       </Section>
 
       <Section title="Attitude">
@@ -68,9 +91,13 @@ export function ChartsPanel({ aircraft }: Props) {
       <Section title="Altitude">
         {P('gpsAlt', 'GPS altitude', { unit: 'ft', color: '#2ecc71' })}
         {P('baroAlt', 'Baro altitude', { unit: 'ft', color: '#e67e22' })}
-        <SingleParamChart
-          aircraft={aircraft} field="selectedAltFt" label="Selected altitude (derived)" unit="ft"
-          color="#3498db" />
+        {/* On a platform with its own names (platform2), not drawn empty when
+            the file has no altitude column to derive it from. */}
+        {(!platformHasOwnNames() || !aircraft.meta.mapping || col('gpsAlt') || col('baroAlt')) && (
+          <SingleParamChart
+            aircraft={aircraft} field="selectedAltFt" label="Selected altitude (derived)" unit="ft"
+            color="#3498db" />
+        )}
       </Section>
     </div>
   );

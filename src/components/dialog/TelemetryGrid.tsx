@@ -2,6 +2,8 @@ import type { LiveSample } from '../../features/simulation/useLiveSample';
 import { antennaElevationColor, esNoColor, rollColor, COLORS } from '../../lib/colors';
 import { formatTimestamp } from '../../lib/geo/time';
 import { MAX_INTERP_GAP_SEC } from '../../features/simulation/dataGaps';
+import { roleLabel } from '../../lib/analysis/fields';
+import { platformHasOwnNames } from '../../lib/satcomColumnNames';
 
 type Props = {
   sample: LiveSample | null;
@@ -34,7 +36,7 @@ function readableText(bg: string): string {
 
 export function TelemetryGrid({ sample, columnNames }: Props) {
   if (!sample) return <div className="telemetry-empty">No data at cursor.</div>;
-  const name = (role: string, fallback: string) => columnNames?.[role] ?? fallback;
+  const name = (role: string, fallback: string) => columnNames?.[role] ?? roleLabel(role, fallback);
 
   const rollC = rollColor(sample.roll);
   const rxC = antennaElevationColor(sample.antRxElevation);
@@ -57,6 +59,12 @@ export function TelemetryGrid({ sample, columnNames }: Props) {
 
   const extraEntries = Object.entries(sample.extras);
 
+  // Inside a gap in the data (more than 3 minutes since the last record):
+  // the aircraft is not flying, and no readings are shown.
+  if (sample.inRange && sample.t - sample.rowT > MAX_INTERP_GAP_SEC) {
+    return <div className="telemetry-not-flying" dir="rtl">לא בטיסה</div>;
+  }
+
   return (
     <div>
       {!sample.inRange && (
@@ -66,21 +74,15 @@ export function TelemetryGrid({ sample, columnNames }: Props) {
       )}
 
       <div className="telemetry-grid">
-        {sample.t - sample.rowT > MAX_INTERP_GAP_SEC ? (
-          // Inside a gap in the data: what is shown is the last row recorded,
-          // so it carries that row's own time, not the playback clock.
-          <Row label="Timestamp">
-            {formatTimestamp(sample.rowT)}
-            <span className="tg-stale"> · אין נתונים מאז</span>
-          </Row>
-        ) : (
-          <Row label="Timestamp" value={formatTimestamp(sample.t)} />
-        )}
+        <Row label="Timestamp" value={formatTimestamp(sample.t)} />
         <Row label={name('lat', 'Latitude')} value={`${fmt(sample.lat, 5)}°`} />
         <Row label={name('lon', 'Longitude')} value={`${fmt(sample.lon, 5)}°`} />
         {hasGps && <Row label={name('gpsAlt', 'GPS altitude')} value={`${fmt(sample.gpsAlt, 0)} ft`} />}
         {hasBaro && <Row label={name('baroAlt', 'Baro altitude')} value={`${fmt(sample.baroAlt, 0)} ft`} />}
-        <Row label="Selected altitude" value={`${fmt(sample.selectedAltFt, 0)} ft`} />
+        {/* On platform2 (own names) only when there is an altitude to derive it from. */}
+        {(!platformHasOwnNames() || hasGps || hasBaro) && (
+          <Row label="Selected altitude" value={`${fmt(sample.selectedAltFt, 0)} ft`} />
+        )}
 
         <Row label={name('heading', 'Heading')} value={`${fmt(sample.heading, 1)}°`} />
         {hasPitch && <Row label={name('pitch', 'Pitch')} value={`${fmt(sample.pitch, 1)}°`} />}

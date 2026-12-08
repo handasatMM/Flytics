@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { AircraftDataset } from '../../lib/types';
 import { SingleParamChart } from './SingleParamChart';
 import { useLiveSample } from '../../features/simulation/useLiveSample';
+import { platformMainChartColumns } from '../../lib/satcomColumnNames';
 
 type Props = { aircraft: AircraftDataset };
 
@@ -15,7 +16,12 @@ const PALETTE = ['#3498db', '#2ecc71', '#e67e22', '#9b59b6', '#e74c3c', '#1abc9c
 export function ExtrasChart({ aircraft }: Props) {
   const sample = useLiveSample(aircraft.id);
 
-  const entries = useMemo(() => Object.entries(aircraft.raw.extras), [aircraft]);
+  // Columns the platform draws among the main graphs (platform2's antenna
+  // pointing) are not repeated here.
+  const entries = useMemo(() => {
+    const main = new Set(platformMainChartColumns().map((c) => c.column));
+    return Object.entries(aircraft.raw.extras).filter(([col]) => !main.has(col));
+  }, [aircraft]);
   const numericExtras = entries.filter(([_, ex]) => ex.kind === 'numeric');
   const stringExtras = entries.filter(([_, ex]) => ex.kind === 'string');
 

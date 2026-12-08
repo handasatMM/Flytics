@@ -11,6 +11,7 @@ import { RateRibbonChart } from '../charts/RateRibbonChart';
 import { ElevationVsEsNoChart } from '../charts/ElevationVsEsNoChart';
 import { ExtrasChart } from '../charts/ExtrasChart';
 import { formatTimestamp } from '../../lib/geo/time';
+import { platformMainChartColumns } from '../../lib/satcomColumnNames';
 
 
 type Tab = 'pose' | 'telemetry' | 'charts' | 'correlations' | 'extras';
@@ -28,6 +29,10 @@ export function AircraftHoverDialog() {
   const focusId = pinned ? selectedId : (hoveredId ?? selectedId);
   const focused = focusId ? aircraft[focusId] : null;
   // Telemetry rows are labelled with this file's own column names.
+  // Extras drawn among the main graphs on this platform are not counted here.
+  const extrasCount = focused
+    ? Object.keys(focused.raw.extras).filter((c) => !platformMainChartColumns().some((m) => m.column === c)).length
+    : 0;
   const columnNames = useMemo(() => (focused ? roleColumnNamesOf([focused]) : undefined), [focused]);
 
   const [tab, setTab] = useState<Tab>('telemetry');
@@ -69,7 +74,7 @@ export function AircraftHoverDialog() {
             <TabBtn active={tab === 'charts'} onClick={() => setTab('charts')}>Charts</TabBtn>
             <TabBtn active={tab === 'correlations'} onClick={() => setTab('correlations')}>Correlations</TabBtn>
             <TabBtn active={tab === 'extras'} onClick={() => setTab('extras')}>
-              Extras{Object.keys(focused.raw.extras).length > 0 ? ` (${Object.keys(focused.raw.extras).length})` : ''}
+              Extras{extrasCount > 0 ? ` (${extrasCount})` : ''}
             </TabBtn>
           </div>
 

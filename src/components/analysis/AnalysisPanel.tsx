@@ -11,17 +11,35 @@ import { useSatcomMlStore } from '../../features/analysis/useMlInsights';
 import type { MlDropEvent } from '../../lib/ml/store';
 import { DisconnectionsDashboard } from './DisconnectionsDashboard';
 import { allSeriesDefs } from '../../lib/analysis/series';
-import { DEFAULT_CORRELATION_MATRIX_KEYS, fieldByKey } from '../../lib/analysis/fields';
+import { DEFAULT_CORRELATION_MATRIX_KEYS, fieldByKey, roleLabel, roleShown } from '../../lib/analysis/fields';
 
-const FLEET_TABLE_COLS: FleetTableColDef<AircraftDataset>[] = [
-  { key: 'uavEsNo', label: 'UAV Es/No', unit: 'dB', ref: 'esno', get: (a) => a.raw.uavEsNo },
-  { key: 'gdtEsNo', label: 'GDT Es/No', unit: 'dB', ref: 'esno', get: (a) => a.raw.gdtEsNo },
-  { key: 'gdtRssi', label: 'GDT RSSI', unit: 'dBm', ref: 'rssi', get: (a) => a.raw.gdtRssi },
+// `role` names the file column a fleet-table column reads (none: derived).
+const FLEET_TABLE_COLS: (FleetTableColDef<AircraftDataset> & { role?: string })[] = [
+  { key: 'uavEsNo', role: 'uavEsNo', label: 'UAV Es/No', unit: 'dB', ref: 'esno', get: (a) => a.raw.uavEsNo },
+  { key: 'gdtEsNo', role: 'gdtEsNo', label: 'GDT Es/No', unit: 'dB', ref: 'esno', get: (a) => a.raw.gdtEsNo },
+  { key: 'gdtRssi', role: 'gdtRssi', label: 'GDT RSSI', unit: 'dBm', ref: 'rssi', get: (a) => a.raw.gdtRssi },
   { key: 'satAngleDeg', label: 'Sat angle', unit: '°', ref: 'plain', get: (a) => a.derived.satAngleDeg },
-  { key: 'antRxElevation', label: 'RX elev', unit: '°', ref: 'plain', get: (a) => a.raw.antRxElevation },
-  { key: 'antTxElevation', label: 'TX elev', unit: '°', ref: 'plain', get: (a) => a.raw.antTxElevation },
-  { key: 'roll', label: '|Roll|', unit: '°', ref: 'plain', get: (a) => a.raw.roll, abs: true },
+  { key: 'antRxElevation', role: 'antRxElevation', label: 'RX elev', unit: '°', ref: 'plain', get: (a) => a.raw.antRxElevation },
+  { key: 'antTxElevation', role: 'antTxElevation', label: 'TX elev', unit: '°', ref: 'plain', get: (a) => a.raw.antTxElevation },
+  { key: 'roll', role: 'roll', label: '|Roll|', unit: '°', ref: 'plain', get: (a) => a.raw.roll, abs: true },
 ];
+
+/** The fleet table's columns named for the chosen platform (platform1: as above). */
+function fleetTableCols(): FleetTableColDef<AircraftDataset>[] {
+  return FLEET_TABLE_COLS
+    .filter((c) => !c.role || roleShown(c.role))
+    .map(({ role, ...c }) => {
+      if (!role) return c;
+      const name = roleLabel(role, c.abs ? c.label.slice(1, -1) : c.label);
+      return { ...c, label: c.abs ? `|${name}|` : name };
+    });
+}
+
+const SIGNAL_OPTIONS = [
+  { key: 'uavEsNo', label: 'UAV Es/No' },
+  { key: 'gdtEsNo', label: 'GDT Es/No' },
+  { key: 'gdtRssi', label: 'GDT RSSI' },
+] as const;
 
 /**
  * Full-screen cross-file analysis modal.
@@ -74,6 +92,8 @@ export function AnalysisPanel() {
   );
 
   const seriesDefs = useMemo(() => allSeriesDefs(aircraftList), [aircraftList]);
+  // Named for the chosen platform; follows the loaded files' column names.
+  const fleetCols = useMemo(() => fleetTableCols(), [aircraft]);
   const disconnectField = fieldByKey(disconnectFieldKey);
   const altitudeField = fieldByKey('altitude')!;
 
@@ -141,9 +161,9 @@ export function AnalysisPanel() {
             <label className="analysis-control">
               <span>Signal</span>
               <select value={signal} onChange={(e) => setSignal(e.target.value as any)}>
-                <option value="uavEsNo">UAV Es/No</option>
-                <option value="gdtEsNo">GDT Es/No</option>
-                <option value="gdtRssi">GDT RSSI</option>
+                {SIGNAL_OPTIONS.filter((o) => roleShown(o.key) || o.key === signal).map((o) => (
+                  <option key={o.key} value={o.key}>{roleLabel(o.key, o.label)}</option>
+                ))}
               </select>
             </label>
             <button className="sd-btn sd-btn-ghost" onClick={() => setOpen(false)} title="Close (Esc)">Close</button>
@@ -189,7 +209,7 @@ export function AnalysisPanel() {
               <Section title="Fleet summary">
                 <FleetSummaryTable
                   aircraftList={aircraftList}
-                  cols={FLEET_TABLE_COLS}
+                  cols={fleetCols}
                   meta={(a) => ({ id: a.id, label: a.label, color: a.color, durationSec: a.meta.durationSec, rowCount: a.meta.rowCount })}
                 />
               </Section>
@@ -198,8 +218,9 @@ export function AnalysisPanel() {
                 <p className="analysis-note">
                   Pearson r pooled across visible aircraft. Choose mapped telemetry columns and any
                   numeric extras below (defaults match the standard link-budget view).
-                  Strong negative correlations with a signal column (e.g. Ant RX elev ↔
-                  UAV Es/No) often indicate the dominant geometric driver.
+                  Strong negative correlations with a signal column (e.g.{' '}
+                  {roleLabel('antRxElevation', 'Ant RX elev')} ↔ {roleLabel('uavEsNo', 'UAV Es/No')})
+                  often indicate the dominant geometric driver.
                 </p>
                 <CorrelationMatrixChart
                   aircraftList={aircraftList}

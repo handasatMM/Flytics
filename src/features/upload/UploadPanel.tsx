@@ -5,6 +5,8 @@ import { startImport, type MappingResolver } from './importer';
 import type { ImportProgress } from '../../lib/types';
 import { SchemaMappingDialog } from './SchemaMappingDialog';
 import type { ColumnProfile, AutoMapProposal, ConfirmedMapping } from '../../lib/schema';
+import { ROLES } from '../../lib/schema';
+import { platformColumnName } from '../../lib/satcomColumnNames';
 import type { SatcomPlatform } from '../../lib/satcomPlatforms';
 import { useAdminScopes } from '../../lib/auth';
 import {
@@ -233,6 +235,8 @@ export function UploadPanel({ platform, initialFiles }: { platform: SatcomPlatfo
           sampleRows={mappingReq.sampleRows}
           initialChoices={mappingReq.initialChoices}
           requireRoles={multiTail ? ['tailId'] : undefined}
+          // Roles named in the chosen platform's own words (platform2); platform1 as built in.
+          roles={ROLES.map((r) => ({ ...r, label: platformColumnName(r.id) ?? r.label }))}
           title={mappingReq.mode === 'edit' ? `ערוך חיבור - ${platform.name}` : undefined}
           confirmLabel={mappingReq.mode === 'edit' ? 'שמור' : undefined}
           note={mappingReq.save

@@ -9,6 +9,7 @@ import { useAnalysisStore } from '../features/analysis/store';
 import { SatcomMlRunner } from '../features/analysis/useMlInsights';
 import { SatcomPlatformScreen } from '../features/platform/SatcomPlatformScreen';
 import type { SatcomPlatform } from '../lib/satcomPlatforms';
+import { setSatcomColumnPlatform } from '../lib/satcomColumnNames';
 
 type Props = {
   onBack?: () => void;
@@ -19,6 +20,9 @@ export default function SatelliteCommsApp({ onBack }: Props) {
   // told apart by tail id). Until one is chosen, the entry screen is shown.
   const [platform, setPlatform] = useState<SatcomPlatform | null>(null);
   const [initialFiles, setInitialFiles] = useState<File[]>([]);
+
+  // Leaving the module puts the built-in names back for anything shared.
+  useEffect(() => () => setSatcomColumnPlatform(null), []);
 
   useEffect(() => {
     // Install a single requestAnimationFrame driver that advances every flight's
@@ -43,7 +47,7 @@ export default function SatelliteCommsApp({ onBack }: Props) {
     return (
       <SatcomPlatformScreen
         onBack={onBack}
-        onStart={(p, files) => { setPlatform(p); setInitialFiles(files); }}
+        onStart={(p, files) => { setSatcomColumnPlatform(p.id); setPlatform(p); setInitialFiles(files); }}
       />
     );
   }
@@ -55,6 +59,7 @@ export default function SatelliteCommsApp({ onBack }: Props) {
           // Flights of one platform are never mixed with another's.
           useAircraftStore.getState().clearAll();
           useAnalysisStore.getState().setOpen(false);
+          setSatcomColumnPlatform(null);
           setPlatform(null);
           setInitialFiles([]);
         }}

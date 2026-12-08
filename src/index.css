@@ -7674,3 +7674,22 @@ td.sahron-num {
   cursor: pointer;
   padding: 0 0.25rem;
 }
+
+/* Satcom charts tab: which flight of a multi-flight terminal the graphs show (platform2). */
+.charts-flight-note {
+  font-size: 12px;
+  color: #cbd5e1;
+  padding: 4px 2px 8px;
+}
+.charts-flight-hint {
+  color: #94a3b8;
+}
+
+/* Satcom telemetry panel inside a gap in the data: the aircraft is not flying. */
+.telemetry-not-flying {
+  padding: 28px 12px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  color: #94a3b8;
+}
